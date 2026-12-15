@@ -1,0 +1,21 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 47.61s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+MODULE3_DREAM_H1_STEP tier=H1 batch=64 steps=50 mean=62.087 ms p50=67.715 ms p95=80.305 ms max=82.440 ms (pass line p95 < 5 ms/step, blueprint §4.7)
+
+thread 'module3_dream_single_step' (1373572) panicked at crates/deepsim-app/tests/module3_probes.rs:524:9:
+H1 dream step p95 must be < 5 ms, got 80.305 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test module3_dream_single_step ... FAILED
+
+failures:
+
+failures:
+    module3_dream_single_step
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 3.28s
+
+error: test failed, to rerun pass `-p deepsim-app --test module3_probes`
+DREAM_STEP_EXIT=101

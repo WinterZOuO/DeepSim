@@ -1,0 +1,6 @@
+    Checking deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Checking deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+    Checking deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Checking deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Checking deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 22.39s

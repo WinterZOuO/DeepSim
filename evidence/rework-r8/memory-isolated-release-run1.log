@@ -1,0 +1,11 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 16m 04s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/6551388484b12058/out/module3_probes-6551388484b12058)
+
+running 1 test
+test module3_memory_100k_rss ... MODULE3_MEMORY_100K peak VmHWM=88.9 MB (limit < 120 MB, isolated calibre: this test alone in its process; profile=release)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 5.37s
+
+MEM_ISO_EXIT=0

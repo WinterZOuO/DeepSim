@@ -557,7 +557,45 @@ pub fn load_into_world(
 /// seed=42，tick=1000，SIM_VERSION=1，FORMAT_VERSION=1。
 /// S0-6 实测：未压缩 payload 9,170,136 B，压缩后 5,243,753 B（5.001 MiB），
 /// 通过 ≤8 MB 验收；本函数供阶段 2 的大小验收测试复用。
+///
+/// 注意：阶段 2 起的压缩后实测是 5,243,752 B，比 S0-6 少 1 B——原因已查明，
+/// 不是权重进位：唯一差异是 `rng_states` 槽位顺序（见
+/// `benchmark_snapshot_s06_rng_order_reproduces_fixture` 测试；R-8，
+/// `STAGE4-REWORK-R8.md` §4）。
 pub fn benchmark_snapshot() -> WorldSnapshot {
+    build_snapshot(10_000, 40_000, 50_000, 400_000, 100)
+}
+
+/// 最坏场景（蓝图 §3.6 / §10 存档行）：全热 100,000 实体 + 关系上限
+/// 4 条/实体（400,000 条）+ 英雄权重上限 1,000 个 × 2k int8 + 共享模型
+/// 2k int8 + RNG 流 6 × 32 B + 事件尾 64 条；seed=42，tick=1000。
+/// 与 `benchmark_snapshot` 同一生成器、同一 RNG 流分工（每段各用自己的流，
+/// 故前 N 个元素与基准场景逐值相同），只改数量。
+///
+/// 蓝图最坏场景未压缩预算 ≤24.0 MB 的四项是：热实体全 10 万、单实体序列化
+/// ≤128 B → 12.8 MB；关系上限 4 条/实体 → 6.4 MB；英雄权重上限 1,000 个 ×
+/// 2k int8 → 2.0 MB；背包/记忆表上限 28 B/实体平均 → 2.8 MB。
+/// **覆盖缺口（R-8，如实说明）：** 当前 `WorldSnapshot` 格式没有背包/记忆
+/// 字段，故本函数覆盖前三项（未压缩预算 21.2/24.0 MB），背包/记忆的 2.8 MB
+/// 分量无法由当前格式表示；压缩后 ≤12 MB 的验收结论只对可表示部分成立，
+/// 格式补背包/记忆字段后须重测。另注意热实体实际序列化约 64 B/个（非上限
+/// 128 B），故实测未压缩小于蓝图 24.0 MB 上限预算，以实测为准。
+pub fn worst_case_snapshot() -> WorldSnapshot {
+    build_snapshot(100_000, 0, 0, 400_000, 1_000)
+}
+
+/// 参数化快照生成器（`benchmark_snapshot` 与 `worst_case_snapshot` 共用）。
+/// 各段 RNG 流分工固定（hot→PHYSICS、cold→AI、cheap→GENETICS、
+/// relations→SOCIAL、heroes→HERO、model→EVENTS），数量只改变各段长度，
+/// 不改变前 N 个元素的取值；故基准场景的字节与 CRC 不受重构影响
+/// （由 `benchmark_snapshot_size_matches_s06_fixture` 测试钉住）。
+fn build_snapshot(
+    n_hot: u32,
+    n_cold: u32,
+    n_cheap: u32,
+    n_relations: u32,
+    n_heroes: u32,
+) -> WorldSnapshot {
     let world_seed: u64 = 42;
     let fixture_tick: u64 = 1_000;
     let mut rng_hot = system_rng(world_seed, DOMAIN_PHYSICS);
@@ -566,10 +604,11 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
     let mut rng_rel = system_rng(world_seed, DOMAIN_SOCIAL);
     let mut rng_hero = system_rng(world_seed, DOMAIN_HERO);
     let mut rng_model = system_rng(world_seed, DOMAIN_EVENTS);
+    let total_entities = n_hot + n_cold + n_cheap;
 
     const Q: i64 = 1 << 32; // Q32.32 每米
-    let mut hot = Vec::with_capacity(10_000);
-    for i in 0..10_000u32 {
+    let mut hot = Vec::with_capacity(n_hot as usize);
+    for i in 0..n_hot {
         let cx = (i % 64) as i64 * 32;
         let ox = (rng_hot.next_bounded(32) as i64) - 16;
         let oy = (rng_hot.next_bounded(32) as i64) - 16;
@@ -594,10 +633,10 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
             _pad: [0, 0],
         });
     }
-    let mut cold = Vec::with_capacity(40_000);
-    for i in 0..40_000u32 {
+    let mut cold = Vec::with_capacity(n_cold as usize);
+    for i in 0..n_cold {
         cold.push(EntityCold {
-            entity_index: 10_000 + i,
+            entity_index: n_hot + i,
             entity_gen: 1,
             last_tick: (fixture_tick - rng_cold.next_bounded(600)) as u32,
             next_wake_tick: (fixture_tick + rng_cold.next_bounded(6_000) as u64) as u32,
@@ -616,10 +655,10 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
             flags: 0,
         });
     }
-    let mut cheap = Vec::with_capacity(50_000);
-    for i in 0..50_000u32 {
+    let mut cheap = Vec::with_capacity(n_cheap as usize);
+    for i in 0..n_cheap {
         cheap.push(EntityCheap {
-            entity_index: 50_000 + i,
+            entity_index: n_hot + n_cold + i,
             entity_gen: 1,
             pos_q: [
                 (rng_cheap.next_bounded(20_480) as i16) - 10_240,
@@ -630,10 +669,10 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
             extra: rng_cheap.next_bounded(256) as u16,
         });
     }
-    let mut relations = Vec::with_capacity(400_000);
-    for _ in 0..400_000u32 {
-        let from = rng_rel.next_bounded(100_000) as u32;
-        let to = from.wrapping_add(rng_rel.next_bounded(64) as u32 + 1) % 100_000;
+    let mut relations = Vec::with_capacity(n_relations as usize);
+    for _ in 0..n_relations {
+        let from = rng_rel.next_bounded(total_entities as u64) as u32;
+        let to = from.wrapping_add(rng_rel.next_bounded(64) as u32 + 1) % total_entities;
         relations.push(Relation {
             from,
             to,
@@ -643,8 +682,8 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
             since_tick: rng_rel.next_bounded(fixture_tick) as u32,
         });
     }
-    let mut heroes = Vec::with_capacity(100);
-    for h in 0..100u32 {
+    let mut heroes = Vec::with_capacity(n_heroes as usize);
+    for h in 0..n_heroes {
         let mut w = Vec::with_capacity(2_048);
         for _ in 0..2_048 {
             w.push(rng_hero.next_bounded(17) as i8 - 8);
@@ -664,7 +703,7 @@ pub fn benchmark_snapshot() -> WorldSnapshot {
         events.push(Event {
             tick: fixture_tick - 64 + i,
             kind: (i % 8) as u32,
-            target: (i % 100_000) as u32,
+            target: (i % total_entities as u64) as u32,
         });
     }
     WorldSnapshot {
@@ -712,6 +751,79 @@ mod tests {
         let (header, back) = load_snapshot(&bytes).unwrap();
         assert_eq!(header.payload_len, 9_170_136);
         assert_eq!(header.payload_crc, 0xf981b11b3394cf16);
+        assert_eq!(back, snap);
+    }
+
+    #[test]
+    fn benchmark_snapshot_s06_rng_order_reproduces_fixture() {
+        // R-8：S0-6 fixture 差 1 字节的原因查明（独立复现验证，不只是转述
+        // MODULE3.md 的诊断）。唯一差异是 `rng_states` 槽位顺序：
+        // 阶段 2 起用 deepsim-core 的规范 `RngRegistry` 顺序
+        // [physics, ai, genetics, events, worldgen, dream]，
+        // S0-6 的临时 fixture 用 [physics, ai, genetics, events, dream, social]。
+        // 把基准快照的 rng_states 换回 S0-6 顺序（第 5 槽 dream 前移、
+        // 第 6 槽换成 seed=42 派生的 social 流），其余字节一字不动，
+        // 压缩大小与 payload CRC 须与 S0-6 fixture 逐字节一致
+        // （5,243,753 B、CRC 0xde414eeb5d1e2f6c），未压缩 payload 长度不变
+        // （9,170,136 B）。若本测试通过，则 1 字节之差的完整解释是：
+        // 槽位 4/5 的内容不同（worldgen/dream → dream/social）使 zstd-3
+        // 输出恰好长 1 字节；不是英雄权重进位（阶段 4 报告 §3.5 的猜测是错的，
+        // 英雄权重在两种顺序下逐字节相同），也不是生成器差异（其余字段同一
+        // 生成器、同一 RNG 流分工、同一 seed）。
+        // 阶段 2 保留规范顺序，验收仍钉阶段 2 实测值（5,243,752 B、
+        // CRC 0xf981b11b3394cf16），本测试只锁定“差 1 字节”的原因。
+        let mut snap = benchmark_snapshot();
+        let states = snap.rng_states;
+        let social = RngState::from(system_rng(42, DOMAIN_SOCIAL));
+        snap.rng_states = [states[0], states[1], states[2], states[3], states[5], social];
+        let bytes = save_snapshot(&snap).unwrap();
+        assert_eq!(bytes.len(), 5_243_753, "S0-6 order compressed size");
+        let (header, back) = load_snapshot(&bytes).unwrap();
+        assert_eq!(header.payload_len, 9_170_136);
+        assert_eq!(header.payload_crc, 0xde414eeb5d1e2f6c);
+        assert_eq!(back, snap);
+    }
+
+    #[test]
+    fn worst_case_snapshot_size_within_12mb() {
+        // R-8：最坏场景重测（蓝图 §3.6 / §10 存档行：最坏场景压缩后 ≤12 MB，
+        // 保存 <200 ms、加载 <100 ms，各实测一次）。
+        // 口径：全热 100,000 实体 + 关系 400,000 条（4 条/实体上限）+
+        // 英雄权重 1,000 个 × 2k int8（见 `worst_case_snapshot` 文档）。
+        // 时延只报告、不作本测试的断言（debug 下 zstd 按 -O0 编译，保存
+        // 可能超 200 ms 线；阶段 2 基准场景已有同款按 profile 分档断言的
+        // 先例。时延实测值见日志与 STAGE4-REWORK-R8.md §3）。
+        // 大小断言是硬线：压缩后 ≤12,000,000 B。
+        use std::time::Instant;
+        let snap = worst_case_snapshot();
+        assert_eq!(snap.entity_count(), 100_000);
+        assert_eq!(snap.entities_hot.len(), 100_000);
+        assert_eq!(snap.entities_cold.len(), 0);
+        assert_eq!(snap.entities_cheap.len(), 0);
+        assert_eq!(snap.relations.len(), 400_000);
+        assert_eq!(snap.heroes.len(), 1_000);
+        let t0 = Instant::now();
+        let bytes = save_snapshot(&snap).unwrap();
+        let save_us = t0.elapsed().as_micros();
+        let t0 = Instant::now();
+        let (header, back) = load_snapshot(&bytes).unwrap();
+        let load_us = t0.elapsed().as_micros();
+        println!(
+            "WORST_CASE_SAVE compressed={} B ({:.3} MiB) payload_len={} B payload_crc={:#018x} save={} us ({:.1} ms) load={} us ({:.1} ms) (lines: size <= 12 MB, save < 200 ms, load < 100 ms)",
+            bytes.len(),
+            bytes.len() as f64 / 1_048_576.0,
+            header.payload_len,
+            header.payload_crc,
+            save_us,
+            save_us as f64 / 1000.0,
+            load_us,
+            load_us as f64 / 1000.0
+        );
+        assert!(
+            bytes.len() <= 12_000_000,
+            "worst-case snapshot must be <= 12 MB, got {} bytes",
+            bytes.len()
+        );
         assert_eq!(back, snap);
     }
 

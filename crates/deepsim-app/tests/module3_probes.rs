@@ -572,6 +572,16 @@ fn read_vmhwm_mb() -> f64 {
 #[test]
 fn module3_memory_100k_rss() {
     // 100k 口径：Hot 10,000 + Cold 40,000 + 廉价 50,000，250 tick。
+    //
+    // 验收口径（R-8，评审 STAGE4-REVIEW.md §10 的发现）：<120 MB 是**隔离口径**——
+    // 本测试独占一个进程时测得的峰值 VmHWM（或等价地 `--test-threads=1`）。
+    // 全量并行跑时，同一进程内多个测试的分配累积在同一 VmHWM 里：评审全量跑
+    // `module3_probes` 时本测试峰值 VmHWM 178.0 MB、失败，随后单独跑同一测试
+    // 为 87.9 MB、通过。178.0 MB 是并行执行的内存累积，不是代码回归。
+    // 因此全量跑法下本测试不可复现通过；阶段 5 开工基线复核与基线机复测须用
+    // 隔离口径（单独跑本测试，或全文件 `--test-threads=1`），不得把并行跑的
+    // 178.0 MB 读作回归，也不得把隔离口径的数字说成是全量跑法测得的。
+    // 详见 STAGE4-REWORK-R8.md §2（单独跑与全量跑的数字对照）。
     let mut sim = FullSim::new(50_000, ROOT, 1);
     assert_eq!(sim.add_cheap(50_000), 50_000);
     assert_eq!(sim.sleep_agents(10_000, 40_000), 40_000);
@@ -579,7 +589,7 @@ fn module3_memory_100k_rss() {
     common::run_ticks(&mut sim, &mut sched, 250);
     let hwm_mb = read_vmhwm_mb();
     println!(
-        "MODULE3_MEMORY_100K peak VmHWM={hwm_mb:.1} MB (limit < 120 MB, profile={})",
+        "MODULE3_MEMORY_100K peak VmHWM={hwm_mb:.1} MB (limit < 120 MB, isolated calibre: this test alone in its process; profile={})",
         if cfg!(debug_assertions) {
             "debug (report only)"
         } else {

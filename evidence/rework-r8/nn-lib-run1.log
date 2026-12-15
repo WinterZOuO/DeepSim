@@ -1,0 +1,167 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 43.37s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 39 tests
+test brain::tests::param_count_is_26896 ... ok
+test brain::tests::weight_seed_matches_python_derivation ... ok
+test direct::tests::direct_packing_preserves_param_count ... ok
+test direct::tests::forward_into_matches_allocating_forward ... ok
+test direct::tests::forward_is_deterministic_on_same_path ... ok
+direct-vs-burn forward max abs diff on 1000 obs: 8.940697e-8 (avx512=true avx2=true)
+test direct::tests::forward_matches_burn_reference ... ok
+test dream::tests::hero_isolation_training_one_does_not_touch_shared_or_others ... ok
+test dream::tests::loss_trend_up_3_nights_only_on_strict_increase ... ok
+test dream::tests::scheduler_bounded_channel_drops_without_blocking ... ok
+dream thread metrics: steps_done=6 published=0 prio=SCHED_IDLE cpu_ms=245
+test dream::tests::scheduler_thread_trains_and_publishes_weights ... ok
+G1 H1 batch64: mean=102.007ms p50=101.545ms p95=157.781ms max=172.170ms (T2 <2ms, profile=debug)
+brain forward Flex [1000,64] x20: warmup(first, incl. kernel compile)=598.823ms mean=569.747ms p95=1.467s
+flex-vs-cubecl-cpu forward max abs diff on 1000 obs: 0e0
+shared-brain weight checksum=0x0000331e26793c0a (seed=0xf3d13bc12e453d42)
+test brain::tests::forward_cubecl_cpu_deterministic_and_agrees_with_flex ... ok
+test brain::tests::forward_shape_finite_and_deterministic_on_flex ... ok
+G2 adapter fixed batch: loss=0.028431 mean_abs_td=0.232164
+G2 adapter coverage: pool_sizes=[198, 14, 31, 5] pool_total=248/4656 (5.3%)
+G2 brain fixed batch: loss=0.035480 mean_abs_td=0.260819
+G2 brain coverage: pool_sizes=[852, 37, 1147, 66, 224, 5] pool_total=2331/26896 (8.7%)
+G1 H2 batch128: mean=528.033ms p50=397.978ms p95=1.208s max=1.222s (T2 <5ms, profile=debug)
+test dream::tests::t2_g1_single_step_p95 ... ok
+G2 brain h1e-3 diagnostic fixed batch: loss=0.035480 mean_abs_td=0.260819
+G2 brain h1e-3 coverage: pool_sizes=[852, 37, 1147, 66, 224, 5] pool_total=2331/26896 (8.7%)
+G2 adapter: n_valid=29 n_kink_resampled=0 n_negligible=0 n_onesided=0 median_rel=1.50e-3 max_rel=1.18e-2
+G2 adapter sample idx=496 analytic=2.331e-3 numeric=2.328e-3 ok
+G2 adapter sample idx=1015 analytic=4.864e-3 numeric=4.880e-3 ok
+G2 adapter sample idx=1262 analytic=6.138e-3 numeric=6.156e-3 ok
+G2 adapter sample idx=1975 analytic=3.032e-3 numeric=3.036e-3 ok
+G2 adapter sample idx=2262 analytic=-3.534e-3 numeric=-3.511e-3 ok
+G2 adapter sample idx=2785 analytic=-2.547e-3 numeric=-2.524e-3 ok
+G2 adapter sample idx=2843 analytic=-4.352e-3 numeric=-4.312e-3 ok
+G2 adapter sample idx=3406 analytic=2.927e-3 numeric=2.962e-3 ok
+G2 adapter sample idx=4097 analytic=-9.702e-3 numeric=-9.704e-3 ok
+G2 adapter sample idx=4100 analytic=-7.175e-3 numeric=-7.162e-3 ok
+G2 adapter sample idx=4103 analytic=1.029e-2 numeric=1.029e-2 ok
+G2 adapter sample idx=4109 analytic=-1.064e-2 numeric=-1.066e-2 ok
+G2 adapter sample idx=4112 analytic=4.360e-3 numeric=4.387e-3 ok
+G2 adapter sample idx=4118 analytic=-1.520e-2 numeric=-1.517e-2 ok
+G2 adapter sample idx=4119 analytic=2.135e-2 numeric=2.135e-2 ok
+G2 adapter sample idx=4123 analytic=-2.004e-2 numeric=-2.005e-2 ok
+G2 adapter sample idx=4149 analytic=-5.907e-3 numeric=-5.905e-3 ok
+G2 adapter sample idx=4152 analytic=-1.018e-2 numeric=-1.018e-2 ok
+G2 adapter sample idx=4180 analytic=-1.666e-2 numeric=-1.672e-2 ok
+G2 adapter sample idx=4181 analytic=-5.819e-3 numeric=-5.811e-3 ok
+G2 adapter sample idx=4245 analytic=-6.197e-3 numeric=-6.175e-3 ok
+G2 adapter sample idx=4360 analytic=-6.338e-3 numeric=-6.333e-3 ok
+G2 adapter sample idx=4485 analytic=-4.343e-3 numeric=-4.349e-3 ok
+G2 adapter sample idx=4500 analytic=-1.205e-2 numeric=-1.206e-2 ok
+G2 adapter sample idx=4644 analytic=-9.822e-2 numeric=-9.825e-2 ok
+G2 adapter sample idx=4645 analytic=-4.164e-2 numeric=-4.163e-2 ok
+G2 adapter sample idx=4647 analytic=-8.275e-3 numeric=-8.298e-3 ok
+G2 adapter sample idx=4648 analytic=-7.991e-2 numeric=-7.990e-2 ok
+G2 adapter sample idx=4654 analytic=-4.117e-3 numeric=-4.126e-3 ok
+G2 adapter fault injection (l2 grads zeroed): max_rel=1.00e0 (must be >5e-2)
+test dream::tests::t2_g2_gradient_check_adapter ... ok
+G3 L1 replay: 10 steps bit-equal (loss, weights, checksum, greedy actions)
+test dream::tests::t2_g3_l1_replay_determinism ... ok
+dream-control proxy seed=0: off=0.005 on=0.005 diff=+0.000
+dream-control proxy seed=1: off=0.290 on=0.290 diff=+0.000
+G2 brain: n_valid=29 n_kink_resampled=4 n_negligible=0 n_onesided=0 median_rel=2.43e-3 max_rel=3.62e-2
+G2 brain sample idx=2213 analytic=3.026e-3 numeric=3.092e-3 ok
+G2 brain sample idx=3885 analytic=3.154e-3 numeric=3.111e-3 ok
+G2 brain sample idx=5165 analytic=2.971e-3 numeric=2.980e-3 ok
+G2 brain sample idx=6740 analytic=-2.517e-3 numeric=-2.589e-3 ok
+G2 brain sample idx=8206 analytic=7.468e-3 numeric=7.488e-3 ok
+G2 brain sample idx=8222 analytic=-2.838e-3 numeric=-2.850e-3 ok
+G2 brain sample idx=8273 analytic=-2.570e-3 numeric=-2.477e-3 ok
+G2 brain sample idx=8276 analytic=-3.958e-3 numeric=-3.967e-3 ok
+G2 brain sample idx=8802 analytic=2.223e-3 numeric=2.217e-3 ok
+G2 brain sample idx=17553 analytic=1.014e-2 numeric=1.008e-2 ok
+G2 brain sample idx=20175 analytic=3.388e-3 numeric=3.390e-3 ok
+G2 brain sample idx=24096 analytic=1.035e-2 numeric=1.037e-2 ok
+G2 brain sample idx=24735 analytic=9.897e-3 numeric=9.928e-3 ok
+G2 brain sample idx=24755 analytic=-3.329e-3 numeric=-3.297e-3 ok
+G2 brain sample idx=24758 analytic=8.900e-3 numeric=8.941e-3 ok
+G2 brain sample idx=24788 analytic=6.971e-3 numeric=6.966e-3 ok
+G2 brain sample idx=25031 analytic=-2.788e-3 numeric=-2.775e-3 ok
+G2 brain sample idx=25205 analytic=-1.061e-2 numeric=-1.064e-2 ok
+G2 brain sample idx=25208 analytic=-7.580e-3 numeric=-7.562e-3 ok
+G2 brain sample idx=25240 analytic=-4.226e-3 numeric=-4.228e-3 ok
+G2 brain sample idx=25301 analytic=-9.730e-3 numeric=-9.723e-3 ok
+G2 brain sample idx=25470 analytic=-2.547e-3 numeric=-2.552e-3 ok
+G2 brain sample idx=25816 analytic=-1.270e-2 numeric=-1.267e-2 ok
+G2 brain sample idx=25909 analytic=-1.764e-2 numeric=-1.760e-2 ok
+G2 brain sample idx=26884 analytic=-8.478e-2 numeric=-8.479e-2 ok
+G2 brain sample idx=26885 analytic=-8.009e-2 numeric=-8.011e-2 ok
+G2 brain sample idx=26887 analytic=-9.392e-3 numeric=-9.388e-3 ok
+G2 brain sample idx=26888 analytic=-7.547e-2 numeric=-7.547e-2 ok
+G2 brain sample idx=26894 analytic=-1.108e-2 numeric=-1.110e-2 ok
+G2 brain fault injection (q-head grads zeroed): max_rel=1.00e0 (must be >5e-2)
+test dream::tests::t2_g2_gradient_check_brain ... ok
+dream-control proxy seed=2: off=0.055 on=0.155 diff=+0.100
+brain forward Flex [20000,64] x3: mean=14.612s runs=[11.032s, 13.826s, 18.978s]
+test brain::tests::forward_timing_print_both_backends has been running for over 60 seconds
+dream-control proxy seed=3: off=0.360 on=0.400 diff=+0.040
+G2 brain h1e-3 diagnostic: n_sampled=29 n_valid=29 n_kink_resampled=20 n_negligible=0 n_onesided=0 median_rel=2.21e-4 max_rel=4.76e-3
+G2 brain h1e-3 sample idx=2213 analytic=3.026e-3 numeric=3.019e-3 ok
+G2 brain h1e-3 sample idx=3885 analytic=3.154e-3 numeric=3.161e-3 ok
+G2 brain h1e-3 sample idx=5165 analytic=2.971e-3 numeric=2.971e-3 ok
+G2 brain h1e-3 sample idx=6740 analytic=-2.517e-3 numeric=-2.505e-3 ok
+G2 brain h1e-3 sample idx=8206 analytic=7.468e-3 numeric=7.469e-3 ok
+G2 brain h1e-3 sample idx=8222 analytic=-2.838e-3 numeric=-2.833e-3 ok
+G2 brain h1e-3 sample idx=8273 analytic=-2.570e-3 numeric=-2.574e-3 ok
+G2 brain h1e-3 sample idx=8276 analytic=-3.958e-3 numeric=-3.958e-3 ok
+G2 brain h1e-3 sample idx=8721 analytic=4.828e-3 numeric=4.828e-3 ok
+G2 brain h1e-3 sample idx=12573 analytic=-3.347e-3 numeric=-3.351e-3 ok
+G2 brain h1e-3 sample idx=13178 analytic=-2.329e-3 numeric=-2.330e-3 ok
+G2 brain h1e-3 sample idx=17553 analytic=1.014e-2 numeric=1.013e-2 ok
+G2 brain h1e-3 sample idx=24716 analytic=6.075e-3 numeric=6.074e-3 ok
+G2 brain h1e-3 sample idx=24743 analytic=2.254e-3 numeric=2.250e-3 ok
+G2 brain h1e-3 sample idx=24753 analytic=7.622e-3 numeric=7.628e-3 ok
+G2 brain h1e-3 sample idx=24805 analytic=8.898e-3 numeric=8.898e-3 ok
+G2 brain h1e-3 sample idx=25032 analytic=-2.508e-2 numeric=-2.508e-2 ok
+G2 brain h1e-3 sample idx=25060 analytic=-3.588e-3 numeric=-3.589e-3 ok
+G2 brain h1e-3 sample idx=25428 analytic=-3.197e-3 numeric=-3.193e-3 ok
+G2 brain h1e-3 sample idx=25448 analytic=-2.799e-3 numeric=-2.794e-3 ok
+G2 brain h1e-3 sample idx=25621 analytic=-1.569e-2 numeric=-1.569e-2 ok
+G2 brain h1e-3 sample idx=25956 analytic=-2.061e-2 numeric=-2.061e-2 ok
+G2 brain h1e-3 sample idx=26069 analytic=-1.871e-2 numeric=-1.871e-2 ok
+G2 brain h1e-3 sample idx=26456 analytic=-1.565e-2 numeric=-1.566e-2 ok
+G2 brain h1e-3 sample idx=26884 analytic=-8.478e-2 numeric=-8.477e-2 ok
+G2 brain h1e-3 sample idx=26885 analytic=-8.009e-2 numeric=-8.009e-2 ok
+G2 brain h1e-3 sample idx=26887 analytic=-9.392e-3 numeric=-9.393e-3 ok
+G2 brain h1e-3 sample idx=26888 analytic=-7.547e-2 numeric=-7.548e-2 ok
+G2 brain h1e-3 sample idx=26894 analytic=-1.108e-2 numeric=-1.109e-2 ok
+test dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic ... ok
+test dream::tests::token_bucket_refills_each_second ... ok
+big-td probe: discarded=false mean_abs_td=1.994
+test dream::tests::train_step_big_td_discards_batch_and_rolls_back ... ok
+test dream::tests::train_step_cancel_between_substeps ... ok
+h1 train losses (5 steps, debug): [0.0047106617, 0.004436356, 0.0041993973, 0.0039097164, 0.003293726]
+test dream::tests::train_step_h1_completes_and_changes_weights ... ok
+test dream::tests::train_step_h2_completes_batch_128 ... ok
+test dream::tests::window_for_matches_blueprint ... ok
+test hero::tests::adapter_param_count_is_4656 ... ok
+test hero::tests::h1_hero_q_uses_trunk_hidden_plus_adapter ... ok
+test hero::tests::h2_hero_is_full_cow_with_own_weights ... ok
+test hero::tests::hero_epsilon_and_lr_decay_match_blueprint ... ok
+test hero::tests::roster_h2_cap_is_8_and_demote_after_30_days ... ok
+test hero::tests::roster_promotion_caps_at_50_and_evicts_lowest ... ok
+test hero::tests::soul_int8_roundtrip_error_bounded_by_half_scale ... ok
+test replay::tests::distill_split_filters_by_abs_td_and_fixes_eval_to_1000 ... ok
+test replay::tests::distill_split_ok_and_roundtrips_through_file ... ok
+test replay::tests::packed_transition_f16_size_and_roundtrip ... ok
+test replay::tests::replay_buffer_empty_samples_empty ... ok
+test replay::tests::replay_buffer_is_bounded_ring_and_samples_by_priority ... ok
+test replay::tests::split_distill_records_short_errors ... ok
+dream-control proxy seed=4: off=0.380 on=0.375 diff=-0.005
+做梦对照成功率提升（NN级代理）: mean=0.0270 95% CI=[-0.0285, 0.0825] n=5 gate下界>0.0000 （未通过）
+test dream::tests::t2_g4_dream_control_proxy ... ok
+G4 loss drop: first10=0.003293 last10=0.000110 drop=0.9667 (gate >0.20)
+test dream::tests::t2_g4_loss_drop_h1 ... ok
+brain forward CubeClCpu [1000,64] x20: warmup(first, incl. kernel compile)=5.979s mean=4.059s p95=6.525s
+brain forward CubeClCpu [20000,64] x3: mean=75.440s runs=[70.423s, 71.983s, 83.912s]
+test brain::tests::forward_timing_print_both_backends ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 369.50s
+
+NN_LIB_EXIT=0

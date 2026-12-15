@@ -1,0 +1,66 @@
+    Finished `release` profile [optimized] target(s) in 7.19s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/6551388484b12058/out/module3_probes-6551388484b12058)
+
+running 7 tests
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[4.294521, 4.630816, 7.751697999999999] median=4.631 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_DREAM_H1_STEP tier=H1 batch=64 steps=50 mean=1.818 ms p50=0.495 ms p95=1.881 ms max=59.402 ms (pass line p95 < 5 ms/step, blueprint §4.7)
+MODULE3_DREAM_H2_STEP tier=H2 batch=128 steps=50 mean=5.694 ms p50=1.647 ms p95=62.702 ms max=65.048 ms (pass line p95 < 10 ms/step, blueprint §4.7)
+
+thread 'module3_dream_single_step' (501180) panicked at crates/deepsim-app/tests/module3_probes.rs:554:9:
+H2 dream step p95 must be < 10 ms, got 62.702 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test module3_dream_single_step ... FAILED
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[298.199147, 488.13100199999997, 508.92243] median=488.131 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_HOT20K_GEMM_BURN_REF rep=1 entities=20000 calls=20 mean=131.223 ms p50=118.271 ms p95=182.286 ms max=182.286 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=1 sorted=[29.825188, 30.289143, 30.50001, 90.370585, 90.73391, 90.81782600000001, 90.88703, 91.536193, 91.543465, 91.794701, 92.045237, 92.571757, 93.46902299999999, 93.524887, 94.54701, 94.73182700000001, 98.276174, 100.78718, 103.55404, 107.161391]
+MODULE3_HOT20K_GEMM rep=1 entities=20000 calls=20 mean=84.948 ms p50=92.045 ms p95=107.161 ms max=107.161 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[3974.3131590000003, 4017.1914060000004, 5090.741863] median=4017.191 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing ... ok
+MODULE3_LAYERED_E2E agents=20000-hot ticks=200 total mean=83.520 ms p50=90.339 ms p95=125.106 ms max=310.563 ms
+MODULE3_LAYERED_PHASE L0_physics: n=200 mean=0.025 ms p50=0.022 ms p95=0.042 ms max=0.136 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE L1_decay: n=200 mean=0.033 ms p50=0.028 ms p95=0.050 ms max=0.253 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE L2_perception: n=200 mean=4.577 ms p50=1.599 ms p95=53.197 ms max=69.714 ms share_of_mean=5.5%
+MODULE3_LAYERED_PHASE L3_decide: n=200 mean=69.868 ms p50=83.999 ms p95=104.487 ms max=217.925 ms share_of_mean=83.7%
+MODULE3_LAYERED_PHASE L3b_nn_infer(assembly+GEMM): n=200 mean=8.321 ms p50=3.371 ms p95=65.099 ms max=88.916 ms share_of_mean=10.0%
+MODULE3_LAYERED_PHASE L4_pathfind: n=200 mean=0.683 ms p50=0.029 ms p95=0.044 ms max=66.911 ms share_of_mean=0.8%
+MODULE3_LAYERED_PHASE outer(cheap+enqueue+clock+migrate): n=200 mean=0.001 ms p50=0.001 ms p95=0.001 ms max=0.002 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE step_total_check: n=200 mean=83.520 ms p50=90.339 ms p95=125.106 ms max=310.563 ms share_of_mean=100.0%
+MODULE3_LAYERED_RARE social_calls=3 cold_calls=2 genetics_calls=0 save_calls=0 social_total_ms=4.373 cold_total_ms=0.004
+MODULE3_LAYERED_GEMM2K entities=2000 calls=20 mean=9.730 ms p50=3.048 ms p95=73.114 ms max=73.114 ms
+MODULE3_LAYERED_SPLIT nn_infer_mean=8.321 ms - gemm2000_mean=9.730 ms = assembly_est=-1.408 ms (OBS assembly + hero transition recording, per 2000-entity batch)
+test module3_hot20k_layered ... ok
+MODULE3_SAVE_LOAD rep=1 bytes=5243752 (5.001 MiB) save=395994 us (396.0 ms) load=84889 us (84.9 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=2 bytes=5243752 (5.001 MiB) save=314784 us (314.8 ms) load=21858 us (21.9 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=3 bytes=5243752 (5.001 MiB) save=289255 us (289.3 ms) load=78597 us (78.6 ms) (lines: size <= 8 MB, save/load < 2 s)
+test module3_save_load_100k_benchmark ... ok
+MODULE3_HOT20K_E2E rep=1 agents=20000-hot ticks=200 mean=85.344 ms p50=88.320 ms p95=177.007 ms max=194.399 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=1 gemm_mean=84.948 ms gemm_p95=107.161 ms e2e_mean=85.344 ms e2e_p95=177.007 ms
+MODULE3_HOT20K_GEMM_BURN_REF rep=2 entities=20000 calls=20 mean=90.002 ms p50=91.585 ms p95=181.356 ms max=181.356 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_MEMORY_100K peak VmHWM=183.0 MB (limit < 120 MB, isolated calibre: this test alone in its process; profile=release)
+
+thread 'module3_memory_100k_rss' (506615) panicked at crates/deepsim-app/tests/module3_probes.rs:600:9:
+release FullSim 100k peak RSS must be < 120 MB, got 183.0 MB
+test module3_memory_100k_rss ... FAILED
+MODULE3_HOT20K_GEMM_RAW_MS rep=2 sorted=[29.121122, 29.15984, 29.368042, 29.749364, 30.167310999999998, 31.296595000000003, 32.503865, 72.997586, 73.684156, 76.955202, 79.500901, 79.504486, 80.56331399999999, 81.134191, 81.660881, 83.27543299999999, 85.034411, 92.341943, 95.33388, 104.59212699999999]
+MODULE3_HOT20K_GEMM rep=2 entities=20000 calls=20 mean=64.897 ms p50=79.501 ms p95=104.592 ms max=104.592 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=2 agents=20000-hot ticks=200 mean=54.468 ms p50=72.151 ms p95=89.128 ms max=115.467 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=2 gemm_mean=64.897 ms gemm_p95=104.592 ms e2e_mean=54.468 ms e2e_p95=89.128 ms
+MODULE3_HOT20K_SUMMARY_ALL gemm_p95s=[107.161391, 104.59212699999999] e2e_p95s=[177.007049, 89.127501] (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; report-only, no assert — the bench keeps the assertions)
+test module3_hot20k_probe_twice ... ok
+test module3_dream_on_off_rerun has been running for over 60 seconds
+MODULE3_DREAM_ON_OFF_REPEAT rep=1 ticks=5000 off: mean=13.639ms p50=7.229ms p95=60.034ms | on: mean=10.439ms p50=7.119ms p95=38.112ms dream_steps=200 swaps=16 | growth mean=-23.46% p50=-1.52% p95=-36.52%
+MODULE3_DREAM_ON_OFF_REPEAT rep=2 ticks=5000 off: mean=10.334ms p50=7.090ms p95=37.455ms | on: mean=10.460ms p50=7.137ms p95=37.739ms dream_steps=200 swaps=16 | growth mean=1.22% p50=0.67% p95=0.76%
+MODULE3_DREAM_ON_OFF_REPEAT rep=3 ticks=5000 off: mean=10.521ms p50=7.155ms p95=37.701ms | on: mean=10.550ms p50=7.157ms p95=37.632ms dream_steps=200 swaps=16 | growth mean=0.27% p50=0.02% p95=-0.18%
+MODULE3_DREAM_ON_OFF caliber=50k ticks=5000 repeats=3 mean_growths=[-23.46157218853922, 1.2175014981574566, 0.2732376518385713] p50_growths=[-1.5210839540408982, 0.6658461944654485, 0.016658926508274836] p95_growths=[-36.51623377234499, 0.7580391176976469, -0.184566374321629] median growth mean=0.27% p50=0.02% p95=-0.18% (gate: median mean < 5% AND median p50 < 5%; p95 reported only, blueprint §4.7 rework R-3)
+test module3_dream_on_off_rerun ... ok
+
+failures:
+
+failures:
+    module3_dream_single_step
+    module3_memory_100k_rss
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 336.63s
+
+error: test failed, to rerun pass `-p deepsim-app --test module3_probes`
+MEM_FULL_EXIT=101
