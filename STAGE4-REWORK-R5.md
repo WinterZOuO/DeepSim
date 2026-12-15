@@ -189,7 +189,7 @@ CARGO_BUILD_JOBS=1 cargo test --locked --offline --release -p deepsim-app --test
 
 ## 9. 提交
 
-- 本重修提交：`bdc427e`（`git log --oneline -1`）
+- 本重修提交：`bdc427e`（主提交；另有一笔仅改本报告的跟进提交）
 - 改动：`crates/deepsim-app/tests/common/mod.rs`、`crates/deepsim-nn/src/brain.rs`、`crates/deepsim-nn/src/hero.rs`、`crates/deepsim-nn/src/lib.rs`；新增 `crates/deepsim-app/tests/rework_r5_dream.rs`、本报告、`stage4/evidence/rework-r5/` 日志。
 - 未提交：`STAGE4-REVIEW.md`（评审文件，不属本次重修，仍为 untracked）。
 - 无 tag。
