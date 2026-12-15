@@ -64,7 +64,8 @@ use deepsim_core::neighbour_grid::{
     query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
 };
 use deepsim_core::obs::{
-    action as action_id, assemble_obs, t0_decide, ObsInput, ACTION_COUNT, OBS_DIM,
+    action as action_id, assemble_obs, legal_mask, t0_argmax, t0_decide, ObsInput,
+    ACTION_COUNT, ILLEGAL_Q, OBS_DIM,
 };
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
 use deepsim_core::reward::{production_reward, RewardInput};
@@ -74,7 +75,8 @@ use deepsim_core::rng::{
 };
 use deepsim_nn::dream::{window_for, IDLE_BUDGET_FRACTION};
 use deepsim_nn::{
-    DreamConfig, DreamMetrics, DreamScheduler, Hero, Transition, DREAM_BATCH_SEND_SIZE,
+    q_values_with_adapter, DreamConfig, DreamMetrics, DreamScheduler, Hero,
+    PublishedHeroWeights, QAdapter, Transition, DREAM_BATCH_SEND_SIZE,
 };
 use deepsim_save::async_save::{AsyncSaver, SaveOutcome};
 use deepsim_save::snapshot_from_world;
@@ -99,17 +101,21 @@ pub const HERO_COUNT: usize = 8;
 
 /// 英雄待完成 transition（上次决策 tick 的快照；下次决策 tick 到时
 /// 用新 obs 补 `s'` 并算生产奖励，见 `record_hero_transition`）。
+///
+/// `action` 是上次决策实际执行的动作（`decide_slice` 在决策时写入
+/// `FullSim::hero_last_action`，`nn_infer` 同 tick 读出后传进来；
+/// R-5 之前这里用 `t0_decide` + ε-greedy 重算——英雄权重驱动动作后
+/// 重算会得到 T0 动作而非实际执行的 Q 动作，transition 的 `a` 与
+/// 奖励都会记错，故改为决策时直传）。
 #[derive(Clone, Debug)]
 pub struct HeroPending {
     pub obs: [f32; OBS_DIM],
-    /// 上次决策的性格 P（重算 ε-greedy 动作时用，与 decide_slice 同款）。
+    /// 上次决策的性格 P（生产奖励的性格调制用）。
     pub traits: [f32; 8],
-    /// 上次决策的规则 R（同上）。
-    pub rules: [f32; 16],
+    /// 上次决策实际执行的动作（0–15）。
+    pub action: u8,
     /// 上次决策时 needs[0]（饱食度 0–100；生产奖励的生存分量用）。
     pub hunger: f32,
-    /// 上次决策的 tick（重算 ε-greedy 抽取时用）。
-    pub tick: u64,
 }
 
 /// 世界种子：与 demo / D2 测试共用固定种子，换种子即换一条回放。
@@ -304,7 +310,9 @@ pub struct FullSim {
     /// （n/10）预留，之后只增不减。
     pub obs_buf: Vec<[f32; OBS_DIM]>,
     /// R-3：L3b 的英雄 transition 收集缓冲（与 `obs_buf` 同款复用口径）。
-    pub hero_obs_buf: Vec<(usize, [f32; OBS_DIM], [f32; 8], [f32; 16])>,
+    /// R-5：元素去掉 `rules`（`record_hero_transition` 不再重算动作，
+    /// 规则权重不再需要；性格 `traits` 仍留作生产奖励的调制输入）。
+    pub hero_obs_buf: Vec<(usize, [f32; OBS_DIM], [f32; 8])>,
     /// L3b 工作区：预分配缓冲复用（4,096 分块）。
     pub nn_workspace: NnBatchWorkspace,
     /// 遗传流（年结重组/变异用；两侧单线程、顺序写死，故与线程数无关）。
@@ -329,6 +337,26 @@ pub struct FullSim {
     pub idle_ticks: u32,
     /// 做梦 tick 边界累计交换的权重快照数（遥测）。
     pub dream_swaps: usize,
+    /// R-5：英雄 Q 动作选择开关（默认关 → T0 规则，全部既有哈希不变）。
+    /// 开启后，装了已发布权重的英雄按 ε=0 的 argmax Q 决策（见
+    /// `decide_slice`）；未装权重的英雄仍走 T0。开关本身不进 `hash()`，
+    /// 但开启动作会变，回放哈希随之变（新基线见 `rework_r5_dream.rs`）。
+    pub hero_q_enabled: bool,
+    /// R-5：每英雄由已发布权重重建的 Q 适配器（`install_hero_weights`
+    /// 装入；`None` = 未装）。只读共享进 `decide`，不进模拟状态。
+    pub hero_q_adapters: [Option<QAdapter>; HERO_COUNT],
+    /// R-5：每英雄已装的发布快照（版本/哈希，供遥测与重装去重）。
+    pub hero_q_snapshots: [Option<PublishedHeroWeights>; HERO_COUNT],
+    /// R-5：每英雄最近一次决策实际执行的动作 + 决策 tick
+    /// （`decide_slice` 写，`nn_infer` 同 tick 读后传给
+    /// `record_hero_transition`；`None` = 本 tick 未决策）。
+    /// 不进 `hash()`（只用于 transition 记录）。
+    pub hero_last_action: [Option<(u8, u64)>; HERO_COUNT],
+    /// R-5：无做梦调度器时也把英雄 transition 记进 `hero_outbox`
+    /// （确定性 gate 的采集模式：同步训练用的真实 transition 由此取；
+    /// 默认关；开时 `post_tick` 不发往线程——无调度器可发，outbox
+    /// 由调用方排空）。
+    pub collect_hero_transitions: bool,
 }
 
 impl FullSim {
@@ -424,6 +452,11 @@ impl FullSim {
             hero_outbox: Vec::new(),
             idle_ticks: 0,
             dream_swaps: 0,
+            hero_q_enabled: false,
+            hero_q_adapters: std::array::from_fn(|_| None),
+            hero_q_snapshots: std::array::from_fn(|_| None),
+            hero_last_action: [None; HERO_COUNT],
+            collect_hero_transitions: false,
         }
     }
 
@@ -472,27 +505,44 @@ impl FullSim {
         let tick = self.tick();
         let game_hour = ((tick as f32 / 20.0) / 3600.0) % 24.0;
         let window = window_for(game_hour, paused, self.idle_ticks);
-        let Some(sched) = self.dream.as_mut() else {
-            return;
-        };
-        let handle = sched.handle();
-        handle.set_window(window);
-        // outbox 按英雄分组发（每英雄每批至多 100 条）。
-        if !self.hero_outbox.is_empty() {
-            let mut per_hero: [Vec<Transition>; HERO_COUNT] = Default::default();
-            for (hero_id, t) in self.hero_outbox.drain(..) {
-                if (hero_id as usize) < HERO_COUNT {
-                    per_hero[hero_id as usize].push(t);
+        // 句柄借用域：发窗口/outbox、tick 边界交换、读最新发布快照；
+        // 域外再装权重（`install_hero_weights` 要 `&mut self`，与句柄
+        // 借用冲突，故快照先克隆出来）。
+        let (rep, published) = {
+            let Some(sched) = self.dream.as_mut() else {
+                return;
+            };
+            let handle = sched.handle();
+            handle.set_window(window);
+            // outbox 按英雄分组发（每英雄每批至多 100 条）。
+            if !self.hero_outbox.is_empty() {
+                let mut per_hero: [Vec<Transition>; HERO_COUNT] = Default::default();
+                for (hero_id, t) in self.hero_outbox.drain(..) {
+                    if (hero_id as usize) < HERO_COUNT {
+                        per_hero[hero_id as usize].push(t);
+                    }
+                }
+                for (hero_id, batch) in per_hero.iter_mut().enumerate() {
+                    for chunk in batch.chunks(DREAM_BATCH_SEND_SIZE) {
+                        handle.send_transitions(hero_id as u32, chunk.to_vec());
+                    }
                 }
             }
-            for (hero_id, batch) in per_hero.iter_mut().enumerate() {
-                for chunk in batch.chunks(DREAM_BATCH_SEND_SIZE) {
-                    handle.send_transitions(hero_id as u32, chunk.to_vec());
-                }
+            let rep = handle.tick_boundary();
+            let published: Vec<PublishedHeroWeights> = (0..HERO_COUNT as u32)
+                .filter_map(|h| handle.published_weights(h).map(|a| (*a).clone()))
+                .collect();
+            (rep, published)
+        };
+        self.dream_swaps += rep.swapped.len();
+        // R-5 生产路径：tick 边界换进来的已发布权重装进英雄 Q 上下文，
+        // 供下个 tick 的 `decide` 用（只在 hero-Q 开启时装；关时不装，
+        // 既有行为与哈希严格不变）。
+        if self.hero_q_enabled {
+            for snap in published {
+                let _ = self.install_hero_weights(snap);
             }
         }
-        let rep = handle.tick_boundary();
-        self.dream_swaps += rep.swapped.len();
     }
 
     /// 做梦线程最新指标（未接入返回 `None`）。
@@ -501,38 +551,126 @@ impl FullSim {
         self.dream.as_mut().map(|s| s.handle().metrics())
     }
 
-    /// 记录一个英雄的决策 transition（只在已接入做梦时做；否则 no-op）。
+    /// R-5：英雄 Q 动作选择开关。默认关（T0 规则）；gate 与回放基线
+    /// 测试显式打开。开关本身不进 `hash()`。
+    /// `#[allow(dead_code)]`：只在 `rework_r5_dream` 测试目标里调，
+    /// 其他共用 `common` 的目标会报 dead_code（与 `attach_dream` 同款处理）。
+    #[allow(dead_code)]
+    pub fn set_hero_q_enabled(&mut self, enabled: bool) {
+        self.hero_q_enabled = enabled;
+    }
+
+    /// R-5：装入一份已发布英雄权重，供英雄 Q 动作选择用。
+    ///
+    /// H1：由 flat 权重在工作区设备上重建 Q 适配器（`QAdapter::from_flat`，
+    /// 与原适配器逐位相同）；同版本同哈希时跳过重建（tick 边界每 tick
+    /// 都调本函数，重建一次即可）。H2：全脑 flat 权重没有生产态
+    /// `from_flat`（只在测试里有），本次不接线，返回 `Err`（调用方
+    /// 须如实记录 H2 未接线，不得静默按 H1 处理）。
+    pub fn install_hero_weights(
+        &mut self,
+        snap: PublishedHeroWeights,
+    ) -> Result<(), String> {
+        use deepsim_nn::HeroTier;
+        let id = snap.hero_id as usize;
+        if id >= HERO_COUNT {
+            return Err(format!("hero_id {} out of range", snap.hero_id));
+        }
+        match snap.tier {
+            HeroTier::H1 => {
+                if let Some(prev) = &self.hero_q_snapshots[id] {
+                    if prev.version == snap.version && prev.hash == snap.hash {
+                        return Ok(());
+                    }
+                }
+                let device = self.nn_workspace.device.clone();
+                let adapter = QAdapter::from_flat(&snap.weights, &device);
+                self.hero_q_adapters[id] = Some(adapter);
+                self.hero_q_snapshots[id] = Some(snap);
+                Ok(())
+            }
+            HeroTier::H2 => Err(
+                "H2 published weights not wired for action selection (no production SharedBrain::from_flat); H1 only"
+                    .to_string(),
+            ),
+            HeroTier::H0 => Err("H0 heroes hold no trainable weights".to_string()),
+        }
+    }
+
+    /// R-5：某英雄在给定 OBS 下的 Q 值（已发布权重 + 共享主干）。
+    /// 未装权重时返回 `None`（调用方回退 T0）。与 `Hero::q_values`
+    /// 同一前向，同一权重下须 bit-equal（见 `rework_r5_dream.rs`）。
+    pub fn hero_q_for_obs(
+        &self,
+        hero_id: usize,
+        obs: &[f32; OBS_DIM],
+    ) -> Option<[f32; ACTION_COUNT]> {
+        let adapter = self.hero_q_adapters.get(hero_id)?.as_ref()?;
+        let q = q_values_with_adapter(
+            &self.nn_workspace.brain,
+            &self.nn_workspace.device,
+            adapter,
+            std::slice::from_ref(obs),
+        );
+        Some(q.into_iter().next().expect("one obs in, one Q row out"))
+    }
+
+    /// R-5：某英雄在当前模拟状态下的 Q 值（本 tick 本批的 OBS 现场组装；
+    /// 邻居查询的 `truncated` 计数丢弃——决策本身在 `decide_slice`
+    /// 里还会查一次并按原口径计数，故本调用不重复累计，`hash()` 口径不变）。
+    /// 未装权重 / 不在热态时返回 `None`。
+    fn hero_q_for_hero(
+        &self,
+        hero_id: usize,
+        grid20: &NeighbourGrid,
+        tick: u64,
+    ) -> Option<[f32; ACTION_COUNT]> {
+        if hero_id >= HERO_COUNT || !self.hot.get(hero_id).copied().unwrap_or(false) {
+            return None;
+        }
+        if self.hero_q_adapters.get(hero_id)?.is_none() {
+            return None;
+        }
+        let (obs, _, _, _) = assemble_fullsim_obs(
+            &self.pos,
+            &self.needs,
+            &self.genomes,
+            &self.social_count,
+            &self.perceived,
+            grid20,
+            hero_id,
+            tick,
+        );
+        self.hero_q_for_obs(hero_id, &obs)
+    }
+
+    /// 记录一个英雄的决策 transition（只在已接入做梦，或采集模式
+    /// `collect_hero_transitions` 开启时做；否则 no-op）。
     /// 在 `nn_infer` 里调：本 tick 的 obs 与上次决策 tick 的 obs 配成
-    /// 一条 `(s, a, r, s')`——`s` 是上次决策的 obs，`a` 是上次决策的
-    /// 动作（`t0_decide` + ε-greedy，用同一 `entity_draw` 抽取点确定性
-    /// 复现，与 `decide_slice` 同款），`s'` 是本 tick 的 obs，
-    /// `r` 是生产奖励（蓝图 §4.4 六项公式，`deepsim_core::reward`）。
+    /// 一条 `(s, a, r, s')`——`s` 是上次决策的 obs，`a` 是上次决策
+    /// **实际执行**的动作（由 `decide_slice` 经 `hero_last_action`
+    /// 传进来，不再重算——R-5 前这里用 `t0_decide` + ε-greedy 重算，
+    /// T0 模式下与实际动作一致；英雄权重驱动动作后重算会得到 T0 动作
+    /// 而非实际执行的 Q 动作，transition 的 `a` 与奖励都会记错），
+    /// `s'` 是本 tick 的 obs，`r` 是生产奖励（蓝图 §4.4 六项公式，
+    /// `deepsim_core::reward`）。
     /// 英雄每 10 tick 决策一次，故每英雄每 0.5 s 产生一条（蓝图 §4.4 口径）。
     fn record_hero_transition(
         &mut self,
         id: usize,
         obs: [f32; OBS_DIM],
         traits: [f32; 8],
-        rules: [f32; 16],
-        tick: u64,
+        action: u8,
     ) {
-        if self.dream.is_none() {
+        if self.dream.is_none() && !self.collect_hero_transitions {
             return;
         }
         let hunger = self.needs[id][0];
         if let Some(prev) = self.hero_pending[id].take() {
-            let (mut action, _, mask) = t0_decide(&prev.obs, &prev.traits, &prev.rules);
-            let draw = entity_draw(self.root, id as u64, prev.tick, DRAW_AI_ACTION);
-            let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
-            if u < EPSILON_COMMONER {
-                let legal: Vec<u8> = (0..ACTION_COUNT as u8)
-                    .filter(|&a| mask[a as usize])
-                    .collect();
-                if !legal.is_empty() {
-                    let pick = (draw & 0xFFFF) as usize % legal.len();
-                    action = legal[pick];
-                }
-            }
+            // 完成上次决策的 transition：动作取上次决策实际执行的
+            // `prev.action`（不是本次的 `action` 参数——本次动作只进
+            // 新 pending，下次决策时才配成 transition）。
+            let prev_action = prev.action;
             // 生产奖励（蓝图 §4.4，`deepsim_core::reward::production_reward`）：
             // 生存取真实饱食度变化（上次/本次 `needs[0]`）与动作 EAT；
             // 社交/工作取本步动作（HELP/SOCIALIZE/ATTACK/WORK）；
@@ -541,28 +679,27 @@ impl FullSim {
             let reward_input = RewardInput {
                 satiety_before: prev.hunger,
                 satiety_after: hunger,
-                ate: action == action_id::EAT,
+                ate: prev_action == action_id::EAT,
                 health_before: 0.9,
                 health_after: 0.9,
                 wealth_before: 0.0,
                 wealth_after: 0.0,
-                helped: action == action_id::HELP,
-                positive_interaction: action == action_id::SOCIALIZE,
-                attacked_as_instigator: action == action_id::ATTACK,
-                worked: action == action_id::WORK,
+                helped: prev_action == action_id::HELP,
+                positive_interaction: prev_action == action_id::SOCIALIZE,
+                attacked_as_instigator: prev_action == action_id::ATTACK,
+                worked: prev_action == action_id::WORK,
                 died: false,
                 traits: prev.traits,
             };
             let r = production_reward(&reward_input).total;
-            let t = Transition::new(prev.obs, action, r, obs, false);
+            let t = Transition::new(prev.obs, prev_action, r, obs, false);
             self.hero_outbox.push((id as u32, t));
         }
         self.hero_pending[id] = Some(HeroPending {
             obs,
             traits,
-            rules,
+            action,
             hunger,
-            tick,
         });
     }
 
@@ -936,6 +1073,15 @@ fn decide_slice(
     // R-3：与本切片对齐的邻居缓存槽（按 `base_id + j` 下标）。L3 在此
     // 写入本次查询结果，供同 tick 同批的 L3b 复用（`nn_infer` 不再重查）。
     nb_cache: &mut [NeighbourCacheEntry],
+    // R-5：本批英雄的 Q 行（`decide` 在分片前算好；`None` = 该英雄未装
+    // 已发布权重，走 T0）。`Some(q)` 时英雄按 ε=0 的 argmax Q 决策。
+    hero_q_rows: &[Option<[f32; ACTION_COUNT]>; HERO_COUNT],
+    // R-5：英雄最近一次决策的实际动作（`Some` 时写，`None` 的切片不写；
+    // 只有含英雄 id（< HERO_COUNT）的切片会写——即第 0 块；调用方只把
+    // `Some` 传给含第 0 块的分片）。`nn_infer` 同 tick 读出后传给
+    // `record_hero_transition`（transition 的 `a` 必须是实际动作，
+    // 不能重算——Q 动作与 T0 动作不同）。
+    mut hero_actions: Option<&mut [Option<(u8, u64)>; HERO_COUNT]>,
 ) {
     for (j, ((v, a), h)) in vel.iter_mut().zip(ai.iter_mut()).zip(hot.iter()).enumerate() {
         let id = base_id + j;
@@ -963,17 +1109,49 @@ fn decide_slice(
             entry.truncated,
         );
         *truncated += trunc;
-        let (mut action, _, mask) = t0_decide(&obs, &traits, &rules);
-        // ε-greedy（凡人 ε=0.05）：同一 draw 的高 53 位作 ε 掷币、低位作探索下标。
-        let draw = entity_draw(root, id as u64, tick, DRAW_AI_ACTION);
-        let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
-        if u < EPSILON_COMMONER {
-            let legal: Vec<u8> = (0..ACTION_COUNT as u8)
-                .filter(|&a| mask[a as usize])
-                .collect();
-            if !legal.is_empty() {
-                let pick = (draw & 0xFFFF) as usize % legal.len();
-                action = legal[pick];
+        // R-5：装了已发布权重的英雄按 ε=0 的 argmax Q 决策（评估口径，
+        // 蓝图 §4.7）；掩码非法动作置 ILLEGAL_Q 后用同一 `t0_argmax`
+        // （并列取最小动作 id，与 T0 同款确定性）。其余实体与未装权重
+        // 的英雄走 T0 规则 + ε-greedy（下）。
+        let action = if id < HERO_COUNT {
+            match hero_q_rows.get(id).copied().flatten() {
+                Some(q) => {
+                    let mask = legal_mask(&obs);
+                    let mut qq = q;
+                    for a in 0..ACTION_COUNT {
+                        if !mask[a] {
+                            qq[a] = ILLEGAL_Q;
+                        }
+                    }
+                    Some(t0_argmax(&qq))
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let action = match action {
+            Some(a) => a,
+            None => {
+                let (mut action, _, mask) = t0_decide(&obs, &traits, &rules);
+                // ε-greedy（凡人 ε=0.05）：同一 draw 的高 53 位作 ε 掷币、低位作探索下标。
+                let draw = entity_draw(root, id as u64, tick, DRAW_AI_ACTION);
+                let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+                if u < EPSILON_COMMONER {
+                    let legal: Vec<u8> = (0..ACTION_COUNT as u8)
+                        .filter(|&a| mask[a as usize])
+                        .collect();
+                    if !legal.is_empty() {
+                        let pick = (draw & 0xFFFF) as usize % legal.len();
+                        action = legal[pick];
+                    }
+                }
+                action
+            }
+        };
+        if let Some(ha) = hero_actions.as_deref_mut() {
+            if id < HERO_COUNT {
+                ha[id] = Some((action, tick));
             }
         }
         apply_action_slice(v, a, action, root, id as u64, tick);
@@ -1236,6 +1414,20 @@ impl TickHooks for FullSim {
         // 本函数不再为决策建它。
         self.ensure_neighbour_grid(tick);
         let grid20: &NeighbourGrid = &self.neighbour_grid_cache.as_ref().unwrap().1;
+        // R-5：本批英雄的 Q 行（分片前单线程算好；每批至多一位英雄决策——
+        // 英雄 h 只在 tick%10==h 时决策）。OBS 现场组装（直接查询，
+        // truncated 丢弃——`decide_slice` 里还会查一次并按原口径计数，
+        // 故本调用不重复累计）。`hero_q_enabled` 关时全 `None`（不算 Q，
+        // 既有行为与哈希严格不变）。
+        let mut hero_q_rows: [Option<[f32; ACTION_COUNT]>; HERO_COUNT] =
+            std::array::from_fn(|_| None);
+        if self.hero_q_enabled {
+            for h in 0..HERO_COUNT {
+                if in_batch(h as u32, batch, 10) {
+                    hero_q_rows[h] = self.hero_q_for_hero(h, grid20, tick);
+                }
+            }
+        }
         let (mut vel, mut ai, hot) = (
             std::mem::take(&mut self.vel),
             std::mem::take(&mut self.ai),
@@ -1292,6 +1484,13 @@ impl TickHooks for FullSim {
                     batch,
                     &mut truncated,
                     nc,
+                    &hero_q_rows,
+                    // R-5：只有第 0 块含英雄 id，动作写回只给它。
+                    if ci == 0 {
+                        Some(&mut self.hero_last_action)
+                    } else {
+                        None
+                    },
                 );
             }
         } else {
@@ -1328,9 +1527,12 @@ impl TickHooks for FullSim {
             }
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
+                // R-5：英雄动作写回只给含第 0 块的分片（base==0）。
+                let mut hero_act = Some(&mut self.hero_last_action);
                 for ((((v, a), h), nc), b) in
                     vp.into_iter().zip(ap).zip(hp).zip(np).zip(bases)
                 {
+                    let mut ha = if b == 0 { hero_act.take() } else { None };
                     handles.push(scope.spawn(move || {
                         let mut trunc = 0usize;
                         for (ci, (((vc, ac), hc), ncc)) in v
@@ -1356,6 +1558,8 @@ impl TickHooks for FullSim {
                                 batch,
                                 &mut trunc,
                                 ncc,
+                                &hero_q_rows,
+                                if ci == 0 { ha.as_deref_mut() } else { None },
                             );
                         }
                         trunc
@@ -1402,7 +1606,7 @@ impl TickHooks for FullSim {
                 if !self.hot[i] || !in_batch(i as u32, batch, 10) {
                     continue;
                 }
-                let (o, traits, rules, trunc) = if cache_hit {
+                let (o, traits, _rules, trunc) = if cache_hit {
                     let e = &self.neighbour_cache[i];
                     assemble_fullsim_obs_with_nb(
                         &self.pos,
@@ -1430,14 +1634,22 @@ impl TickHooks for FullSim {
                 };
                 truncated += trunc;
                 if i < HERO_COUNT {
-                    hero_obs.push((i, o, traits, rules));
+                    hero_obs.push((i, o, traits));
                 }
                 obs.push(o);
             }
         }
         self.neighbour_truncated_total += truncated;
-        for (i, o, traits, rules) in hero_obs.iter() {
-            self.record_hero_transition(*i, *o, *traits, *rules, tick);
+        // R-5：transition 的动作取本 tick `decide` 实际执行的动作
+        // （`hero_last_action`，带 tick 校验——直接调 `nn_infer` 的
+        // 单测未跑 `decide` 时无本 tick 动作，本轮不记 transition，
+        // pending 留待下次真实决策时配对，不写错动作）。
+        for (i, o, traits) in hero_obs.iter() {
+            if let Some((action, atick)) = self.hero_last_action[*i] {
+                if atick == tick {
+                    self.record_hero_transition(*i, *o, *traits, action);
+                }
+            }
         }
         hero_obs.clear();
         let rep = nn_batch_burn(&mut self.nn_workspace, batch, &obs);

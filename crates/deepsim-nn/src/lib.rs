@@ -43,6 +43,7 @@ pub use hero::{
     ADAPTER_PARAM_COUNT, DEMOTE_AFTER_DAYS_NO_ATTENTION, HERO_ACTIVE_CAP, HERO_H2_CAP,
     SOUL_CAP,
 };
+pub use hero::q_values_with_adapter;
 pub use replay::{
     DistillRecord, PackedTransition, ReplayBuffer, Transition, DISTILL_EVAL_SIZE,
     DISTILL_MAX_ABS_TD, PER_ALPHA, PER_EPSILON, REPLAY_CAP_H1, REPLAY_CAP_H2,

@@ -29,7 +29,7 @@ use std::sync::Arc;
 use burn::optim::GradientsParams;
 #[cfg(test)]
 use burn::tensor::activation::relu;
-#[cfg(test)]
+/// 权重加载路径（R-5：`QAdapter::from_flat` 用）。
 use crate::brain::linear_from_data;
 
 /// H1 Q 适配器参数量（蓝图 §4.4）：
@@ -219,9 +219,15 @@ impl QAdapter {
         Self::from_flat(&flat, device)
     }
 
-    /// 【测试专用】从展平权重重建（与 `flat_weights` 互逆：
+    /// 从展平权重重建适配器（与 `flat_weights` 互逆：
     /// L1 权重 → L1 偏置 → L2 权重 → L2 偏置）。
-    #[cfg(test)]
+    ///
+    /// 生产 API（R-5 接线）：已发布权重（`PublishedHeroWeights::weights`）
+    /// 的加载路径——主循环把做梦线程发布的 flat 权重装回适配器，
+    /// 再由 `q_values_with_adapter` 驱动英雄动作选择。重建后的适配器
+    /// 与原适配器逐位相同（同一权重值、同一 `Linear` 构造口径），
+    /// Q 值须与 `Hero::q_values` bit-equal（见 `rework_r5_dream.rs`
+    /// 的 `rework_r5_published_weights_drive_real_q`）。
     pub fn from_flat(flat: &[f32], device: &Device) -> Self {
         assert_eq!(flat.len(), ADAPTER_PARAM_COUNT);
         let mut off = 0usize;
@@ -256,6 +262,40 @@ impl QAdapter {
         }
         Some(out)
     }
+}
+
+/// 由共享主干 + 已发布 H1 适配器算一批 OBS 的 Q 值（R-5 接线）。
+///
+/// 与 `Hero::q_values` 的 H1 分支同一前向（主干 hidden → 适配器 `.valid()`
+/// 前向），故同一 trunk + 同一 flat 权重下，须与 `Hero::q_values`
+/// bit-equal（见 `rework_r5_dream.rs` 的
+/// `rework_r5_published_weights_drive_real_q`）。主循环的英雄动作选择
+/// 经此函数读已发布权重，不直接碰做梦线程持有的 `Hero` 对象。
+pub fn q_values_with_adapter(
+    trunk: &SharedBrain,
+    device: &Device,
+    adapter: &QAdapter,
+    obs: &[[f32; OBS_DIM]],
+) -> Vec<[f32; ACTION_COUNT]> {
+    let n = obs.len();
+    let mut flat = Vec::with_capacity(n * OBS_DIM);
+    for row in obs {
+        flat.extend_from_slice(row);
+    }
+    let input = Tensor::<2>::from_data(TensorData::new(flat, [n, OBS_DIM]), device);
+    let h = trunk.hidden(input);
+    let q = adapter.valid().forward(h);
+    let data = q.into_data();
+    let slice = data
+        .as_slice::<f32>()
+        .expect("hero Q output must be f32");
+    let mut out = Vec::with_capacity(n);
+    for row in slice.chunks_exact(ACTION_COUNT) {
+        let mut q = [0.0f32; ACTION_COUNT];
+        q.copy_from_slice(row);
+        out.push(q);
+    }
+    out
 }
 
 /// 已发布权重（ArcSwap 槽里的值；做梦线程只写 staging，主循环在 tick

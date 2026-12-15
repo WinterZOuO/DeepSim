@@ -1,0 +1,8 @@
+
+running 1 test
+R5 bit-equal: hero 3 trained 3 steps, published v1 hash=0x8e706ecd829, rebuilt-adapter Q == Hero::q_values on 8 obs (bit-equal)
+R5 bit-equal: H2 install rejected as designed; uninstalled hero returns None
+test rework_r5_published_weights_drive_real_q ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.11s
+

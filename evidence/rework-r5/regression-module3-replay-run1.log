@@ -1,0 +1,9 @@
+
+running 2 tests
+test module3_d2_100k_1000_ticks ... MODULE3_D2_100K OK: hash=0x6047409e10705b33 (1 vs 4 threads, 100k x 1000 ticks, physics_total_1t=9920050 physics_total_4t=9920050)
+ok
+test module3_replay_100k_same_seed ... MODULE3_REPLAY_100K OK: hash=0x6047409e10705b33 (100k x 1000 ticks, twice, 1 thread)
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 77.59s
+

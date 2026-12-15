@@ -115,10 +115,9 @@ pub(crate) fn init_linear(rng: &mut SimRng, d_input: usize, d_output: usize, dev
     .set_require_grad(true)
 }
 
-/// 【测试专用】从展平权重/偏置重建一层 `Linear`（与 `init_linear` 同一
-/// `Param::initialized` + `set_require_grad(true)` 口径；G2 梯度校验
-/// 的扰动重建用）。
-#[cfg(test)]
+/// 【权重加载路径】从展平权重/偏置重建一层 `Linear`（与 `init_linear` 同一
+/// `Param::initialized` + `set_require_grad(true)` 口径；`QAdapter::from_flat`
+/// 与 `SharedBrain::from_flat`（测试）共用）。
 pub(crate) fn linear_from_data(
     w: Vec<f32>,
     w_shape: [usize; 2],

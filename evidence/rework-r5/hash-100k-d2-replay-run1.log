@@ -1,0 +1,9 @@
+
+running 1 test
+test rework_r5_hash_100k_d2_replay_hero_q_on has been running for over 60 seconds
+R5 HASH 100k D2 hero-Q on: 1-thread=0xbf05fc9a759b2c28 4-thread=0xbf05fc9a759b2c28 elapsed=267.4s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xbf05fc9a759b2c28 run2=0xbf05fc9a759b2c28 total_elapsed=420.6s (off baseline 0x6047409e10705b33)
+test rework_r5_hash_100k_d2_replay_hero_q_on ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 420.66s
+

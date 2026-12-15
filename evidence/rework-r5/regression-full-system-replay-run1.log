@@ -1,0 +1,11 @@
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads ... full-system D2 OK: hash=0xe5e357cc5ea4656e (1 vs 4 threads, 4096 x 1000 ticks)
+ok
+test full_system_genetics_year_boundary ... genetics year-boundary OK: hash=0xf19cf99a67204f18 (128 x 100001 ticks)
+ok
+test full_system_replay_same_seed_same_hash ... full-system replay OK: hash=0x95e516a2e54b1b8c (10k x 250 ticks, twice)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 130.23s
+

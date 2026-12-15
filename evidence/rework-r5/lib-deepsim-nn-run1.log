@@ -1,0 +1,177 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.44s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 39 tests
+test brain::tests::param_count_is_26896 ... ok
+test brain::tests::weight_seed_matches_python_derivation ... ok
+test direct::tests::direct_packing_preserves_param_count ... ok
+test direct::tests::forward_into_matches_allocating_forward ... ok
+test direct::tests::forward_is_deterministic_on_same_path ... ok
+test direct::tests::forward_matches_burn_reference ... ok
+test dream::tests::hero_isolation_training_one_does_not_touch_shared_or_others ... ok
+test dream::tests::loss_trend_up_3_nights_only_on_strict_increase ... ok
+test dream::tests::scheduler_bounded_channel_drops_without_blocking ... ok
+test dream::tests::scheduler_thread_trains_and_publishes_weights ... ok
+test brain::tests::forward_shape_finite_and_deterministic_on_flex ... ok
+test brain::tests::forward_cubecl_cpu_deterministic_and_agrees_with_flex ... ok
+test dream::tests::t2_g1_single_step_p95 ... ok
+test dream::tests::t2_g2_gradient_check_adapter ... FAILED
+test dream::tests::t2_g3_l1_replay_determinism ... ok
+test brain::tests::forward_timing_print_both_backends has been running for over 60 seconds
+test dream::tests::t2_g2_gradient_check_brain ... FAILED
+test dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic ... FAILED
+test dream::tests::token_bucket_refills_each_second ... ok
+test dream::tests::train_step_big_td_discards_batch_and_rolls_back ... ok
+test dream::tests::train_step_cancel_between_substeps ... ok
+test dream::tests::train_step_h1_completes_and_changes_weights ... ok
+test dream::tests::t2_g4_dream_control_proxy ... ok
+test dream::tests::window_for_matches_blueprint ... ok
+test hero::tests::adapter_param_count_is_4656 ... ok
+test hero::tests::h1_hero_q_uses_trunk_hidden_plus_adapter ... ok
+test hero::tests::h2_hero_is_full_cow_with_own_weights ... ok
+test hero::tests::hero_epsilon_and_lr_decay_match_blueprint ... ok
+test hero::tests::roster_h2_cap_is_8_and_demote_after_30_days ... ok
+test hero::tests::roster_promotion_caps_at_50_and_evicts_lowest ... ok
+test hero::tests::soul_int8_roundtrip_error_bounded_by_half_scale ... ok
+test replay::tests::distill_split_filters_by_abs_td_and_fixes_eval_to_1000 ... ok
+test replay::tests::distill_split_ok_and_roundtrips_through_file ... ok
+test replay::tests::packed_transition_f16_size_and_roundtrip ... ok
+test replay::tests::replay_buffer_empty_samples_empty ... ok
+test replay::tests::replay_buffer_is_bounded_ring_and_samples_by_priority ... ok
+test replay::tests::split_distill_records_short_errors ... ok
+test dream::tests::train_step_h2_completes_batch_128 ... ok
+test dream::tests::t2_g4_loss_drop_h1 ... ok
+test brain::tests::forward_timing_print_both_backends ... ok
+
+failures:
+
+---- dream::tests::t2_g2_gradient_check_adapter stdout ----
+G2 adapter fixed batch: loss=0.028431 mean_abs_td=0.232164
+G2 adapter: n_valid=8 n_kink_resampled=3 n_negligible=24 n_onesided=0 median_rel=1.20e-3 max_rel=2.15e-1
+G2 adapter sample idx=530 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=1597 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=1960 analytic=2.925e-5 numeric=3.725e-5 ok
+G2 adapter sample idx=2269 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=2938 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3180 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3461 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3631 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4096 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4099 analytic=5.851e-3 numeric=5.849e-3 ok
+G2 adapter sample idx=4102 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4105 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4110 analytic=2.636e-2 numeric=2.637e-2 ok
+G2 adapter sample idx=4112 analytic=4.360e-3 numeric=4.387e-3 ok
+G2 adapter sample idx=4115 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4118 analytic=-1.520e-2 numeric=-1.517e-2 ok
+G2 adapter sample idx=4147 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4165 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4187 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4197 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4246 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4257 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4518 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4549 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4641 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4642 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4644 analytic=-9.822e-2 numeric=-9.825e-2 ok
+G2 adapter sample idx=4645 analytic=-4.164e-2 numeric=-4.163e-2 ok
+G2 adapter sample idx=4647 analytic=-8.275e-3 numeric=-8.298e-3 ok
+G2 adapter sample idx=4649 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4651 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4652 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter fault injection (l2 grads zeroed): max_rel=1.00e0 (must be >5e-2)
+
+thread 'dream::tests::t2_g2_gradient_check_adapter' (3269078) panicked at crates/deepsim-nn/src/dream.rs:1725:9:
+need >=20 valid samples, got 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- dream::tests::t2_g2_gradient_check_brain stdout ----
+G2 brain fixed batch: loss=0.035480 mean_abs_td=0.260819
+G2 brain: n_valid=14 n_kink_resampled=2 n_negligible=17 n_onesided=1 median_rel=1.56e-2 max_rel=2.24e-1
+G2 brain sample idx=2206 analytic=-1.006e-3 numeric=-9.499e-4 ok
+G2 brain sample idx=3941 analytic=2.041e-5 numeric=1.863e-5 onesided
+G2 brain sample idx=5179 analytic=3.027e-3 numeric=3.092e-3 ok
+G2 brain sample idx=6703 analytic=3.327e-4 numeric=3.353e-4 ok
+G2 brain sample idx=8206 analytic=7.468e-3 numeric=7.488e-3 ok
+G2 brain sample idx=8219 analytic=6.436e-4 numeric=6.706e-4 ok
+G2 brain sample idx=8247 analytic=9.605e-5 numeric=7.451e-5 ok
+G2 brain sample idx=8274 analytic=-1.196e-3 numeric=-1.229e-3 ok
+G2 brain sample idx=9135 analytic=1.198e-3 numeric=1.229e-3 ok
+G2 brain sample idx=16540 analytic=1.059e-4 numeric=9.313e-5 ok
+G2 brain sample idx=19343 analytic=2.968e-3 numeric=2.999e-3 ok
+G2 brain sample idx=20812 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24754 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24757 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24791 analytic=4.597e-3 numeric=4.582e-3 ok
+G2 brain sample idx=24805 analytic=8.898e-3 numeric=8.903e-3 ok
+G2 brain sample idx=25052 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25266 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25281 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25377 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25405 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25632 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25887 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26195 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26881 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26882 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26883 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26885 analytic=-8.009e-2 numeric=-8.011e-2 ok
+G2 brain sample idx=26887 analytic=-9.392e-3 numeric=-9.388e-3 ok
+G2 brain sample idx=26889 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26891 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26895 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain fault injection (q-head grads zeroed): max_rel=1.00e0 (must be >5e-2)
+
+thread 'dream::tests::t2_g2_gradient_check_brain' (3269088) panicked at crates/deepsim-nn/src/dream.rs:1820:9:
+need >=20 valid samples, got 14
+
+---- dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic stdout ----
+G2 brain h1e-3 diagnostic fixed batch: loss=0.035480 mean_abs_td=0.260819
+G2 brain h1e-3 diagnostic: n_sampled=32 n_valid=12 n_kink_resampled=28 n_negligible=20 n_onesided=0 median_rel=1.94e-3 max_rel=1.01e-1
+G2 brain h1e-3 sample idx=253 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=2206 analytic=-1.006e-3 numeric=-9.984e-4 ok
+G2 brain h1e-3 sample idx=4110 analytic=3.804e-3 numeric=3.813e-3 ok
+G2 brain h1e-3 sample idx=5511 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=8245 analytic=-5.762e-4 numeric=-5.756e-4 ok
+G2 brain h1e-3 sample idx=8264 analytic=-3.796e-3 numeric=-3.802e-3 ok
+G2 brain h1e-3 sample idx=8277 analytic=4.184e-3 numeric=4.178e-3 ok
+G2 brain h1e-3 sample idx=8317 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=10033 analytic=1.882e-4 numeric=1.900e-4 ok
+G2 brain h1e-3 sample idx=13492 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=20196 analytic=-3.350e-5 numeric=-3.725e-5 ok
+G2 brain h1e-3 sample idx=21783 analytic=-4.649e-4 numeric=-4.675e-4 ok
+G2 brain h1e-3 sample idx=24719 analytic=5.041e-3 numeric=5.038e-3 ok
+G2 brain h1e-3 sample idx=24748 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=24780 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=24785 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=25496 analytic=-5.973e-3 numeric=-5.970e-3 ok
+G2 brain h1e-3 sample idx=25638 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26058 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26120 analytic=-2.029e-4 numeric=-2.012e-4 ok
+G2 brain h1e-3 sample idx=26201 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26288 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26683 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26822 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26880 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26883 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26884 analytic=-8.478e-2 numeric=-8.477e-2 ok
+G2 brain h1e-3 sample idx=26886 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26890 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26891 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26893 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain h1e-3 sample idx=26895 analytic=0.000e0 numeric=0.000e0 negligible
+
+thread 'dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic' (3269100) panicked at crates/deepsim-nn/src/dream.rs:1921:9:
+max relative error must be <5e-2, got 1.01e-1
+
+
+failures:
+    dream::tests::t2_g2_gradient_check_adapter
+    dream::tests::t2_g2_gradient_check_brain
+    dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic
+
+test result: FAILED. 36 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 397.94s
+
+error: test failed, to rerun pass `-p deepsim-nn --lib`

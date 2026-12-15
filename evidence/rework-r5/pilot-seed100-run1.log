@@ -1,0 +1,20 @@
+
+running 1 test
+R5 seed=100 root=20261314 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[21, 0, 24, 12, 14, 0, 0, 0, 2284, 10, 0, 0, 0, 0, 11, 16] collect_elapsed=10.5s
+R5 seed=100 hero=0 trained steps=100 discarded=0 first_loss=0.025932 last_loss=0.005582 loss_ema=0.006505 version=1 hash=0x8c3144b5e75
+R5 seed=100 hero=1 trained steps=100 discarded=0 first_loss=0.156159 last_loss=0.004724 loss_ema=0.008701 version=1 hash=0x8a178ccee81
+R5 seed=100 hero=2 trained steps=100 discarded=0 first_loss=0.038925 last_loss=0.003890 loss_ema=0.008174 version=1 hash=0x8d02a259f65
+R5 seed=100 hero=3 trained steps=100 discarded=0 first_loss=0.034373 last_loss=0.002626 loss_ema=0.003049 version=1 hash=0x8da9f349e93
+R5 seed=100 hero=4 trained steps=100 discarded=0 first_loss=0.088876 last_loss=0.014682 loss_ema=0.012614 version=1 hash=0x8a014bfe4d2
+R5 seed=100 hero=5 trained steps=100 discarded=0 first_loss=0.050080 last_loss=0.006450 loss_ema=0.005589 version=1 hash=0x8a42c41c989
+R5 seed=100 hero=6 trained steps=100 discarded=0 first_loss=0.026891 last_loss=0.002037 loss_ema=0.003799 version=1 hash=0x8addc9f2344
+R5 seed=100 hero=7 trained steps=100 discarded=0 first_loss=0.013390 last_loss=0.003321 loss_ema=0.004027 version=1 hash=0x8e4ebe2dc9e
+R5 seed=100 train_elapsed=10.9s
+R5 seed=100 ON  rate=0.4574 success=344/752 tasks per_kind(EAT (50, 380) SOCIALIZE (294, 372)) per_hero=[0.494949494949495, 0.5050505050505051, 0.494949494949495, 0.494949494949495, 0.0, 0.494949494949495, 0.494949494949495, 0.494949494949495] ai_kind_hist=[0, 300, 0, 0, 299, 1801, 0, 0] decisions=2400 eval_elapsed=10.4s
+R5 seed=100 OFF rate=0.3297 success=212/643 tasks per_kind(EAT (163, 325) SOCIALIZE (49, 318)) per_hero=[0.494949494949495, 0.5050505050505051, 0.0, 0.0, 0.0, 0.5050505050505051, 0.5050505050505051, 0.18571428571428572] ai_kind_hist=[541, 580, 0, 0, 980, 299, 0, 0] decisions=2400 eval_elapsed=10.5s
+R5 seed=100 diff=+0.1277 (ON 0.4574 - OFF 0.3297) total_elapsed=31.8s
+R5 PILOT seed=100: ON rate=0.4574 OFF rate=0.3297 diff=+0.1277 collected_action_hist=[21, 0, 24, 12, 14, 0, 0, 0, 2284, 10, 0, 0, 0, 0, 11, 16]
+test rework_r5_dream_control_pilot_seed100 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 31.82s
+
