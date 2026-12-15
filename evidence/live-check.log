@@ -1,0 +1,36 @@
+    Checking deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage1/crates/deepsim-core)
+    Checking deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage1/crates/deepsim-sim)
+    Checking deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage1/crates/deepsim-app)
+warning: unused dependency `glam`
+  --> crates/deepsim-core/Cargo.toml:12:1
+   |
+12 | glam.workspace = true
+   | ^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `glam`
+warning: unused dependency `hecs`
+  --> crates/deepsim-core/Cargo.toml:10:1
+   |
+10 | hecs.workspace = true
+   | ^^^^
+   |
+help: consider removing the dependency on `hecs`
+warning: unused dependency `kiddo`
+  --> crates/deepsim-core/Cargo.toml:13:1
+   |
+13 | kiddo.workspace = true
+   | ^^^^^
+   |
+help: consider removing the dependency on `kiddo`
+warning: `deepsim-core` (manifest) generated 3 warnings
+warning: unused dependency `deepsim-core`
+  --> crates/deepsim-sim/Cargo.toml:10:1
+   |
+10 | deepsim-core = { path = "../deepsim-core" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `deepsim-core`
+warning: `deepsim-sim` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.63s

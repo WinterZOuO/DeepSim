@@ -1,0 +1,20 @@
+[package]
+name = "deepsim-distill"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim T1 离线蒸馏：英雄策略蒸馏回共享模型（独立 workspace，R-1）"
+
+[[bin]]
+name = "deepsim-distill"
+path = "src/main.rs"
+
+[dependencies]
+# 本工程的 burn 含 train（独立 resolve；主线禁 train，见上层 Cargo.toml）。
+burn.workspace = true
+# 主线模型与蒸馏导出格式（path 引用；其 burn.workspace 继承仍指向
+# 主 workspace 的 burn 定义——不含 train；特征并集只发生在本工程
+# 的 resolve 内，不污染主线）。
+deepsim-nn = { path = "../../../crates/deepsim-nn" }
+deepsim-core = { path = "../../../crates/deepsim-core" }

@@ -1,0 +1,18 @@
+# S0-5 wasm32 探针真实运行时执行（阶段 3 收尾，2026-12-15）
+# 运行器：临时 example crates/deepsim-wasm/examples/run_config_probe.rs（跑完已删）
+#   wasmtime 48.0.11 + wasmtime-wasi 48.0.11 p1；Config::wasm_threads(true) +
+#   Config::shared_memory(true)；探针只导入 env.memory（共享，min 17 页/max 16384 页，
+#   已用 Python 解析 import section 核实）+ 6 个 wasi_snapshot_preview1 函数，
+#   无 wasi_thread 导入、无桩函数。
+# 命令：cargo run --locked --offline -p deepsim-wasm --example run_config_probe --
+#        evidence/config_probe.wasm32-wasip1-threads.wasm
+target_arch = wasm32
+target_os =
+cfg!(target_feature = "fma") = false
+cfg!(target_feature = "sse2") = false
+cfg!(target_feature = "avx2") = false
+cfg!(target_feature = "simd128") = false
+PROBE PASS
+RUNNER: _start returned normally (exit 0)
+# 结论：wasm32 探针真实执行通过（PROBE PASS），simd128 为 false 符合蓝图 §3.4；
+# S0-5 的 wasm32 一侧至此有真实运行时证据（此前只有编译产物）。

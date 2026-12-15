@@ -1,0 +1,16 @@
+[package]
+name = "deepsim-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 模拟核心：SimWorld trait、SimRng、定点数（阶段 1 骨架）"
+
+[dev-dependencies]
+criterion.workspace = true
+
+# criterion 的 bench 必须关掉 libtest harness，否则 `cargo bench` 只会跑
+# “0 tests”而不执行任何基准（spike-p1 v3 的教训，蓝图 §2.7）。
+[[bench]]
+name = "bench"
+harness = false

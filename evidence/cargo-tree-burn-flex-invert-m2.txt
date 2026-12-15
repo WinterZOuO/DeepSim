@@ -1,0 +1,133 @@
+burn-flex v0.22.1
+└── burn-dispatch v0.22.1
+    ├── burn-core v0.22.1
+    │   ├── burn v0.22.1
+    │   │   ├── burn feature "autodiff"
+    │   │   │   └── burn feature "optim"
+    │   │   │       └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn)
+    │   │   │           └── deepsim-nn feature "default" (command-line)
+    │   │   │               └── deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-sim)
+    │   │   │                   └── deepsim-sim feature "default" (command-line)
+    │   │   │                       ├── deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-app)
+    │   │   │                       │   └── deepsim-app feature "default" (command-line)
+    │   │   │                       └── deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-save)
+    │   │   │                           └── deepsim-save feature "default" (command-line)
+    │   │   │                               [dev-dependencies]
+    │   │   │                               └── deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-app) (*)
+    │   │   ├── burn feature "burn-optim"
+    │   │   │   └── burn feature "optim" (*)
+    │   │   ├── burn feature "burn-store"
+    │   │   │   └── burn feature "store"
+    │   │   │       └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "cpu"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "cuda"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "flex"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "optim" (*)
+    │   │   ├── burn feature "rl"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "simd"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   ├── burn feature "std"
+    │   │   │   └── deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn) (*)
+    │   │   └── burn feature "store" (*)
+    │   ├── burn-nn v0.22.1
+    │   │   └── burn v0.22.1 (*)
+    │   │   └── burn-nn feature "std"
+    │   │       └── burn feature "std" (*)
+    │   └── burn-store v0.22.1
+    │       └── burn v0.22.1 (*)
+    │       ├── burn-store feature "safetensors"
+    │       │   └── burn-store feature "std"
+    │       │       └── burn feature "std" (*)
+    │       └── burn-store feature "std" (*)
+    │   ├── burn-core feature "autodiff"
+    │   │   └── burn-optim v0.22.1
+    │   │       └── burn v0.22.1 (*)
+    │   │       ├── burn-optim feature "log"
+    │   │       │   └── burn-optim feature "std"
+    │   │       │       └── burn feature "std" (*)
+    │   │       └── burn-optim feature "std" (*)
+    │   │   └── burn feature "autodiff" (*)
+    │   ├── burn-core feature "burn-backend"
+    │   │   └── burn-core feature "extension"
+    │   │       ├── burn-linalg v0.22.1
+    │   │       │   └── burn-nn v0.22.1 (*)
+    │   │       │   └── burn-linalg feature "std"
+    │   │       │       └── burn-nn feature "std" (*)
+    │   │       └── burn-optim v0.22.1 (*)
+    │   ├── burn-core feature "burn-backend-extension"
+    │   │   └── burn-core feature "extension" (*)
+    │   ├── burn-core feature "burn-dispatch"
+    │   │   └── burn-core feature "extension" (*)
+    │   ├── burn-core feature "cpu"
+    │   │   └── burn feature "cpu" (*)
+    │   ├── burn-core feature "cuda"
+    │   │   └── burn feature "cuda" (*)
+    │   ├── burn-core feature "extension" (*)
+    │   ├── burn-core feature "flex"
+    │   │   └── burn feature "flex" (*)
+    │   ├── burn-core feature "log"
+    │   │   └── burn-core feature "std"
+    │   │       └── burn-rl v0.22.1
+    │   │           └── burn v0.22.1 (*)
+    │   │       ├── burn feature "std" (*)
+    │   │       ├── burn-nn feature "std" (*)
+    │   │       ├── burn-linalg feature "std" (*)
+    │   │       ├── burn-optim feature "std" (*)
+    │   │       └── burn-store feature "std" (*)
+    │   ├── burn-core feature "simd"
+    │   │   └── burn feature "simd" (*)
+    │   └── burn-core feature "std" (*)
+    └── burn-tensor v0.22.1
+        └── burn-core v0.22.1 (*)
+        ├── burn-tensor feature "autodiff"
+        │   └── burn-core feature "autodiff" (*)
+        ├── burn-tensor feature "colored"
+        │   └── burn-tensor feature "std"
+        │       └── burn-core feature "std" (*)
+        ├── burn-tensor feature "cpu"
+        │   └── burn-core feature "cpu" (*)
+        ├── burn-tensor feature "cubecl"
+        │   ├── burn-tensor feature "cpu" (*)
+        │   └── burn-tensor feature "cuda"
+        │       └── burn-core feature "cuda" (*)
+        ├── burn-tensor feature "cubecl-cpu"
+        │   └── burn-tensor feature "cpu" (*)
+        ├── burn-tensor feature "cubecl-cuda"
+        │   └── burn-tensor feature "cuda" (*)
+        ├── burn-tensor feature "cuda" (*)
+        ├── burn-tensor feature "extension"
+        │   └── burn-core feature "extension" (*)
+        ├── burn-tensor feature "flex"
+        │   └── burn-core feature "flex" (*)
+        ├── burn-tensor feature "simd"
+        │   └── burn-core feature "simd" (*)
+        └── burn-tensor feature "std" (*)
+    ├── burn-dispatch feature "autodiff"
+    │   └── burn-tensor feature "autodiff" (*)
+    ├── burn-dispatch feature "burn-autodiff"
+    │   └── burn-dispatch feature "autodiff" (*)
+    ├── burn-dispatch feature "burn-cubecl"
+    │   ├── burn-dispatch feature "cpu"
+    │   │   └── burn-tensor feature "cpu" (*)
+    │   └── burn-dispatch feature "cuda"
+    │       └── burn-tensor feature "cuda" (*)
+    ├── burn-dispatch feature "cpu" (*)
+    ├── burn-dispatch feature "cubecl"
+    │   ├── burn-dispatch feature "cpu" (*)
+    │   ├── burn-dispatch feature "cuda" (*)
+    │   └── burn-tensor feature "cubecl" (*)
+    ├── burn-dispatch feature "cuda" (*)
+    ├── burn-dispatch feature "flex"
+    │   └── burn-tensor feature "flex" (*)
+    ├── burn-dispatch feature "simd"
+    │   └── burn-tensor feature "simd" (*)
+    └── burn-dispatch feature "std"
+        └── burn-tensor feature "std" (*)
+├── burn-flex feature "simd"
+│   └── burn-dispatch feature "simd" (*)
+└── burn-flex feature "std"
+    └── burn-dispatch feature "std" (*)

@@ -1,0 +1,6 @@
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 18m 43s

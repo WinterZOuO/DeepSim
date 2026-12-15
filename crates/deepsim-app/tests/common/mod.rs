@@ -1,0 +1,1604 @@
+//! 全系统双跑 / 回放 / L8 测试的共享 harness（阶段 2 模块 3）。
+//!
+//! 阶段 1 的双跑（`determinism.rs`）只覆盖 pos/vel 数组 + hecs 世界两条线，
+//! 未覆盖完整 `TickScheduler` 全量系统（阶段 1 评审 O-3）。本 harness 跑
+//! **真实的 `TickScheduler`**（L0–L8 全部系统），钩子实现为确定性 SoA
+//! 内核 + 真实 L4/L5/L7 内核：
+//! - L0 物理积分：`pos += vel·dt`，只积分热实体；
+//! - L1 需求衰减：共用 `NEEDS_DECAY_PER_TICK` 速率表，钳制 [0,100]；
+//! - L2 感知：每 tick 一批（`tick % 4`），实体 `id % 4 == batch`；
+//!   **真实 `UniformGrid` + `perceive`**（3×3 格，每格上限 32、取前 16、
+//!   热点格 >32 降频至 2.5 Hz），写入 `perceived`（邻居数）；
+//! - L3 规则决策：每 tick 一批（`tick % 10`），实体 `id % 10 == batch`；
+//!   **真实 T0 规则决策器**（OBS_V1 组装 + `legal_mask` + Q 值代理 +
+//!   ε-greedy，`entity_draw` draw 2）；动作写回 `vel` / `ai`；
+//! - L3b：**真实 Burn 前向**（`NnBatchWorkspace` + `nn_batch_burn`，
+//!   SharedBrain-DQN-26.9k，`ran=true`、框架开销实测；规则占位后端
+//!   `nn_batch_rule` 只留作对照）；
+//! - L4 寻路：真实 `process_pathfinding_tick` + 流场缓存（每 tick 要一张
+//!   出口场，硬 cap 1 张/tick）；结果写回 `path_tick`；
+//! - L5 社交：真实 `social_pairing`（网格邻居配对），配对计数写回；
+//!   配对后按 §5.5 做一次模仿判定（≤2 跳、每人每天 ≤5 个对象，
+//!   概率 `base_rate × 距离因子 × η(age)`），漂移写回 `genomes`；
+//! - L6 遗传：年结（每 100,000 tick），**真实 `genetics::year_end`**
+//!   （`F_year`/`F_life`、物种/Qst、多样性判定、回流计划），
+//!   再按锦标赛选择 + 重组 + 变异生成下一代基因组；
+//! - L7 冷聚合：真实 `cold_aggregate_from_world`（扫描全部冷实体）；
+//! - L8 存档：触发时计数；接 `SaveTap` 时把快照交给 `AsyncSaver` 线程。
+//!
+//! 并行（D2）：1 线程 vs N 线程只差“谁算”，不差顺序——L0/L1/L2/L3 按
+//! 固定 1,024 实体分块 + `std::thread::scope` 切分（分块只取决于实体数
+//! 与 CHUNK，与线程数无关）；每实体的下一步只取决于
+//! `(root, entity_id, tick, draw_index)` 的 `entity_draw`；L4/L5/L6/L7
+//! 为确定性顺序内核，两侧均为单线程。
+//!
+//! 驱动输入序列（同一种子、同一输入序列的回放口径）：每 tick 3 个寻路
+//! 请求；tick 300 追加 60 个突发请求；tick 100 睡前 100 个实体；
+//! tick 800 用 W2 硬唤醒其中 50 个；tick 500 请求一次存档（L8）。
+//! 冷热镜像 `hot[]` 由迁移统计断言护航（睡/唤醒数不符即失败）。
+//!
+//! Harness 口径说明（诚实标注）：
+//! - 基因组 `genomes` 由种子确定性初始化（`DOMAIN_GENETICS` 派生流，
+//!   每维按蓝图 §5.1 的 DF 分段离散分布抽取——40–60 分段占 78%，
+//!   见 `genetics::sample_genome_df`；阶段 3 模块 4 接入，旧的每维均匀
+//!   [0,1] 口径已废止）。
+//! - 年结的适应度输入是模拟内真实累计值：生存天数（实际存活 tick 数
+//!   换算，1 游戏年 = 100,000 tick = 365 天）、子女数（上年锦标赛选父
+//!   产生的孩子数，按父本累计）、关系数（本年社交配对计数）、新颖度
+//!   （与物种代表的基因距离）；财富与声望仍为 0——**无经济/声望系统**，
+//!   不是真实值，见 `genetics()` 注释；回流候选为 8 个 H1 英雄的真实
+//!   `f_adj` 与连续高于均值 +1σ 的年数（触发须满 3 年，首年计划仍为空）。
+//! - OBS 组装的健康/财富/职业/地点取 `tick::obs_for_entity` 同款占位
+//!   （健康 0.9、财富 0、无业、野外），邻居关系值取社交配对计数的代理；
+//!   邻居段取 20 m 邻居网格（`neighbour_grid`，D-8 第二套网格），
+//!   不再取 L2 的 8 m 感知结果。
+
+use deepsim_core::genetics::{
+    assign_species, f_adj, f_life, f_year, imitation_allowed, imitation_drift,
+    imitation_probability, recombine, sample_genome_df,
+    species_report, tournament_select, year_end, FitnessInput, Genome,
+    HeroBackflowCandidate, Parents, YearEndReport,
+};
+use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
+use deepsim_core::neighbour_grid::{
+    query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
+};
+use deepsim_core::obs::{
+    action as action_id, assemble_obs, t0_decide, ObsInput, ACTION_COUNT, OBS_DIM,
+};
+use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
+use deepsim_core::rng::{
+    derive_seed, entity_draw, SimRng, DOMAIN_GENETICS, DRAW_AI_ACTION, DRAW_AI_DIRECTION,
+    DRAW_SOCIAL_IMITATE,
+};
+use deepsim_nn::dream::{window_for, IDLE_BUDGET_FRACTION};
+use deepsim_nn::{
+    DreamConfig, DreamMetrics, DreamScheduler, Hero, Transition, DREAM_BATCH_SEND_SIZE,
+};
+use deepsim_save::async_save::{AsyncSaver, SaveOutcome};
+use deepsim_save::snapshot_from_world;
+use deepsim_sim::astar::{PathRequest, PATH_PRIORITY_REPLAN, PATH_PRIORITY_WAKE_HARD};
+use deepsim_sim::cold_hot::NEEDS_DECAY_PER_TICK;
+use deepsim_sim::flow_field::{FlowFieldKey, EDGE_EAST, REGION_CELL_COUNT};
+use deepsim_sim::tick::{
+    cold_aggregate_from_world, in_batch, nn_batch_burn, process_pathfinding_tick,
+    social_pairing, NnBatchWorkspace, TickHooks, TickReport, TickScheduler, L4TickStats,
+    EPSILON_COMMONER,
+};
+use deepsim_sim::{
+    AiState, ColdRow, HecsWorld, Needs, PathRef, Pos, SimWorld, TaskRef, TraitPack, Vel,
+    WakeReason,
+};
+use std::sync::mpsc::Receiver;
+use std::sync::Arc;
+
+/// 做梦英雄数（阶段 3 模块 3：8 个 H1 英雄；本阶段验收活跃 ≤20）。
+/// 英雄取实体 id 0..8（热实体，决策批轮转每 10 tick 一次）。
+pub const HERO_COUNT: usize = 8;
+
+/// 英雄待完成 transition（上次决策 tick 的快照；下次决策 tick 到时
+/// 用新 obs 补 `s'` 并算奖励代理，见 `record_hero_transition`）。
+#[derive(Clone, Debug)]
+pub struct HeroPending {
+    pub obs: [f32; OBS_DIM],
+    /// 上次决策的性格 P（重算 ε-greedy 动作时用，与 decide_slice 同款）。
+    pub traits: [f32; 8],
+    /// 上次决策的规则 R（同上）。
+    pub rules: [f32; 16],
+    /// 上次决策后 `ai` 低 8 位（动作状态，奖励代理用）。
+    pub ai_kind: u8,
+    /// 上次决策时 needs[0]（饥饿 0–100）与 needs[2]（精力 0–100）。
+    pub hunger: f32,
+    pub energy: f32,
+    /// 上次决策的 tick（重算 ε-greedy 抽取时用）。
+    pub tick: u64,
+}
+
+/// 世界种子：与 demo / D2 测试共用固定种子，换种子即换一条回放。
+pub const ROOT: u64 = 20261214;
+/// 固定分块：1,024 实体（蓝图 §2.6），与线程数无关。
+pub const CHUNK: usize = 1024;
+/// 每 tick 迁移预算（蓝图 §2.2：2,000 个/tick）。
+pub const MIGRATION_BUDGET: usize = 2_000;
+
+/// FNV-1a 64-bit（确定性哈希；`DefaultHasher` 的 key 随机，不可跨运行比较）。
+/// `common/mod.rs` 由多个测试目标共享（`#[path]` 引入）；
+/// 本函数只在回放目标里用到，存档目标编译时会报 dead_code，故显式放行。
+#[allow(dead_code)]
+pub fn fnv_mix(h: &mut u64, v: u64) {
+    for b in v.to_le_bytes() {
+        *h ^= b as u64;
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+#[allow(dead_code)]
+fn fnv_f32(h: &mut u64, v: f32) {
+    fnv_mix(h, v.to_bits() as u64);
+}
+
+/// L8 存档接线：触发时把快照交给异步存档线程（`request_save` 只发队列，
+/// 不阻塞 tick；回执收在 `receipts` 里供测试断言）。
+pub struct SaveTap {
+    pub saver: AsyncSaver,
+    pub path: std::path::PathBuf,
+    pub world_seed: u64,
+    pub receipts: Vec<Receiver<SaveOutcome>>,
+}
+
+/// 三代内祖先集（按出生 id 索引，不按槽位）。
+///
+/// 为什么不用 `parents` 槽位数组向上追三代：槽位每代复用——年结整批
+/// 换代后，`parents[s]` 记的是当前住在槽位 s 的个体的父母；用它向上
+/// 追两代会走到“住在父辈槽位里的下一代个体”的父母，跨代串线。
+/// 第 2 年选父本时恰好正确（父辈是奠基者、无祖父母）；第 3 年起失真，
+/// 既可能漏检真近亲、也可能误判无关配对——2026-12-15 的两年两结测试
+/// 正是被这个串线误判绊住（见 `genetics_year_inputs.rs` 注释）。
+/// 谱系须跟个体走：每代新生个体领一个永不复用的出生 id，祖先集按
+/// 出生 id 存、距离 0=自身、1=父母、2=祖父母、3=曾祖父母，至多 15 条
+/// （1+2+4+8），按（距离，出生 id）升序，确定性。
+#[derive(Clone, Copy, Debug)]
+pub struct Lineage {
+    /// `(出生 id, 距离)`；未用槽位为 `(u64::MAX, 0)`。
+    pub entries: [(u64, u8); 15],
+    pub len: usize,
+}
+
+impl Lineage {
+    /// 奠基者：只有自身。
+    pub fn founder(birth: u64) -> Self {
+        let mut entries = [(u64::MAX, 0u8); 15];
+        entries[0] = (birth, 0);
+        Self { entries, len: 1 }
+    }
+
+    /// 孩子：自身（距离 0）+ 双亲谱系各往上推一格（距离 +1，>3 舍去），
+    /// 去重取最小距离。输入各至多 7 条有效祖先（自身 1 + 父母 2 +
+    /// 祖父母 4，距离推后 ≤3），故输出至多 1+7+7=15 条，不截断。
+    pub fn child_of(child_birth: u64, mother: &Lineage, father: &Lineage) -> Self {
+        let mut entries: [(u64, u8); 15] = [(u64::MAX, 0u8); 15];
+        let mut len = 0usize;
+        let push = |entries: &mut [(u64, u8); 15], len: &mut usize, id: u64, d: u8| {
+            if *len >= 15 {
+                return;
+            }
+            // 已有同 id 则取最小距离（插入顺序已保证距离升序，先到者最小）。
+            for k in 0..*len {
+                if entries[k].0 == id {
+                    return;
+                }
+            }
+            entries[*len] = (id, d);
+            *len += 1;
+        };
+        push(&mut entries, &mut len, child_birth, 0);
+        for src in [mother, father] {
+            for &(id, d) in src.entries.iter().take(src.len) {
+                let nd = d + 1;
+                if nd <= 3 {
+                    push(&mut entries, &mut len, id, nd);
+                }
+            }
+        }
+        // 按（距离，出生 id）升序排定，确定性。
+        entries[..len].sort_by_key(|&(id, d)| (d, id));
+        Self { entries, len }
+    }
+
+    /// 是否共享三代内祖先（含自身：自己与自己、与直系祖先都算近亲；
+    /// 调用方须先排除 `a == b` 的自交情形，如选父本循环所做的那样）。
+    pub fn shares_within_3(&self, other: &Lineage) -> bool {
+        for &(id, _) in self.entries.iter().take(self.len) {
+            for &(oid, _) in other.entries.iter().take(other.len) {
+                if id == oid {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// 全系统模拟：真实 `HecsWorld`（身份权威 + 冷行 + 迁移队列）+ SoA 状态。
+pub struct FullSim {
+    pub world: HecsWorld,
+    pub root: u64,
+    pub n: usize,
+    pub threads: usize,
+    pub pos: Vec<[f32; 2]>,
+    pub vel: Vec<[f32; 2]>,
+    pub needs: Vec<[f32; 4]>,
+    pub ai: Vec<u64>,
+    pub traits: Vec<u64>,
+    pub perceived: Vec<u16>,
+    pub social_count: Vec<u32>,
+    /// 实体最近一次完成寻路的 tick（`u32::MAX` = 从未完成）。
+    pub path_tick: Vec<u32>,
+    /// 冷热镜像（由迁移统计断言护航，见 `run_ticks`）。
+    pub hot: Vec<bool>,
+    pub entities: Vec<hecs::Entity>,
+    pub saves: usize,
+    pub genetics_runs: usize,
+    pub save_tap: Option<SaveTap>,
+    /// 每实体的基因组（24 f32；年结时锦标赛选择 + 重组 + 变异生成下一代）。
+    pub genomes: Vec<Genome>,
+    /// 谱系：每实体的父母槽位 id（`[母亲, 父亲]`；奠基者为 `[None, None]`）。
+    /// 年结生成下一代时写。**只记本代父母槽位，不可跨代追溯**：槽位每代
+    /// 复用，`parents[s]` 是当前住在槽位 s 的个体的父母；跨代追三代须用
+    /// `lineage`（按出生 id），见 `Lineage` 注释。
+    pub parents: Vec<Parents>,
+    /// 每槽位当前个体的出生 id（永不复用；奠基者 0..n-1，之后递增）。
+    pub birth_id: Vec<u64>,
+    /// 下一个出生 id。
+    pub next_birth_id: u64,
+    /// 每槽位当前个体的三代内祖先集（按出生 id；选父本近亲检查用它）。
+    pub lineage: Vec<Lineage>,
+    /// 上一代谱系快照（年结开始时存 `lineage` 的副本；供验证上一代
+    /// 选父本无近亲——年结后 `lineage` 已是新一代，拿新一代谱系去查
+    /// 上一代父母 id 会串代，见 `Lineage` 注释）。
+    pub prev_lineage: Vec<Lineage>,
+    /// 每实体在本年内作为父本产生的孩子数（锦标赛选父时累计；年结
+    /// 读作繁殖分量 `R′` 的输入，读后清零）。
+    pub children_count: Vec<u32>,
+    /// 每实体在本年内的社交配对次数（`social()` 里与 `social_count`
+    /// 同步累计；年结读作社交分量 `So′` 的输入，读后清零）。
+    /// `social_count` 是累计总量（OBS 关系值代理用），本字段是年内增量。
+    pub relations_year: Vec<u32>,
+    /// 每实体的历年 `F_year`（最旧在前；年结后追加本年值，供 `F_life`
+    /// 与英雄 `f_adj` 用——阶段 2 每年用空历史重算，只含当年值）。
+    pub f_life_history: Vec<Vec<f32>>,
+    /// 每位英雄连续高于种群均值 +1σ 的年数（`f_adj` 口径；≥3 年才
+    /// 触发回流，§5.4）。下标 = hero_id（0..8）。
+    pub hero_years_above: [u32; HERO_COUNT],
+    /// 三代内近亲配对被拒绝的累计次数（年结选父本重试时计；进 `hash()`）。
+    pub kinship_rejections: usize,
+    /// 20 m 邻居网格截断累计（`neighbor_truncated` 之和；进 `hash()`）。
+    pub neighbour_truncated_total: usize,
+    /// 廉价实体（阶段 3 模块 1，蓝图 §2.4 L0 行 / §2.5）：只占 Pos/Vel
+    /// 两列 SoA，是 P3 16 B 廉价表的 P1–P2 替身。不进 hecs（hecs 只作
+    /// Agent 脚手架）、不进基因组、不进感知结果（网格 kind 字节先行过滤）、
+    /// 不进 `hash()`（哈希只覆盖 Agent 状态 + 冷行 + 调度器统计）。
+    /// 位置与 Agent 同款 256 列网格，y 偏置 +300 m，避免与 Agent 带重叠。
+    pub cheap_pos: Vec<[f32; 2]>,
+    pub cheap_vel: Vec<[f32; 2]>,
+    /// L2/L3 共用的网格缓存：`(tick, grid)`，同一 tick 内感知与决策共用
+    /// 一次重建（每 tick 最多重建一次）。
+    pub grid_cache: Option<(u64, UniformGrid)>,
+    /// OBS 邻居段的 20 m 网格缓存：`(tick, grid)`（D-8 第二套网格，
+    /// 与 8 m 感知网格共存；OBS 邻居段只取它，不再取 L2 的 8 m 结果）。
+    /// 与 8 m 网格同款“每 tick 最多重建一次”的 harness 口径（生产按
+    /// AI tick 重建，见报告；快照语义相同——都是当前位置的重建）。
+    pub neighbour_grid_cache: Option<(u64, NeighbourGrid)>,
+    /// L3b 工作区：预分配缓冲复用（4,096 分块）。
+    pub nn_workspace: NnBatchWorkspace,
+    /// 遗传流（年结重组/变异用；两侧单线程、顺序写死，故与线程数无关）。
+    pub genetics_rng: SimRng,
+    /// 累计模仿事件数（L5 模仿判定成功次数）。
+    pub imitation_events: usize,
+    /// 历年年结报告（L6）。
+    pub year_reports: Vec<YearEndReport>,
+    /// 历年主导物种占比（最旧在前，含本年；多样性紧急机制用）。
+    pub dominant_history: Vec<f32>,
+    /// 做梦调度器（阶段 3 模块 3，蓝图 §4.5）：默认 `None`（关闭），
+    /// `attach_dream` 后启用。启用时英雄 transition 经有界 mpsc 发往
+    /// 做梦线程，权重在 tick 边界经 ArcSwap 交换；动作选择仍用 T0 规则，
+    /// 故开关做梦不改变 `hash()`（隔离测试见 `dream_isolation.rs`）。
+    pub dream: Option<DreamScheduler>,
+    /// 英雄待完成 transition（每英雄槽一个，见 `HeroPending`）。
+    pub hero_pending: Vec<Option<HeroPending>>,
+    /// 待发往做梦线程的已完成 transition（hero_id, transition），
+    /// tick 边界每 100 条打包一次（蓝图 §4.5）。
+    pub hero_outbox: Vec<(u32, Transition)>,
+    /// 主循环连续空闲 tick 数（帧时间 < 预算的 70%），“小睡”窗口输入。
+    pub idle_ticks: u32,
+    /// 做梦 tick 边界累计交换的权重快照数（遥测）。
+    pub dream_swaps: usize,
+}
+
+impl FullSim {
+    /// 槽位 a、b 在**上一代**是否三代内近亲（按 `prev_lineage`——
+    /// 上一代谱系快照；`parents` 记的是上一代父母槽位，须配上一代
+    /// 谱系查，配当前 `lineage` 会串代，见 `Lineage`）。
+    #[allow(dead_code)]
+    pub fn related_prev_gen_within_3(&self, a: usize, b: usize) -> bool {
+        self.prev_lineage[a].shares_within_3(&self.prev_lineage[b])
+    }
+
+    pub fn new(n: usize, root: u64, threads: usize) -> Self {
+        let mut world = HecsWorld::new();
+        let mut entities = Vec::with_capacity(n);
+        let mut pos = Vec::with_capacity(n);
+        let mut vel = Vec::with_capacity(n);
+        let mut needs = Vec::with_capacity(n);
+        for i in 0..n {
+            entities.push(world.spawn((
+                Pos {
+                    x: (i % 256) as f32,
+                    y: (i / 256) as f32,
+                },
+                Vel { x: 0.1, y: 0.0 },
+                Needs {
+                    hunger: 80.0,
+                    thirst: 80.0,
+                    energy: 90.0,
+                    mood: 70.0,
+                },
+                TraitPack(i as u64),
+                TaskRef(0),
+                PathRef(0),
+                AiState(0),
+            )));
+            pos.push([(i % 256) as f32, (i / 256) as f32]);
+            vel.push([0.1, 0.0]);
+            needs.push([80.0, 80.0, 90.0, 70.0]);
+        }
+        // 基因组：每实体一个确定性派生流（DOMAIN_GENETICS，种子 + 实体 id），
+        // 24 维按蓝图 §5.1 的 DF 分段离散分布抽取（40–60 分段占 78%）。
+        // 每维固定消耗 2 次抽取，共 48 次，顺序写死：P[8] 在前、R[16] 在后。
+        let mut genomes = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut rng = SimRng::from_seed(derive_seed(root, DOMAIN_GENETICS, i as u64));
+            genomes.push(sample_genome_df(&mut rng));
+        }
+        Self {
+            world,
+            root,
+            n,
+            threads,
+            pos,
+            vel,
+            needs,
+            ai: vec![0; n],
+            traits: (0..n as u64).collect(),
+            perceived: vec![0; n],
+            social_count: vec![0; n],
+            path_tick: vec![u32::MAX; n],
+            hot: vec![true; n],
+            entities,
+            saves: 0,
+            genetics_runs: 0,
+            save_tap: None,
+            genomes,
+            parents: vec![[None, None]; n],
+            birth_id: (0..n as u64).collect(),
+            next_birth_id: n as u64,
+            lineage: (0..n as u64).map(Lineage::founder).collect(),
+            prev_lineage: (0..n as u64).map(Lineage::founder).collect(),
+            children_count: vec![0; n],
+            relations_year: vec![0; n],
+            f_life_history: vec![Vec::new(); n],
+            hero_years_above: [0; HERO_COUNT],
+            kinship_rejections: 0,
+            neighbour_truncated_total: 0,
+            cheap_pos: Vec::new(),
+            cheap_vel: Vec::new(),
+            grid_cache: None,
+            neighbour_grid_cache: None,
+            nn_workspace: NnBatchWorkspace::new(),
+            genetics_rng: SimRng::from_seed(derive_seed(root, DOMAIN_GENETICS, u64::MAX)),
+            imitation_events: 0,
+            year_reports: Vec::new(),
+            dominant_history: Vec::new(),
+            dream: None,
+            hero_pending: vec![None; HERO_COUNT],
+            hero_outbox: Vec::new(),
+            idle_ticks: 0,
+            dream_swaps: 0,
+        }
+    }
+
+    /// 接入做梦调度器（8 个 H1 英雄，共享主干取 L3b 工作区的脑——
+    /// 同一权重种子，故与 L3b 推理权重逐位相同；英雄只训 Q 适配器，
+    /// 主干冻结）。`config` 的预算默认 16 ms/s（夜间）/ 200 ms/s（暂停）。
+    /// 须在跑 tick 之前调；重复调会重建调度器（旧线程先停）。
+    // `common` 被多个测试二进制共享；`attach_dream` / `dream_metrics`
+    // 只在 `dream_isolation` 测试与 bench 里用，其他二进制会报
+    // dead_code，故显式 allow（方法本身有调用方，不是真死代码）。
+    #[allow(dead_code)]
+    pub fn attach_dream(&mut self, config: DreamConfig) {
+        // 先停旧调度器（若有），避免两个做梦线程并存。
+        if let Some(old) = self.dream.take() {
+            old.shutdown();
+        }
+        let trunk = Arc::new(self.nn_workspace.brain.clone());
+        let heroes: Vec<Hero> = (0..HERO_COUNT as u32)
+            .map(|id| Hero::new_h1(&self.nn_workspace.device, id, trunk.clone(), self.root))
+            .collect();
+        self.dream = Some(DreamScheduler::spawn(config, heroes, self.root));
+        self.hero_pending = vec![None; HERO_COUNT];
+        self.hero_outbox.clear();
+        self.idle_ticks = 0;
+        self.dream_swaps = 0;
+    }
+
+    /// 做梦 tick 边界处理（主循环每 tick 在 `sched.step` 之后调）：
+    /// - 更新空闲 tick 计数（帧时间 < 50 ms 预算的 70% 即空闲）；
+    /// - 由游戏时钟 / 暂停态 / 空闲 tick 算触发窗口，发给做梦线程；
+    /// - 把 outbox 按英雄分组、每 100 条打包发往做梦线程（有界通道，
+    ///   满了丢弃并计数，永不阻塞主循环）；
+    /// - 排空“权重已就绪”事件并 ArcSwap 交换（每英雄每 tick 至多一次）。
+    /// 未接入做梦时严格 no-op（回放哈希不受影响）。
+    pub fn post_tick(&mut self, report: &TickReport, paused: bool) {
+        // 先算窗口（`self.tick()` 借整个 `self`，须在借 `self.dream`
+        // 之前完成，否则与 `sched` 的可变借用冲突）。
+        if self.dream.is_none() {
+            return;
+        }
+        if (report.wall_us as f64) < 50_000.0 * IDLE_BUDGET_FRACTION {
+            self.idle_ticks += 1;
+        } else {
+            self.idle_ticks = 0;
+        }
+        let tick = self.tick();
+        let game_hour = ((tick as f32 / 20.0) / 3600.0) % 24.0;
+        let window = window_for(game_hour, paused, self.idle_ticks);
+        let Some(sched) = self.dream.as_mut() else {
+            return;
+        };
+        let handle = sched.handle();
+        handle.set_window(window);
+        // outbox 按英雄分组发（每英雄每批至多 100 条）。
+        if !self.hero_outbox.is_empty() {
+            let mut per_hero: [Vec<Transition>; HERO_COUNT] = Default::default();
+            for (hero_id, t) in self.hero_outbox.drain(..) {
+                if (hero_id as usize) < HERO_COUNT {
+                    per_hero[hero_id as usize].push(t);
+                }
+            }
+            for (hero_id, batch) in per_hero.iter_mut().enumerate() {
+                for chunk in batch.chunks(DREAM_BATCH_SEND_SIZE) {
+                    handle.send_transitions(hero_id as u32, chunk.to_vec());
+                }
+            }
+        }
+        let rep = handle.tick_boundary();
+        self.dream_swaps += rep.swapped.len();
+    }
+
+    /// 做梦线程最新指标（未接入返回 `None`）。
+    #[allow(dead_code)]
+    pub fn dream_metrics(&mut self) -> Option<DreamMetrics> {
+        self.dream.as_mut().map(|s| s.handle().metrics())
+    }
+
+    /// 记录一个英雄的决策 transition（只在已接入做梦时做；否则 no-op）。
+    /// 在 `nn_infer` 里调：本 tick 的 obs 与上次决策 tick 的 obs 配成
+    /// 一条 `(s, a, r, s')`——`s` 是上次决策的 obs，`a` 是上次决策的
+    /// 动作（`t0_decide` + ε-greedy，用同一 `entity_draw` 抽取点确定性
+    /// 复现，与 `decide_slice` 同款），`s'` 是本 tick 的 obs，
+    /// `r` 是需求代理（见 `hero_reward_proxy`）。英雄每 10 tick 决策
+    /// 一次，故每英雄每 0.5 s 产生一条（蓝图 §4.4 口径）。
+    fn record_hero_transition(
+        &mut self,
+        id: usize,
+        obs: [f32; OBS_DIM],
+        traits: [f32; 8],
+        rules: [f32; 16],
+        tick: u64,
+    ) {
+        if self.dream.is_none() {
+            return;
+        }
+        let ai_kind = (self.ai[id] & 0xFF) as u8;
+        let hunger = self.needs[id][0];
+        let energy = self.needs[id][2];
+        if let Some(prev) = self.hero_pending[id].take() {
+            let (mut action, _, mask) = t0_decide(&prev.obs, &prev.traits, &prev.rules);
+            let draw = entity_draw(self.root, id as u64, prev.tick, DRAW_AI_ACTION);
+            let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+            if u < EPSILON_COMMONER {
+                let legal: Vec<u8> = (0..ACTION_COUNT as u8)
+                    .filter(|&a| mask[a as usize])
+                    .collect();
+                if !legal.is_empty() {
+                    let pick = (draw & 0xFFFF) as usize % legal.len();
+                    action = legal[pick];
+                }
+            }
+            let r = hero_reward_proxy(prev.ai_kind, prev.hunger, hunger, prev.energy);
+            let t = Transition::new(prev.obs, action, r, obs, false);
+            self.hero_outbox.push((id as u32, t));
+        }
+        self.hero_pending[id] = Some(HeroPending {
+            obs,
+            traits,
+            rules,
+            ai_kind,
+            hunger,
+            energy,
+            tick,
+        });
+    }
+
+    /// 追加 `n` 个廉价实体（阶段 3 模块 1）：只填 SoA 的 `cheap_pos` /
+    /// `cheap_vel` 两列，不进 hecs、不建基因组。位置与 Agent 同款 256 列
+    /// 网格、y 偏置 +300 m；速度与 Agent 同款初值 0.1 m/s。返回追加后的
+    /// 廉价实体总数。
+    /// 本文件由多个测试目标 `#[path]` 共享；回放测试不用廉价实体，
+    /// 故本方法（及以下两个）只在 demo_50k 与 bench 里用到，放行 dead_code。
+    #[allow(dead_code)]
+    pub fn add_cheap(&mut self, n: usize) -> usize {
+        for i in 0..n {
+            self.cheap_pos.push([(i % 256) as f32, 300.0 + (i / 256) as f32]);
+            self.cheap_vel.push([0.1, 0.0]);
+        }
+        self.cheap_pos.len()
+    }
+
+    /// 廉价实体 L0（蓝图 §2.4：廉价实体仅 Pos/Vel 积分）：`pos += vel·dt`。
+    /// 在 `sched.step` 之前调，使本 tick 的网格用最新位置重建（与 Agent
+    /// 的 L0 在 step 内先跑、再建网格的顺序一致）。
+    #[allow(dead_code)]
+    pub fn physics_cheap(&mut self, dt: f32) {
+        for (p, v) in self.cheap_pos.iter_mut().zip(self.cheap_vel.iter()) {
+            p[0] += v[0] * dt;
+            p[1] += v[1] * dt;
+        }
+    }
+
+    /// 睡前 `count` 个 Agent（从下标 `start` 起，强制路径 `request_sleep`，
+    /// 不走 H1–H6 业务判定）：按 2,000/tick 预算排空迁移队列，同步 `hot[]`
+    /// 镜像，返回实际睡着数。调用方须在 tick 循环开始前调——入冷后
+    /// `wake_forbidden_until = now + 6,000 tick`，覆盖 demo 的 250 tick。
+    #[allow(dead_code)]
+    pub fn sleep_agents(&mut self, start: usize, count: usize) -> usize {
+        for e in self.entities.iter().skip(start).take(count) {
+            self.world.request_sleep(*e);
+        }
+        let mut slept_total = 0usize;
+        loop {
+            let s = self.world.apply_migrations(MIGRATION_BUDGET);
+            slept_total += s.slept;
+            if s.queue_backlog == 0 {
+                break;
+            }
+        }
+        for h in self.hot.iter_mut().skip(start).take(count) {
+            *h = false;
+        }
+        slept_total
+    }
+
+    /// 当前 tick（= 世界时钟；驱动每 tick 推进一次，与调度器 tick 同步）。
+    pub fn tick(&self) -> u64 {
+        self.world.now_tick() as u64
+    }
+
+    /// 全部状态的确定性哈希（DSP-1.8 口径：字段按 id 排序，无 HashMap、
+    /// 无指针、无填充字节；wall-clock 不进哈希）。
+    /// 只在回放目标里用到（见 `fnv_mix` 上的说明）。
+    #[allow(dead_code)]
+    pub fn hash(&mut self, sched: &TickScheduler) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        fnv_mix(&mut h, self.tick());
+        for i in 0..self.n {
+            fnv_mix(&mut h, i as u64);
+            fnv_f32(&mut h, self.pos[i][0]);
+            fnv_f32(&mut h, self.pos[i][1]);
+            fnv_f32(&mut h, self.vel[i][0]);
+            fnv_f32(&mut h, self.vel[i][1]);
+            for v in self.needs[i] {
+                fnv_f32(&mut h, v);
+            }
+            fnv_mix(&mut h, self.ai[i]);
+            fnv_mix(&mut h, self.traits[i]);
+            fnv_mix(&mut h, self.perceived[i] as u64);
+            fnv_mix(&mut h, self.social_count[i] as u64);
+            for v in self.genomes[i].as_array() {
+                fnv_f32(&mut h, v);
+            }
+            fnv_mix(&mut h, self.path_tick[i] as u64);
+            fnv_mix(&mut h, self.hot[i] as u64);
+        }
+        // 冷行（按 entity id 排序后哈希，行顺序不进哈希）。
+        let mut rows: Vec<ColdRow> = self
+            .world
+            .query::<(&ColdRow,)>()
+            .map(|(_, (r,))| *r)
+            .collect();
+        rows.sort_by_key(|r| r.entity_index);
+        for r in rows {
+            fnv_mix(&mut h, r.entity_index as u64);
+            fnv_mix(&mut h, r.entity_gen as u64);
+            fnv_mix(&mut h, r.last_tick as u64);
+            fnv_mix(&mut h, r.next_wake_tick as u64);
+            fnv_mix(&mut h, r.pos_q[0] as u64);
+            fnv_mix(&mut h, r.pos_q[1] as u64);
+            for q in r.needs_q {
+                fnv_mix(&mut h, q as u64);
+            }
+            fnv_mix(&mut h, r.home_cell as u64);
+            fnv_mix(&mut h, r.kind as u64);
+            fnv_mix(&mut h, r.flags as u64);
+        }
+        // 调度器累计统计（确定性计数）与 L8/L6 计数。
+        let s = sched.stats();
+        fnv_mix(&mut h, s.ticks_run);
+        fnv_mix(&mut h, s.physics_total as u64);
+        fnv_mix(&mut h, s.needs_total as u64);
+        fnv_mix(&mut h, s.perception_total as u64);
+        fnv_mix(&mut h, s.decision_total as u64);
+        fnv_mix(&mut h, s.path_processed_total as u64);
+        fnv_mix(&mut h, s.social_pairs_total as u64);
+        fnv_mix(&mut h, s.cold_scanned_total as u64);
+        fnv_mix(&mut h, s.cold_due_total as u64);
+        fnv_mix(&mut h, s.saves_triggered as u64);
+        fnv_mix(&mut h, self.saves as u64);
+        fnv_mix(&mut h, self.genetics_runs as u64);
+        fnv_mix(&mut h, self.imitation_events as u64);
+        fnv_mix(&mut h, self.neighbour_truncated_total as u64);
+        fnv_mix(&mut h, self.kinship_rejections as u64);
+        h
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 并行内核：固定 1,024 分块，与线程数无关
+// ---------------------------------------------------------------------------
+
+fn physics_slice(pos: &mut [[f32; 2]], vel: &[[f32; 2]], hot: &[bool], dt: f32) {
+    for ((p, v), h) in pos.iter_mut().zip(vel.iter()).zip(hot.iter()) {
+        if *h {
+            p[0] += v[0] * dt;
+            p[1] += v[1] * dt;
+        }
+    }
+}
+
+fn decay_slice(needs: &mut [[f32; 4]], hot: &[bool]) {
+    for (n, h) in needs.iter_mut().zip(hot.iter()) {
+        if *h {
+            for i in 0..4 {
+                n[i] = (n[i] - NEEDS_DECAY_PER_TICK[i]).clamp(0.0, 100.0);
+            }
+        }
+    }
+}
+
+/// 为 FullSim 的一个实体组装 OBS_V1（与 `tick::obs_for_entity` 同款口径，
+/// 但邻居关系值取社交配对计数的代理：`clamp(social_count[nb]/10, 0, 1)`；
+/// 健康 0.9、财富 0、无业、野外均为阶段 2 占位，见文件头注释）。
+/// 邻居段取 **20 m 邻居网格**（`neighbour_grid::query_nearest_6`，D-8
+/// 第二套网格，取最近 6 个），不再取 L2 的 8 m 感知结果。
+/// 返回 `(obs, 性格 P, 规则 R, 本实体邻居查询的 truncated 计数)`。
+fn assemble_fullsim_obs(
+    pos: &[[f32; 2]],
+    needs: &[[f32; 4]],
+    genomes: &[Genome],
+    social_count: &[u32],
+    perceived: &[u16],
+    grid20: &NeighbourGrid,
+    id: usize,
+    tick: u64,
+) -> ([f32; OBS_DIM], [f32; 8], [f32; 16], usize) {
+    let p = pos[id];
+    let mut nb_ids = [u32::MAX; NEIGHBOUR_SLOTS];
+    let q = query_nearest_6(grid20, id as u32, p[0], p[1], &mut nb_ids);
+    let mut nb_obs = [[0.0f32; 4]; 6];
+    for (i, &nb) in nb_ids[..q.found].iter().enumerate() {
+        let qp = pos[nb as usize];
+        let dx = qp[0] - p[0];
+        let dy = qp[1] - p[1];
+        let d = (dx * dx + dy * dy).sqrt();
+        let proximity = (1.0 - d / deepsim_core::obs::OBS_NEIGHBOUR_RADIUS_M).clamp(0.0, 1.0);
+        let (sin, cos) = if d > 1e-6 { (dy / d, dx / d) } else { (0.0, 1.0) };
+        let relationship = (social_count[nb as usize] as f32 / 10.0).clamp(0.0, 1.0);
+        nb_obs[i] = [proximity, sin, cos, relationship];
+    }
+    let mut social = [0.0f32; 8];
+    // 邻居槽占用率：20 m 网格返回的邻居数 / 6 个 OBS 邻居槽
+    // （阶段 2 口径是 8 m 感知数 / 16，网格换口径后分母随之改——
+    // 社会段是调用方归一化口径，分子分母须与邻居段同源）。
+    social[3] = q.found as f32 / NEIGHBOUR_SLOTS as f32;
+    let sim_seconds = tick as f32 / 20.0;
+    let input = ObsInput {
+        hunger_need: (100.0 - needs[id][0]) / 100.0,
+        energy: needs[id][2] / 100.0,
+        health: 0.9,
+        mood: (needs[id][3] / 50.0) - 1.0,
+        wealth: 0.0,
+        age_years: 20.0,
+        stamina: needs[id][2] / 100.0,
+        social_energy: needs[id][3] / 100.0,
+        stress: (100.0 - needs[id][3]) / 100.0,
+        hunger_rate: 0.0,
+        energy_rate: 0.0,
+        disease: false,
+        pregnant: false,
+        profession: deepsim_core::obs::JOB_NONE,
+        idle: true,
+        traits: genomes[id].p,
+        neighbours: nb_obs,
+        social,
+        hour: (sim_seconds / 3600.0) % 24.0,
+        season: (tick as f32 / 100_000.0).fract(),
+        location: deepsim_core::obs::LOC_WILD,
+        weather: 0.0,
+    };
+    let _ = perceived;
+    (
+        assemble_obs(&input),
+        genomes[id].p,
+        genomes[id].r,
+        q.truncated,
+    )
+}
+
+/// T0 动作 → FullSim 的 `vel` / `ai` 写回（与 `tick::apply_action` 同一映射表，
+/// 此处操作 SoA 切片；`ai` 低 8 位为 `AiStateKind`）。
+fn apply_action_slice(v: &mut [f32; 2], a: &mut u64, action: u8, root: u64, id: u64, tick: u64) {
+    match action {
+        action_id::MOVE_TO_WORK
+        | action_id::MOVE_HOME
+        | action_id::MOVE_TO_SOCIAL
+        | action_id::GATHER
+        | action_id::FOLLOW => {
+            let dir = entity_draw(root, id, tick, DRAW_AI_DIRECTION) >> 62;
+            *v = match dir {
+                0 => [0.1, 0.0],
+                1 => [-0.1, 0.0],
+                2 => [0.0, 0.1],
+                _ => [0.0, -0.1],
+            };
+            *a = (*a & !0xFF) | 1; // Walking
+        }
+        action_id::EAT => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 4; // Eating
+        }
+        action_id::SLEEP => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 3; // Sleeping
+        }
+        action_id::WORK => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 2; // Working
+        }
+        action_id::SOCIALIZE | action_id::HELP => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 5; // Talking
+        }
+        action_id::ATTACK => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 7; // Fighting
+        }
+        action_id::FLEE => {
+            *v = [0.0, 0.0];
+            *a = (*a & !0xFF) | 6; // Fleeing
+        }
+        _ => {
+            *v = [0.0, 0.0];
+            *a &= !0xFF; // Idle
+        }
+    }
+}
+
+/// 英雄奖励代理（harness 口径，**非生产奖励**，报告中明示）：
+/// 吃到（`ai_kind == Eating`）/ 工作（`Working`）+0.10；累了睡觉
+/// （`Sleeping` 且精力 <50）+0.05；打架（`Fighting`）−0.10；
+/// 逃跑（`Fleeing`）−0.05；饥饿需求 >0.8 时 −0.20；饥饿值回升
+/// （进食恢复需求）+0.10；其余 0。clip [−2,2] 由 `Transition::new` 做。
+/// 生产奖励是蓝图 §4.4 的六项公式（生存/健康/财富/社交/工作/终结），
+/// 本 harness 无死亡/出生/经济系统，故用需求 + 动作状态代理；
+/// 蒸馏导出用的 TD 误差口径与此代理一致（同一条 transition）。
+fn hero_reward_proxy(
+    ai_kind: u8,
+    hunger_before: f32,
+    hunger_after: f32,
+    energy_before: f32,
+) -> f32 {
+    let mut r = 0.0f32;
+    if hunger_after > hunger_before {
+        r += 0.10;
+    }
+    match ai_kind {
+        2 => r += 0.10, // Working
+        4 => r += 0.10, // Eating
+        3 => {
+            if energy_before < 50.0 {
+                r += 0.05;
+            }
+        } // Sleeping, tired
+        7 => r -= 0.10, // Fighting
+        6 => r -= 0.05, // Fleeing
+        _ => {}
+    }
+    let hunger_need = (100.0 - hunger_after) / 100.0;
+    if hunger_need > 0.8 {
+        r -= 0.20;
+    }
+    r.clamp(-2.0, 2.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide_slice(
+    vel: &mut [[f32; 2]],
+    ai: &mut [u64],
+    hot: &[bool],
+    pos: &[[f32; 2]],
+    needs: &[[f32; 4]],
+    genomes: &[Genome],
+    social_count: &[u32],
+    perceived: &[u16],
+    grid20: &NeighbourGrid,
+    base_id: usize,
+    tick: u64,
+    root: u64,
+    batch: u32,
+    truncated: &mut usize,
+) {
+    for (j, ((v, a), h)) in vel.iter_mut().zip(ai.iter_mut()).zip(hot.iter()).enumerate() {
+        let id = base_id + j;
+        if !*h || !in_batch(id as u32, batch, 10) {
+            continue;
+        }
+        let (obs, traits, rules, trunc) =
+            assemble_fullsim_obs(pos, needs, genomes, social_count, perceived, grid20, id, tick);
+        *truncated += trunc;
+        let (mut action, _, mask) = t0_decide(&obs, &traits, &rules);
+        // ε-greedy（凡人 ε=0.05）：同一 draw 的高 53 位作 ε 掷币、低位作探索下标。
+        let draw = entity_draw(root, id as u64, tick, DRAW_AI_ACTION);
+        let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+        if u < EPSILON_COMMONER {
+            let legal: Vec<u8> = (0..ACTION_COUNT as u8)
+                .filter(|&a| mask[a as usize])
+                .collect();
+            if !legal.is_empty() {
+                let pick = (draw & 0xFFFF) as usize % legal.len();
+                action = legal[pick];
+            }
+        }
+        apply_action_slice(v, a, action, root, id as u64, tick);
+    }
+}
+
+fn perception_slice(
+    perceived: &mut [u16],
+    hot: &[bool],
+    base_id: usize,
+    batch: u32,
+    tick: u32,
+    grid: &UniformGrid,
+    pos: &[[f32; 2]],
+) {
+    for (j, (p, h)) in perceived.iter_mut().zip(hot.iter()).enumerate() {
+        let id = base_id + j;
+        if !*h || !in_batch(id as u32, batch, 4) {
+            continue;
+        }
+        // 热点格实体半频：perceive_due(tick, phase, hotspot)。
+        let cell = deepsim_core::grid::cell_of(pos[id][0], pos[id][1]);
+        let hotspot = is_hotspot(grid, cell);
+        if !perceive_due(tick, (id % 4) as u32, hotspot) {
+            continue;
+        }
+        let mut buf = [u32::MAX; MAX_PERCEIVED];
+        let n = perceive(grid, id as u32, pos[id][0], pos[id][1], &mut buf);
+        *p = n as u16;
+    }
+}
+
+
+impl FullSim {
+    /// 确保本 tick 的网格缓存存在（同一 tick 内感知与决策共用一次重建）。
+    /// 有廉价实体时走 `rebuild_with_kinds`：廉价实体进同一网格（蓝图
+    /// §2.5），kind 字节区分；`perceive` 候选循环先行过滤廉价实体，只
+    /// 返回 Agent，故调用方的 `pos[nb]` 下标仍安全。无廉价实体时与旧
+    /// 行为完全一致（`rebuild`，全部视为 Agent），回放哈希不变。
+    fn ensure_grid(&mut self, tick: u64) {
+        if self.grid_cache.as_ref().map_or(true, |(t, _)| *t != tick) {
+            let mut grid = UniformGrid::new();
+            if self.cheap_pos.is_empty() {
+                grid.rebuild(&self.pos);
+            } else {
+                let mut all = Vec::with_capacity(self.pos.len() + self.cheap_pos.len());
+                all.extend_from_slice(&self.pos);
+                all.extend_from_slice(&self.cheap_pos);
+                let mut kinds = vec![KIND_AGENT; self.pos.len()];
+                kinds.resize(all.len(), KIND_CHEAP);
+                grid.rebuild_with_kinds(&all, &kinds);
+            }
+            self.grid_cache = Some((tick, grid));
+        }
+    }
+
+    /// 确保本 tick 的 20 m 邻居网格缓存存在（与 `ensure_grid` 同款
+    /// “每 tick 最多重建一次”口径；只传 Agent 位置列，廉价实体不进
+    /// 本网格——OBS 邻居是 Agent，`pos[nb]` 下标须落在 Agent 索引内）。
+    fn ensure_neighbour_grid(&mut self, tick: u64) {
+        if self
+            .neighbour_grid_cache
+            .as_ref()
+            .map_or(true, |(t, _)| *t != tick)
+        {
+            let mut grid = NeighbourGrid::new();
+            grid.rebuild(&self.pos);
+            self.neighbour_grid_cache = Some((tick, grid));
+        }
+    }
+}
+
+impl TickHooks for FullSim {
+    fn physics(&mut self, dt: f32) -> usize {
+        let threads = self.threads;
+        let n_hot = self.hot.iter().filter(|h| **h).count();
+        // pos/vel/hot 三片同切：先按线程分片，每片内再按 1,024 块推进。
+        // borrow 分离：把三片的可变借用拆出来再 zip。
+        let (mut pos, mut vel, hot) = (
+            std::mem::take(&mut self.pos),
+            std::mem::take(&mut self.vel),
+            std::mem::take(&mut self.hot),
+        );
+        if threads <= 1 {
+            for ((pc, vc), hc) in pos
+                .chunks_mut(CHUNK)
+                .zip(vel.chunks_mut(CHUNK))
+                .zip(hot.chunks(CHUNK))
+            {
+                physics_slice(pc, vc, hc, dt);
+            }
+        } else {
+            let n = pos.len();
+            let part = n.div_ceil(threads);
+            let mut pp: Vec<&mut [[f32; 2]]> = Vec::new();
+            let mut vp: Vec<&mut [[f32; 2]]> = Vec::new();
+            let mut hp: Vec<&[bool]> = Vec::new();
+            let (mut pr, mut vr, mut hr) = (pos.as_mut_slice(), vel.as_mut_slice(), hot.as_slice());
+            while !pr.is_empty() {
+                let take = part.min(pr.len());
+                let (a, r) = std::mem::take(&mut pr).split_at_mut(take);
+                let (c, rv) = std::mem::take(&mut vr).split_at_mut(take);
+                let (d, rh) = hr.split_at(take);
+                pp.push(a);
+                vp.push(c);
+                hp.push(d);
+                pr = r;
+                vr = rv;
+                hr = rh;
+            }
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for ((p, v), h) in pp.into_iter().zip(vp).zip(hp) {
+                    handles.push(scope.spawn(move || {
+                        for ((pc, vc), hc) in p
+                            .chunks_mut(CHUNK)
+                            .zip(v.chunks_mut(CHUNK))
+                            .zip(h.chunks(CHUNK))
+                        {
+                            physics_slice(pc, vc, hc, dt);
+                        }
+                    }));
+                }
+                for h in handles {
+                    h.join().expect("worker thread panicked");
+                }
+            });
+        }
+        self.pos = pos;
+        self.vel = vel;
+        self.hot = hot;
+        n_hot
+    }
+
+    fn decay_needs(&mut self) -> usize {
+        let threads = self.threads;
+        let n_hot = self.hot.iter().filter(|h| **h).count();
+        let (mut needs, hot) = (std::mem::take(&mut self.needs), std::mem::take(&mut self.hot));
+        if threads <= 1 {
+            for (nc, hc) in needs.chunks_mut(CHUNK).zip(hot.chunks(CHUNK)) {
+                decay_slice(nc, hc);
+            }
+        } else {
+            let n = needs.len();
+            let part = n.div_ceil(threads);
+            let mut np: Vec<&mut [[f32; 4]]> = Vec::new();
+            let mut hp: Vec<&[bool]> = Vec::new();
+            let (mut nr, mut hr) = (needs.as_mut_slice(), hot.as_slice());
+            while !nr.is_empty() {
+                let take = part.min(nr.len());
+                let (a, r) = std::mem::take(&mut nr).split_at_mut(take);
+                let (d, rh) = hr.split_at(take);
+                np.push(a);
+                hp.push(d);
+                nr = r;
+                hr = rh;
+            }
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for (p, h) in np.into_iter().zip(hp) {
+                    handles.push(scope.spawn(move || {
+                        for (nc, hc) in p.chunks_mut(CHUNK).zip(h.chunks(CHUNK)) {
+                            decay_slice(nc, hc);
+                        }
+                    }));
+                }
+                for h in handles {
+                    h.join().expect("worker thread panicked");
+                }
+            });
+        }
+        self.needs = needs;
+        self.hot = hot;
+        n_hot
+    }
+
+    fn perception(&mut self, batch: u32) -> usize {
+        let threads = self.threads;
+        let tick = self.tick();
+        self.ensure_grid(tick);
+        let grid: &UniformGrid = &self.grid_cache.as_ref().unwrap().1;
+        let (mut perceived, hot) =
+            (std::mem::take(&mut self.perceived), std::mem::take(&mut self.hot));
+        // 本批实际感知的实体数（热点半频的实体本 tick 不计入；与
+        // tick.rs 的 HecsHooks 同一报告口径）。
+        let mut counted = 0usize;
+        for (i, h) in hot.iter().enumerate() {
+            if !*h || !in_batch(i as u32, batch, 4) {
+                continue;
+            }
+            let cell = deepsim_core::grid::cell_of(self.pos[i][0], self.pos[i][1]);
+            if perceive_due(tick as u32, (i % 4) as u32, is_hotspot(&grid, cell)) {
+                counted += 1;
+            }
+        }
+        let pos_ref = &self.pos;
+        if threads <= 1 {
+            for (ci, (pc, hc)) in perceived
+                .chunks_mut(CHUNK)
+                .zip(hot.chunks(CHUNK))
+                .enumerate()
+            {
+                perception_slice(pc, hc, ci * CHUNK, batch, tick as u32, &grid, pos_ref);
+            }
+        } else {
+            let total = perceived.len();
+            let part = total.div_ceil(threads);
+            let mut pp: Vec<&mut [u16]> = Vec::new();
+            let mut hp: Vec<&[bool]> = Vec::new();
+            let mut bases: Vec<usize> = Vec::new();
+            let (mut pr, mut hr) = (perceived.as_mut_slice(), hot.as_slice());
+            let mut base = 0usize;
+            while !pr.is_empty() {
+                let take = part.min(pr.len());
+                let (a, r) = std::mem::take(&mut pr).split_at_mut(take);
+                let (d, rh) = hr.split_at(take);
+                pp.push(a);
+                hp.push(d);
+                bases.push(base);
+                base += take;
+                pr = r;
+                hr = rh;
+            }
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for ((p, h), b) in pp.into_iter().zip(hp).zip(bases) {
+                    handles.push(scope.spawn(move || {
+                        for (ci, (pc, hc)) in p
+                            .chunks_mut(CHUNK)
+                            .zip(h.chunks(CHUNK))
+                            .enumerate()
+                        {
+                            perception_slice(
+                                pc,
+                                hc,
+                                b + ci * CHUNK,
+                                batch,
+                                tick as u32,
+                                grid,
+                                pos_ref,
+                            );
+                        }
+                    }));
+                }
+                for h in handles {
+                    h.join().expect("worker thread panicked");
+                }
+            });
+        }
+        self.perceived = perceived;
+        self.hot = hot;
+        counted
+    }
+
+    fn decide(&mut self, batch: u32) -> usize {
+        let threads = self.threads;
+        let tick = self.tick();
+        let root = self.root;
+        // OBS 邻居段用 20 m 网格（D-8）；8 m 感知网格只在 perception() 里建，
+        // 本函数不再为决策建它。
+        self.ensure_neighbour_grid(tick);
+        let grid20: &NeighbourGrid = &self.neighbour_grid_cache.as_ref().unwrap().1;
+        let (mut vel, mut ai, hot) = (
+            std::mem::take(&mut self.vel),
+            std::mem::take(&mut self.ai),
+            std::mem::take(&mut self.hot),
+        );
+        // 本批决策的实体数 = 热实体中 id % 10 == batch 的个数（报告口径）。
+        let counted = vel
+            .iter()
+            .zip(hot.iter())
+            .enumerate()
+            .filter(|(i, (_, h))| **h && in_batch(*i as u32, batch, 10))
+            .count();
+        // decide_slice 的只读输入（pos/needs/genomes/social_count/perceived）
+        // 从 self 借出，与 vel/ai/hot 的可变借用分离。
+        let (pos, needs, genomes, social_count, perceived) = (
+            &self.pos,
+            &self.needs,
+            &self.genomes,
+            &self.social_count,
+            &self.perceived,
+        );
+        let mut truncated = 0usize;
+        if threads <= 1 {
+            for (ci, ((vc, ac), hc)) in vel
+                .chunks_mut(CHUNK)
+                .zip(ai.chunks_mut(CHUNK))
+                .zip(hot.chunks(CHUNK))
+                .enumerate()
+            {
+                decide_slice(
+                    vc,
+                    ac,
+                    hc,
+                    pos,
+                    needs,
+                    genomes,
+                    social_count,
+                    perceived,
+                    grid20,
+                    ci * CHUNK,
+                    tick,
+                    root,
+                    batch,
+                    &mut truncated,
+                );
+            }
+        } else {
+            let total = vel.len();
+            let part = total.div_ceil(threads);
+            let mut vp: Vec<&mut [[f32; 2]]> = Vec::new();
+            let mut ap: Vec<&mut [u64]> = Vec::new();
+            let mut hp: Vec<&[bool]> = Vec::new();
+            let mut bases: Vec<usize> = Vec::new();
+            let (mut vr, mut ar, mut hr) =
+                (vel.as_mut_slice(), ai.as_mut_slice(), hot.as_slice());
+            let mut base = 0usize;
+            while !vr.is_empty() {
+                let take = part.min(vr.len());
+                let (a, r) = std::mem::take(&mut vr).split_at_mut(take);
+                let (c, ra) = std::mem::take(&mut ar).split_at_mut(take);
+                let (d, rh) = hr.split_at(take);
+                vp.push(a);
+                ap.push(c);
+                hp.push(d);
+                bases.push(base);
+                base += take;
+                vr = r;
+                ar = ra;
+                hr = rh;
+            }
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for (((v, a), h), b) in vp.into_iter().zip(ap).zip(hp).zip(bases) {
+                    handles.push(scope.spawn(move || {
+                        let mut trunc = 0usize;
+                        for (ci, ((vc, ac), hc)) in v
+                            .chunks_mut(CHUNK)
+                            .zip(a.chunks_mut(CHUNK))
+                            .zip(h.chunks(CHUNK))
+                            .enumerate()
+                        {
+                            decide_slice(
+                                vc,
+                                ac,
+                                hc,
+                                pos,
+                                needs,
+                                genomes,
+                                social_count,
+                                perceived,
+                                grid20,
+                                b + ci * CHUNK,
+                                tick,
+                                root,
+                                batch,
+                                &mut trunc,
+                            );
+                        }
+                        trunc
+                    }));
+                }
+                for h in handles {
+                    truncated += h.join().expect("worker thread panicked");
+                }
+            });
+        }
+        self.vel = vel;
+        self.ai = ai;
+        self.hot = hot;
+        self.neighbour_truncated_total += truncated;
+        counted
+    }
+
+    fn nn_infer(&mut self, batch: u32) -> deepsim_sim::tick::NnBatchReport {
+        // L3b 真实 Burn 前向：收集本批 OBS → 4,096 分块 → SharedBrain 前向。
+        // DQN 只吃 OBS，不再为 L3b 收集性格/规则权重（规则占位后端才需要它们）。
+        let tick = self.tick();
+        self.ensure_neighbour_grid(tick);
+        let mut obs = Vec::new();
+        // 英雄 transition 记录（阶段 3 模块 3）：先在网格借用域内收集，
+        // 再在域外调 `record_hero_transition`（它要 `&mut self`，与
+        // `neighbour_grid_cache` 的借用冲突，故分两段）。
+        let mut hero_obs: Vec<(usize, [f32; OBS_DIM], [f32; 8], [f32; 16])> = Vec::new();
+        let mut truncated = 0usize;
+        {
+            let grid20: &NeighbourGrid = &self.neighbour_grid_cache.as_ref().unwrap().1;
+            for i in 0..self.n {
+                if !self.hot[i] || !in_batch(i as u32, batch, 10) {
+                    continue;
+                }
+                let (o, traits, rules, trunc) = assemble_fullsim_obs(
+                    &self.pos,
+                    &self.needs,
+                    &self.genomes,
+                    &self.social_count,
+                    &self.perceived,
+                    grid20,
+                    i,
+                    tick,
+                );
+                truncated += trunc;
+                if i < HERO_COUNT {
+                    hero_obs.push((i, o, traits, rules));
+                }
+                obs.push(o);
+            }
+        }
+        self.neighbour_truncated_total += truncated;
+        for (i, o, traits, rules) in hero_obs {
+            self.record_hero_transition(i, o, traits, rules, tick);
+        }
+        nn_batch_burn(&mut self.nn_workspace, batch, &obs)
+    }
+
+
+    fn pathfind(
+        &mut self,
+        queue: &mut deepsim_sim::astar::PathQueue,
+        cache: &mut deepsim_sim::flow_field::FlowFieldCache,
+        burst: bool,
+    ) -> (Vec<deepsim_sim::astar::PathResult>, L4TickStats) {
+        // 先要一张出口场（开阔地），再走 L4 单 tick 处理（与 tick.rs 的
+        // HecsHooks 同款接线）。
+        let key = FlowFieldKey::exit(0, EDGE_EAST, 1);
+        let blocked = [false; REGION_CELL_COUNT];
+        let _ = cache.request_field(key, &blocked);
+        let (results, stats) = process_pathfinding_tick(queue, cache, burst);
+        let tick = self.tick() as u32;
+        for r in &results {
+            if (r.entity as usize) < self.n {
+                self.path_tick[r.entity as usize] = tick;
+            }
+        }
+        (results, stats)
+    }
+
+    fn social(&mut self, pair_budget: usize) -> usize {
+        let cells: Vec<(u32, u16)> = self
+            .pos
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.hot[*i])
+            .map(|(i, p)| (i as u32, ColdRow::cell_of(p[0], p[1])))
+            .collect();
+        let pairs = social_pairing(&cells, pair_budget);
+        for (a, b) in &pairs {
+            self.social_count[*a as usize] += 1;
+            self.social_count[*b as usize] += 1;
+            // 年内增量（年结 So′ 输入用；累计量 social_count 留作 OBS 关系代理）。
+            self.relations_year[*a as usize] += 1;
+            self.relations_year[*b as usize] += 1;
+        }
+        // 模仿（§5.5）：每对里 a 向 b 模仿一次判定。社交距离 1 跳
+        // （同格/邻格配对），d_mean=1；年龄取 20 岁代理（无年龄组件）；
+        // 每人每天 ≤5 个对象——本 harness 每 100 tick 跑一次社交，
+        // 每人每轮最多参与 1 对，故当日上限在本轮内恒满足（见下断言口径）。
+        // 判定用 entity_draw（draw 3，社会模仿抽取点）。
+        let tick = self.tick();
+        let root = self.root;
+        for &(a, b) in &pairs {
+            if !imitation_allowed(1, 0) {
+                continue;
+            }
+            let p_imitate = imitation_probability(1.0, 20.0);
+            let draw = entity_draw(root, a as u64, tick, DRAW_SOCIAL_IMITATE);
+            let u = (draw >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+            if u < p_imitate as f64 {
+                let model = self.genomes[b as usize].p;
+                let own = self.genomes[a as usize].p;
+                self.genomes[a as usize].p = imitation_drift(&own, &model, 20.0);
+                self.imitation_events += 1;
+            }
+        }
+        pairs.len()
+    }
+
+    fn genetics(&mut self) {
+        // L6 年结（真实 genetics::year_end + 下一代生成）。
+        // 适应度输入的取值来源（模拟内真实累计值；局限如实写明）：
+        // - 生存天数：本年实际存活 tick 数换算（1 游戏年 = 100,000 tick
+        //   = 365 天，蓝图 C-2）；**无死亡系统**，存活恒满 365 天，
+        //   S′ 恒为 1——这是 harness 局限，不是真实死亡率。
+        // - 子女数：上年年结时锦标赛选父产生的孩子数（按父本累计，
+        //   `children_count`）；首年为 0（奠基者无上一代记录）。
+        // - 财富：0——**无经济系统**，W′ 恒为 0（不是真实财富）。
+        // - 关系数：本年社交配对次数（`relations_year`，年内增量）。
+        // - 声望：0——**无声望系统**，P′ 恒为 0（不是真实声望）。
+        // - 新颖度：与物种代表的基因距离（真实）。
+        // - 出生数：本年新生成基因组数 = 全人口 n（年度批量替换口径；
+        //   无人口系统，出生/死亡为年结时整批换代，不是逐个体出生）。
+        self.genetics_runs += 1;
+        let tick = self.tick();
+        let year = (tick / 100_000) as u32;
+        // 物种划分（代表 = 每物种第一个成员）→ 新颖度 = 与代表的基因距离。
+        let assignment = assign_species(&self.genomes);
+        let species = species_report(&self.genomes, &assignment);
+        // 生存天数：本年存活 tick 数 / (100,000/365)；年结 tick 必为
+        // 100,000 的倍数，故首年 = 365.0 天。
+        let ticks_per_day = 100_000.0f32 / 365.0;
+        let year_start_tick = (year.saturating_sub(1) as u64) * 100_000;
+        let survival_days = (tick.saturating_sub(year_start_tick) as f32) / ticks_per_day;
+        let mut inputs = Vec::with_capacity(self.n);
+        for i in 0..self.n {
+            let rep = self.genomes
+                .iter()
+                .enumerate()
+                .find(|(j, _)| assignment[*j] == assignment[i])
+                .map(|(_, g)| *g)
+                .unwrap_or(self.genomes[i]);
+            inputs.push(FitnessInput {
+                survival_days,
+                children: self.children_count[i] as f32,
+                wealth: 0.0, // 无经济系统（见上）
+                relations: self.relations_year[i] as f32,
+                prestige: 0.0, // 无声望系统（见上）
+                novelty_distance: self.genomes[i].distance(&rep),
+            });
+        }
+        // 本年 F_year（供 F_life 历史与英雄 f_adj 用；与 year_end 内算的相同）。
+        let f_years: Vec<f32> = inputs.iter().map(f_year).collect();
+        // 英雄回流候选（真实值，不再为空）：8 个 H1 英雄的 f_adj
+        // （F_life / 物种规模）与连续高于种群均值 +1σ 的年数。
+        let mut f_adjs = Vec::with_capacity(self.n);
+        // 原始物种规模（按 assignment 计数；`species.sizes` 是合并后
+        // 的过滤列表，下标与 assignment 不对应，不能直接取）。
+        let mut raw_sizes = vec![0usize; species.species_raw.max(1)];
+        for &a in &assignment {
+            raw_sizes[a] += 1;
+        }
+        for i in 0..self.n {
+            let mut hist = self.f_life_history[i].clone();
+            hist.push(f_years[i]);
+            let size = raw_sizes.get(assignment[i]).copied().unwrap_or(1);
+            f_adjs.push(f_adj(f_life(&hist), size));
+        }
+        let mean_adj = f_adjs.iter().sum::<f32>() / self.n.max(1) as f32;
+        let var_adj = f_adjs
+            .iter()
+            .map(|v| (v - mean_adj) * (v - mean_adj))
+            .sum::<f32>()
+            / self.n.max(1) as f32;
+        let sigma_adj = var_adj.sqrt();
+        let mut heroes: Vec<HeroBackflowCandidate> = Vec::with_capacity(HERO_COUNT);
+        for h in 0..HERO_COUNT.min(self.n) {
+            if f_adjs[h] > mean_adj + sigma_adj {
+                self.hero_years_above[h] += 1;
+            } else {
+                self.hero_years_above[h] = 0;
+            }
+            heroes.push(HeroBackflowCandidate {
+                hero_id: h as u32,
+                f_adj: f_adjs[h],
+                years_above_mean_plus_sigma: self.hero_years_above[h],
+            });
+        }
+        self.dominant_history.push(species.dominant_share);
+        let report = year_end(
+            year,
+            &self.genomes,
+            &inputs,
+            &self.f_life_history,
+            &self.dominant_history,
+            &heroes,
+            self.n, // 本年出生数 = 新生成基因组数（全人口替换口径）
+        );
+        // F_life 历史追加本年值（供下一年用）；年内累计量清零。
+        for i in 0..self.n {
+            self.f_life_history[i].push(f_years[i]);
+        }
+        self.children_count.fill(0);
+        self.relations_year.fill(0);
+        // 上一代谱系快照（供事后验证本年选父本无近亲；选父本循环
+        // 读 `self.lineage`，本年内不覆盖，故快照与循环所见一致）。
+        self.prev_lineage = self.lineage.clone();
+        // 下一代：每人锦标赛选两个父本（按 F_year）→ 近亲检查 →
+        // 重组 + 变异。三代内近亲配对拒绝后重试（最多 8 次），重试
+        // 仍失败时退化为父本自交（`recombine(a, a)`，无近亲、无新血缘），
+        // 不静默放行近亲配对。孩子谱系记 [父本 A, 父本 B]（自交记两次同一 id）。
+        // 近亲检查用 `lineage`（按出生 id），不用 `parents` 槽位数组
+        // （槽位每代复用，跨代追会串线——第 3 年起失真，见 `Lineage`）。
+        // 拒绝发生在重组之前，故不消耗 RNG（与 `recombine_checked`
+        // 同款语义；本循环直接用 `recombine` + 先行检查）。
+        let mut next = Vec::with_capacity(self.n);
+        let mut next_parents: Vec<Parents> = Vec::with_capacity(self.n);
+        let mut next_birth: Vec<u64> = Vec::with_capacity(self.n);
+        let mut next_lineage: Vec<Lineage> = Vec::with_capacity(self.n);
+        let birth_base = self.next_birth_id;
+        for i in 0..self.n {
+            let mut child: Option<Genome> = None;
+            let mut pair = (0usize, 0usize);
+            for _ in 0..8 {
+                let pa = tournament_select(&f_years, &mut self.genetics_rng);
+                let pb = tournament_select(&f_years, &mut self.genetics_rng);
+                if pa == pb {
+                    continue; // 自交须走退化路径，不占一次近亲拒绝计数
+                }
+                if self.lineage[pa].shares_within_3(&self.lineage[pb]) {
+                    self.kinship_rejections += 1;
+                    continue;
+                }
+                child = Some(recombine(&self.genomes[pa], &self.genomes[pb], &mut self.genetics_rng));
+                pair = (pa, pb);
+                break;
+            }
+            let (c, (pa, pb)) = match child {
+                Some(c) => (c, pair),
+                None => {
+                    // 8 次重试仍无无关配对：父本自交（单亲克隆口径，方向 4 §2.5）。
+                    let pa = tournament_select(&f_years, &mut self.genetics_rng);
+                    (recombine(&self.genomes[pa], &self.genomes[pa], &mut self.genetics_rng), (pa, pa))
+                }
+            };
+            self.children_count[pa] += 1;
+            if pb != pa {
+                self.children_count[pb] += 1;
+            }
+            next.push(c);
+            next_parents.push([Some(pa as u32), Some(pb as u32)]);
+            let child_birth = birth_base + i as u64;
+            next_birth.push(child_birth);
+            next_lineage.push(Lineage::child_of(child_birth, &self.lineage[pa], &self.lineage[pb]));
+        }
+        self.genomes = next;
+        self.parents = next_parents;
+        self.birth_id = next_birth;
+        self.lineage = next_lineage;
+        self.next_birth_id = birth_base + self.n as u64;
+        self.year_reports.push(report);
+    }
+
+    fn cold_aggregate(&mut self) -> (usize, usize) {
+        let now = self.world.now_tick();
+        cold_aggregate_from_world(&mut self.world, now)
+    }
+
+    fn save(&mut self) {
+        self.saves += 1;
+        // L8 接线：快照提取（tick 线程，纯拷贝）+ 交给异步线程
+        // （request_save 只发队列，不阻塞 tick）。
+        // 先取 tick：`tick()` 是 &self 方法调用（整 struct 借用），须在
+        // `save_tap.as_mut()` 的字段可变借用之前，否则借用冲突。
+        let tick = self.tick();
+        if let Some(tap) = self.save_tap.as_mut() {
+            let snap = snapshot_from_world(&mut self.world, tick, tap.world_seed);
+            let rx = tap.saver.request_save(snap, tap.path.clone());
+            tap.receipts.push(rx);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 驱动：固定输入序列 + tick 边界结构阶段
+// ---------------------------------------------------------------------------
+
+/// 固定输入序列（同一输入序列的回放口径；两侧运行必须用同一序列）。
+/// - 每 tick 3 个寻路请求；tick 300 追加 60 个突发请求；
+/// - tick 100 睡前 100 个实体；tick 800 用 W2 硬唤醒其中 50 个；
+/// - tick 500 请求一次存档（L8；`save()` 触发点在调度器内）。
+/// 本函数只在回放目标里用到（demo_50k / bench 用自己的定长驱动），
+/// 故显式放行 dead_code（与 `fnv_mix` / `hash` 同款处理）。
+#[allow(dead_code)]
+pub fn driver_inputs(sim: &mut FullSim, sched: &mut TickScheduler, tick: u64) {
+    for k in 0..3u64 {
+        let e = ((tick * 3 + k) % sim.n as u64) as u32;
+        sched.request_path(PathRequest {
+            entity: e,
+            from_region: 0,
+            to_region: 63,
+            dest_cell: 0,
+            priority: PATH_PRIORITY_REPLAN,
+            scheduled_tick: tick,
+        });
+    }
+    if tick == 300 {
+        for k in 0..60u32 {
+            sched.request_path(PathRequest {
+                entity: (k * 7 % sim.n as u32),
+                from_region: 0,
+                to_region: 63,
+                dest_cell: 0,
+                priority: PATH_PRIORITY_WAKE_HARD,
+                scheduled_tick: tick,
+            });
+        }
+    }
+    if tick == 100 {
+        for e in sim.entities.iter().take(100) {
+            sim.world.request_sleep(*e);
+        }
+    }
+    if tick == 800 {
+        for e in sim.entities.iter().take(50) {
+            sim.world.request_wake(*e, WakeReason::Hard);
+        }
+    }
+    if tick == 500 {
+        sched.request_save();
+    }
+}
+
+/// 跑 `ticks` 个 tick，返回每 tick 的报告。
+/// tick 顺序：驱动输入 → `sched.step` → 时钟 +1 → 迁移排空
+/// （`apply_migrations`）→ 冷热镜像更新（统计断言护航）。
+/// 本函数只在回放目标里用到（见 `driver_inputs` 上的说明）。
+#[allow(dead_code)]
+pub fn run_ticks(
+    sim: &mut FullSim,
+    sched: &mut TickScheduler,
+    ticks: u64,
+) -> Vec<TickReport> {
+    let mut reports = Vec::with_capacity(ticks as usize);
+    for _ in 0..ticks {
+        let tick = sched.tick();
+        driver_inputs(sim, sched, tick);
+        let report = sched.step(sim);
+        sim.world.advance_ticks(1);
+        let mstats = sim.world.apply_migrations(MIGRATION_BUDGET);        if tick == 100 {
+            assert_eq!(mstats.slept, 100, "tick 100 must sleep exactly 100");
+            for h in sim.hot.iter_mut().take(100) {
+                *h = false;
+            }
+        }
+        if tick == 800 {
+            assert_eq!(mstats.woken, 50, "tick 800 must hard-wake exactly 50");
+            for h in sim.hot.iter_mut().take(50) {
+                *h = true;
+            }
+        }
+        // 做梦 tick 边界（阶段 3 模块 3）：未接入时严格 no-op。
+        sim.post_tick(&report, false);
+        reports.push(report);
+    }
+    reports
+}

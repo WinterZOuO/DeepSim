@@ -1,0 +1,17 @@
+
+running 1 test
+test l8_async_save_does_not_block_tick_and_roundtrips has been running for over 60 seconds
+L8 save tick: wall=206271 us (median=207930 us, p95=219914 us); sync save of same-size snapshot=12066 us (21429 bytes)
+
+thread 'l8_async_save_does_not_block_tick_and_roundtrips' (1676) panicked at crates/deepsim-app/tests/l8_async_save.rs:80:5:
+save tick wall 206271 us must stay within the 50 ms tick budget
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test l8_async_save_does_not_block_tick_and_roundtrips ... FAILED
+
+failures:
+
+failures:
+    l8_async_save_does_not_block_tick_and_roundtrips
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 124.95s
+

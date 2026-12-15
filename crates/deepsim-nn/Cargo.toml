@@ -1,0 +1,33 @@
+[package]
+name = "deepsim-nn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 神经网络层：SharedBrain-DQN-26.9k（Burn 0.22.1，阶段 3 模块 2）"
+
+[dependencies]
+# Burn 0.22.1（蓝图 §4.1 + R-1 裁决：不含 train/autotune/fusion/rayon）。
+# 本 crate 是 workspace 内唯一依赖 burn 的成员：Burn 依赖树庞大（含构建期
+# 下载 LLVM 的 tracel-llvm-bundler），与主线隔离在独立 crate，不进
+# deepsim-core——core 是确定性契约（SimRng/OBS/网格），须保持轻量且可在
+# 全部目标（含 WASM guest）上编译；NN 边界在依赖图上可见（与
+# deepsim-script 独立成 crate 的理由同款，见阶段 2 MODULE2.md §1）。
+burn.workspace = true
+deepsim-core = { path = "../deepsim-core" }
+# 模块 3（2026-12-14，阶段 3）：做梦调度器（蓝图 §4.5）。
+# arc-swap =1.9.5：双缓冲换权重（主循环 tick 边界指针交换，每 tick 至多
+# 一次；做梦线程只写 staging 槽，不直接发布）。libc =0.2.191：做梦线程
+# 低优先级（SCHED_IDLE，失败回退 nice+10）。两者均已在主 Cargo.lock 中
+# （arc-swap 是 burn-train 的传递依赖、libc 是各处传递依赖），故
+# --locked --offline 可解析；加为直接依赖只改 deepsim-nn 在 lock 里的
+# 依赖边，不拉新包版本。
+arc-swap = "=1.9.5"
+libc = "=0.2.191"
+# 阶段 3 重修 R-4：回放 f16 打包用 `half =2.7.1`（已在主 Cargo.lock 中，
+# 是 burn 的传递依赖；加为直接依赖只改依赖边，不拉新包版本）。
+# 注：`std::f16` 在 Rust 1.100.1 上仍是不稳定特性（E0658），故不用。
+half = "=2.7.1"
+
+[dev-dependencies]
+criterion.workspace = true

@@ -1,0 +1,11 @@
+magic=DSTRN001
+format_version=1
+hero_id=0
+hero_tier=H1
+teacher_version=1
+teacher_hash=0x000008f255a7fef0
+seed=13897298694200575848
+total=6000
+kept=6000
+train=5000
+eval=1000

@@ -1,0 +1,12 @@
+[package]
+name = "deepsim-wasm-guest-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim Core Module Guest：静态 Arena + step-physics/step-ai 批量 SoA 数据面，蓝图 §6.2 Path A；构建目标 wasm32-unknown-unknown"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]

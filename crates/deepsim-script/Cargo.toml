@@ -1,0 +1,10 @@
+[package]
+name = "deepsim-script"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim Rhai 脚本沙箱：事件/任务、配额、超时、命令缓冲（阶段 2 模块 2）"
+
+[dependencies]
+rhai = { workspace = true, features = ["grain", "no_module"] }

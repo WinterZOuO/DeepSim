@@ -1,0 +1,19 @@
+[package]
+name = "deepsim-wasm-guest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim WASM 测试 Guest：wit-bindgen 生成绑定，实现 deepsim:sim@0.2.0 的 sim-step + snapshot-writer（阶段 0 S0-3 Guest 移入，蓝图 §6.4）"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# 100 KiB 快照变体（默认 128 KiB）。同一份代码、两个 feature 构建出
+# S0-3 验收的两档测试组件。
+snap-100k = []
+
+[dependencies]
+wit-bindgen.workspace = true
+deepsim-snapshot = { path = "../deepsim-snapshot" }

@@ -1,0 +1,11 @@
+Gnuplot not found, using plotters backend
+ASTAR_P95_RELEASE n=20000 mean=2601 ns p50=2223 ns p95=7861 ns p99=9274 ns max=60230 ns (pass line p95 <= 30 us)
+SIM_TICK_RELEASE caliber=10k ticks=200 mean=4.158ms p50=4.156ms p95=4.998ms max=5.541ms (pass line p95 <= 25 ms, sim part only)
+SIM_TICK_RELEASE caliber=50k ticks=200 mean=2.670ms p50=2.626ms p95=3.091ms max=4.378ms (pass line p95 <= 35 ms, sim part only)
+NN_BATCH_RELEASE entities=1000 calls=100 mean=1.479ms p50=1.474ms p95=1.536ms max=1.623ms backend="burn-shared-mlp (flex, no autodiff)" (pass line p95 <= 2.6 ms)
+NN_HOT20K_GEMM_RELEASE entities=20000 calls=20 mean=59.645ms p50=58.861ms p95=92.186ms max=92.186ms backend="burn-shared-mlp (flex, no autodiff)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+NN_HOT20K_E2E_RELEASE agents=20000-hot ticks=200 mean=9.426ms p50=9.684ms p95=10.574ms max=12.190ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+
+thread 'main' (7276) panicked at crates/deepsim-app/benches/bench.rs:519:5:
+Hot 20k GEMM p95 must be < 30 ms/tick, got 92.186 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

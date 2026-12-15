@@ -1,0 +1,344 @@
+14:41:52
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage3/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.37s
+     Running unittests src/lib.rs (target/debug/build/deepsim-app/f9d210848468151a/out/deepsim_app-f9d210848468151a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/deepsim-app/23e56f4852672794/out/deepsim_app-23e56f4852672794)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/demo_50k.rs (target/debug/build/deepsim-app/f425771172b5a4fa/out/demo_50k-f425771172b5a4fa)
+
+running 2 tests
+test demo_50k_single_thread ... ok
+test demo_50k_4_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.13s
+
+     Running tests/determinism.rs (target/debug/build/deepsim-app/67bda872245b102c/out/determinism-67bda872245b102c)
+
+running 2 tests
+test spawn_invariance_with_hecs_world ... ok
+test d2_double_run_1_thread_vs_n_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/full_system_replay.rs (target/debug/build/deepsim-app/be984b32a16c0cbd/out/full_system_replay-be984b32a16c0cbd)
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads has been running for over 60 seconds
+test full_system_genetics_year_boundary has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash ... ok
+test full_system_double_run_1_thread_vs_n_threads ... ok
+test full_system_genetics_year_boundary ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1039.43s
+
+     Running tests/l8_async_save.rs (target/debug/build/deepsim-app/cd80e4ef277f0ed9/out/l8_async_save-cd80e4ef277f0ed9)
+
+running 2 tests
+test save_benchmark_snapshot_size_and_timing ... ok
+test l8_async_save_does_not_block_tick_and_roundtrips has been running for over 60 seconds
+test l8_async_save_does_not_block_tick_and_roundtrips ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 130.26s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-core/70b8bab78242a4ca/out/deepsim_core-70b8bab78242a4ca)
+
+running 43 tests
+test genetics::tests::f_life_discounts_older_years_by_gamma ... ok
+test genetics::tests::f_year_worked_example_matches_blueprint_section_5_2 ... ok
+test genetics::tests::backflow_caps_pool_total_per_hero_and_boost ... ok
+test genetics::tests::diversity_emergency_needs_three_consecutive_years_over_90_percent ... ok
+test genetics::tests::plasticity_eta_is_one_at_birth_and_floors_at_old_age ... ok
+test genetics::tests::pregnancy_and_infant_rates_match_section_5_3 ... ok
+test genetics::tests::recombine_is_deterministic_and_stays_in_unit_cube ... ok
+test genetics::tests::species_first_fit_and_qst_and_dominant_share ... ok
+test genetics::tests::year_end_report_aggregates_fitness_and_species ... ok
+test genetics::tests::imitation_probability_and_limits ... ok
+test grid::tests::grid_constants_match_blueprint ... ok
+test grid::tests::neighbour_cells_corner_is_4_edge_is_6_inner_is_9_no_wrap ... ok
+test grid::tests::boundary_positions_clamp_to_edge_cells ... ok
+test grid::tests::query_3x3_caps_output_at_16 ... ok
+test grid::tests::query_3x3_corner_does_not_wrap_to_opposite_side ... ok
+test grid::tests::query_3x3_raw_caps_each_cell_at_32 ... ok
+test grid::tests::rebuild_empty_grid_is_all_zero ... ok
+test grid::tests::rebuild_with_kinds_agent_count_excludes_cheap ... ok
+test grid::tests::rebuild_with_kinds_length_mismatch_panics - should panic ... ok
+test obs::tests::dream_review_only_rewards_frequent_high_reward_actions ... ok
+test grid::tests::rebuild_twice_replaces_previous_contents ... ok
+test obs::tests::legal_mask_table_spot_checks ... ok
+test obs::tests::obs_layout_matches_blueprint_section_4_2 ... ok
+test obs::tests::reward_modulation_uses_greed_and_empathy_only ... ok
+test perception::tests::hotspot_halves_perception_frequency ... ok
+test obs::tests::t0_picks_eat_when_starving_and_sleep_when_exhausted_at_home ... ok
+test grid::tests::rebuild_orders_entries_by_cell_and_keeps_input_order_within_cell ... ok
+test perception::tests::perceive_at_world_corner_scans_only_in_world_cells ... ok
+test perception::tests::perceive_crosses_cell_boundary_but_not_two_cells_away ... ok
+test perception::tests::perceive_open_field_returns_neighbours_within_radius ... ok
+test perception::tests::perceive_filters_cheap_entities_before_distance ... ok
+test perception::tests::hotspot_counts_agents_only ... ok
+test perception::tests::perception_constants_match_blueprint ... ok
+test perception::tests::perceive_per_cell_cap_32 ... ok
+test rng::tests::domain_constants_match_fnv1a ... ok
+test perception::tests::perceive_returns_at_most_16 ... ok
+test perception::tests::perceive_storage_order_not_nearest ... ok
+test rng::tests::simrng_from_seed_golden ... ok
+test rng::tests::splitmix_finalize_golden ... ok
+test rng::tests::system_rng_and_chunk_stream_are_deterministic ... ok
+test rng::tests::entity_draw_golden ... ok
+test rng::tests::next_f64_and_next_bounded_contract ... ok
+test rng::tests::derive_seed_bijective_in_index ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/a3050519cb514219/out/deepsim_nn-a3050519cb514219)
+
+running 5 tests
+test brain::tests::param_count_is_26896 ... ok
+test brain::tests::weight_seed_matches_python_derivation ... ok
+test brain::tests::forward_shape_finite_and_deterministic_on_flex ... ok
+test brain::tests::forward_cubecl_cpu_deterministic_and_agrees_with_flex ... ok
+test brain::tests::forward_timing_print_both_backends has been running for over 60 seconds
+test brain::tests::forward_timing_print_both_backends ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 290.41s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-render/145da70892fb65b4/out/deepsim_render-145da70892fb65b4)
+
+running 15 tests
+test extract::tests::buffer_size_is_375_kib_for_stage2 ... ok
+test extract::tests::lod_split_by_distance_and_culling ... ok
+test extract::tests::scattered_dirty_falls_back_to_one_full_reupload ... ok
+test extract::tests::visible_cap_drops_overflow_in_order ... ok
+test gpu::tests::window_attributes_are_pure_data ... ok
+test extract::tests::dirty_list_only_contains_moved_hot_entities ... ok
+test hud::tests::render_backend_types_are_linked ... ok
+test extract::tests::cold_sync_is_capped_at_500_per_frame_and_rotates ... ok
+test instance::tests::as_bytes_is_little_endian_and_roundtrips ... ok
+test instance::tests::instance_is_32_bytes_with_blueprint_layout ... ok
+test plan::tests::full_presence_hits_exactly_the_blueprint_caps ... ok
+test plan::tests::hero_and_effect_draws_are_clamped_to_4 ... ok
+test plan::tests::sparse_presence_counts_only_what_exists ... ok
+test hud::tests::headless_hud_frame_produces_shapes_within_budget ... ok
+test gpu::tests::headless_probe_reports_honestly ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-save/03cfc415ef0bbef7/out/deepsim_save-03cfc415ef0bbef7)
+
+running 4 tests
+test tests::q32_32_roundtrips_f32_positions ... ok
+test tests::header_is_52_bytes_and_roundtrips ... ok
+test tests::benchmark_snapshot_size_matches_s06_fixture ... ok
+test async_save::tests::async_saver_writes_and_reports_outcome ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-script/77790d951880e30b/out/deepsim_script-77790d951880e30b)
+
+running 12 tests
+test host::tests::quotas_reject_each_function_over_its_limit ... ok
+test host::tests::total_host_call_quota_catches_mixed_calls ... ok
+test host::tests::trait_table_reads_pack_bytes_and_zero_on_unknown ... ok
+test runtime::tests::dual_events_fire_in_same_tick_and_apply_in_order_at_boundary ... ok
+test runtime::tests::famine_fires_once_then_flag_blocks_refire ... ok
+test runtime::tests::five_events_and_three_tasks_are_registered ... ok
+test runtime::tests::op_limit_kills_infinite_loop_before_timeout ... ok
+test runtime::tests::sandbox_has_no_eval_no_time_no_io ... ok
+test runtime::tests::task_completes_and_reward_is_applied_by_rust ... ok
+test runtime::tests::timeout_discards_call_and_rebuilds_engine_after_three ... ok
+test runtime::tests::quota_exceeded_rejects_and_discards_the_call ... ok
+test runtime::tests::event_and_task_p95_within_budget ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-sim/24f7072ecca89fe1/out/deepsim_sim-24f7072ecca89fe1)
+
+running 56 tests
+test astar::tests::path_queue_priority_order_beats_fifo ... ok
+test astar::tests::path_queue_caps_work_per_tick ... ok
+test astar::tests::replan_drain_ticks_math ... ok
+test astar::tests::region_graph_dijkstra_is_sane ... ok
+test cold_hot::tests::cooling_constants_are_in_sim_seconds ... ok
+test cold_hot::tests::decay_table_is_documented_placeholder_with_known_rates ... ok
+test cold_hot::tests::h1_to_h6_all_satisfied_is_eligible ... ok
+test cold_hot::tests::h1_to_h6_each_item_can_veto ... ok
+test cold_hot::tests::sleep_state_transitions ... ok
+test cold_hot::tests::wake_needs_is_analytic_not_per_tick ... ok
+test cold_hot::tests::wake_reason_priority_order ... ok
+test components::tests::ai_state_kind_roundtrips_through_low_byte ... ok
+test components::tests::cell_of_covers_world_edges ... ok
+test components::tests::needs_quantization_roundtrips ... ok
+test components::tests::pos_quantization_roundtrips_at_0_1m ... ok
+test flow_field::tests::border_cells_are_the_right_edges ... ok
+test flow_field::tests::cache_hit_miss_and_terrain_version ... ok
+test flow_field::tests::cache_lru_evicts_least_recently_used ... ok
+test flow_field::tests::exit_field_targets_the_whole_border ... ok
+test flow_field::tests::fallback_direction_walks_the_dominant_axis ... ok
+test astar::tests::next_step_is_a_neighbour_on_a_shortest_path ... ok
+test flow_field::tests::flow_field_open_field_points_at_target ... ok
+test astar::tests::wake_burst_drains_in_134_ticks ... ok
+test flow_field::tests::flow_field_unreachable_cell_stays_arrived_marker ... ok
+test flow_field::tests::flow_field_wall_with_gap_is_routed_through_gap ... ok
+test flow_field::tests::generic_flow_field_matches_region_version ... ok
+test sim_world::tests::apply_commands_spawns_before_despawns ... ok
+test sim_world::tests::cold_row_kind_and_home_flag_follow_actual_assignment ... ok
+test sim_world::tests::despawn_drops_pending_migration_requests ... ok
+test sim_world::tests::generation_resets_on_id_reuse ... ok
+test sim_world::tests::get_returns_by_value_and_counts ... ok
+test sim_world::tests::invalid_requests_are_counted_separately ... ok
+test sim_world::tests::migration_budget_cap_and_backlog ... ok
+test sim_world::tests::query_yields_entity_pairs ... ok
+test sim_world::tests::sleep_snapshots_pos_and_needs_into_cold_row ... ok
+test sim_world::tests::w2_reserve_is_at_least_half_the_budget ... ok
+test sim_world::tests::wake_restores_needs_analytically ... ok
+test tick::tests::cold_aggregate_from_world_wakes_scheduled_cold_entities ... ok
+test tick::tests::l2_perception_uses_grid_and_hotspot_halves_frequency ... ok
+test tick::tests::l3_decide_writes_t0_action_back_to_vel_and_ai_state ... ok
+test tick::tests::needs_decay_uses_the_shared_rate_table_and_clamps ... ok
+test astar::tests::astar_request_p95_measurement ... ok
+test flow_field::tests::flow_field_region_timing_measurement ... ok
+test tick::tests::nn_batch_burn_is_deterministic_across_workspaces ... ok
+test tick::tests::nn_batch_rule_overhead_measurement_prints ... ok
+test tick::tests::nn_batch_rule_runs_with_measured_overhead_and_legal_q ... ok
+test tick::tests::nn_placeholder_reports_not_run_and_no_framework_number ... ok
+test tick::tests::physics_integrates_pos_by_vel_times_dt ... ok
+test tick::tests::rotation_periods_match_the_blueprint ... ok
+test tick::tests::scheduler_l4_drains_burst_and_rebuilds_one_field_per_tick ... ok
+test tick::tests::nn_batch_burn_runs_with_measured_overhead_and_legal_q ... ok
+test tick::tests::scheduler_save_trigger_and_period ... ok
+test tick::tests::social_pairing_only_pairs_grid_neighbours ... ok
+test tick::tests::scheduler_runs_200_ticks_with_correct_layer_counts ... ok
+test flow_field::tests::flow_field_fullmap_timing_measurement ... ok
+test tick::tests::nn_batch_burn_cubecl_cpu_smoke ... ok
+
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.75s
+
+     Running tests/jitter.rs (target/debug/build/deepsim-sim/57794b4f36abdd0f/out/jitter-57794b4f36abdd0f)
+
+running 6 tests
+test cold_row_is_28_bytes ... ok
+test hot_row_is_64_bytes ... ok
+test hard_wake_bypasses_cooling_cold_then_cooling_hot_blocks_resleep ... ok
+test scheduled_wake_is_denied_during_cooling_cold ... ok
+test jitter_boundary_entity_migrates_at_most_twice_in_600_ticks ... ok
+test entity_bits_roundtrip_generation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-snapshot/383a1ee8ef407e88/out/deepsim_snapshot-383a1ee8ef407e88)
+
+running 5 tests
+test tests::fnv1a32_known_vector ... ok
+test tests::pull_rejects_bad_max_bytes_and_early_finish ... ok
+test tests::pull_100kib_is_6_full_plus_tail_then_eof ... ok
+test tests::pull_128kib_is_8_chunks_plus_eof ... ok
+test tests::snapshot_bytes_deterministic_and_sized ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm/674bd72faf27f463/out/deepsim_wasm-674bd72faf27f463)
+
+running 3 tests
+test arena::tests::arena_config_rejects_bad_hz ... ok
+test arena::tests::header_offsets_match_the_blueprint ... ok
+test arena::tests::record_sizes_are_72_and_24 ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/roundtrip.rs (target/debug/build/deepsim-wasm/06f0c742ab508fdb/out/roundtrip-06f0c742ab508fdb)
+
+running 6 tests
+test diag_fuel_consumption_of_init ... ok
+test core_module_ai_tick_rhythm ... ok
+test core_module_path_b_is_experiment_only ... ok
+test wit_plugin_info_validation_rejects_bad_hz ... ok
+test core_module_roundtrip_10k_within_5_percent_of_tick ... ok
+test wit_control_plane_init_and_steps ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.98s
+
+     Running tests/snapshot_pull.rs (target/debug/build/deepsim-wasm/8dfda975aca8e602/out/snapshot_pull-8dfda975aca8e602)
+
+running 2 tests
+test pull_100kib_component ... ok
+test pull_128kib_component ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm-guest/44ec11ccd2642a50/out/deepsim_wasm_guest-44ec11ccd2642a50)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm-guest-core/508621f2adc50747/out/deepsim_wasm_guest_core-508621f2adc50747)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_nn
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests deepsim_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests deepsim_save
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_script
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_sim
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_snapshot
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests deepsim_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+cargo test exit=0
+15:07:53

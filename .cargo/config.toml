@@ -1,0 +1,16 @@
+# .cargo/config.toml — 按目标拆分，禁止再写一份共用 rustflags
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=x86-64-v2", "-C", "target-feature=-fma"]
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v2", "-C", "target-feature=-fma"]
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "target-cpu=x86-64-v2", "-C", "target-feature=-fma"]
+# x86-64-v2 本身不含 FMA（FMA 是 v3 的一部分），-fma 是防御性显式禁用
+[target.aarch64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=generic"]
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "target-cpu=generic"]
+# ARM64 不写任何 x86 标志，不写 -fma；ARM64 确定性靠热路径全定点
+[target.wasm32-wasip1-threads]
+rustflags = ["-C", "target-feature=-simd128"]
+# WASM 不写 target-cpu=x86-64-v2；-simd128 禁用可变宽度 SIMD；WASM 只承诺 D3（定点），不承诺 f32 的 D3

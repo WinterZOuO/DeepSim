@@ -1,0 +1,74 @@
+# DeepSim v1.5 — 阶段 1 工程工作区骨架
+# 依据：最终蓝图 §2.1 / §2.7 / §3.4 / §9（阶段 1：1k 实体核心模拟）
+# 版本 pin 全部精确（=x.y.z），Cargo.lock 提交进仓库。
+# C-3：rand / rand_pcg / rand_core 是 spike 预留依赖，正式工程不用即不引入；
+# 全系统唯一 RNG 为自研 SimRng（蓝图 §3.2），故本 workspace 不含 rand 系列。
+
+[workspace]
+members = [
+    "crates/deepsim-core",
+    "crates/deepsim-nn",
+    "crates/deepsim-sim",
+    "crates/deepsim-render",
+    "crates/deepsim-script",
+    "crates/deepsim-app",
+    "crates/deepsim-snapshot",
+    "crates/deepsim-wasm",
+    "crates/deepsim-wasm-guest",
+    "crates/deepsim-wasm-guest-core",
+    "crates/deepsim-save",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100.1"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+hecs = "=0.11.2"
+# criterion 只在各成员的 [dev-dependencies] 中引用（bench 用）；
+# [workspace.dev-dependencies] 不可被继承，故 pin 在此统一管理。
+criterion = "=0.8.2"
+# 模块 2（2026-12-14，阶段 2）：渲染/脚本 pin（蓝图 §7.1，S0-4 已实测）。
+# wgpu 30.0.1（不用 30.0.2，见 S0-4 报告 §4）+ winit 0.30.13 +
+# egui/egui-wgpu/egui-winit 0.37.0 + rhai 1.27.0（features grain + no_module）。
+wgpu = "=30.0.1"
+winit = "=0.30.13"
+egui = "=0.37.0"
+egui-wgpu = "=0.37.0"
+egui-winit = "=0.37.0"
+rhai = "=1.27.0"
+# 模块 3（2026-12-14，阶段 2）：WASM / 存档 pin（蓝图 §6.1 / §3.6，
+# S0-3 与 S0-6 已实测）。wasmtime =48.0.11（蓝图首选 LTS；不用 51.0.1
+# 混用）+ wasmtime-wasi =48.0.11（仅测试 Guest 的最小 WASI）+
+# wit-bindgen =0.64.1（Guest 绑定）+ anyhow =1.0.103 +
+# bincode-next =3.2.1（derive 特性）+ zstd =0.13.6（单线程 level 3）+
+# xxhash-rust =0.8.21（xxh3 特性，XXH3_64bits）。
+wasmtime = "=48.0.11"
+wasmtime-wasi = "=48.0.11"
+wit-bindgen = "=0.64.1"
+anyhow = "=1.0.103"
+bincode-next = "=3.2.1"
+zstd = "=0.13.6"
+xxhash-rust = "=0.8.21"
+# F-3（2026-12-14，阶段 2）：rayon =1.12.0 / glam =0.34.3 / kiddo =5.3.3
+# 的 workspace pin 已随成员依赖一并删除（当时全树无代码使用，见根目录
+# DEPENDENCY-NOTES.md）。版本 pin 以蓝图 §2.7 为准，消费者落地时按该文件
+# 的重加触发点把 pin 与成员依赖一起加回（一行 pin + 一行成员依赖）。
+# 模块 2（2026-12-14，阶段 3）：Burn =0.22.1（蓝图 §4.1 + R-1 裁决：
+# default-features=false，features=["std","optim","cpu","cuda","flex","simd","rl","store"]，
+# 不含 train/autotune/fusion/rayon；train 只用于 T1 离线蒸馏，到时另建独立
+# workspace 工程——不能只是在本 workspace 下多一个 member，否则 feature
+# 全图取并集会把 rayon 带回来）。S0-1 已实测该配置的特征树干净
+# （见 stage0/s01-burn/S01-RESULT.md §8）。
+burn = { version = "=0.22.1", default-features = false, features = ["std", "optim", "cpu", "cuda", "flex", "simd", "rl", "store"] }
+
+# 蓝图 §2.7 / §3.4：确定性构建与性能构建只差 target-cpu（见 .cargo/config.toml），
+# profile 本身两档共用。
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

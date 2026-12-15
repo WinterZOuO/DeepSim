@@ -1,0 +1,176 @@
+// DeepSim v1.5 — deepsim:sim@0.2.0 (WIT 0.2.0)
+// 来源：research/02-wasm-host-guest.md §5.3（v3），蓝图 §6.4。
+// 与 §5.3 的唯一差别：按蓝图 §6.4 M-2 删去 snapshot-writer 的 constructor()——
+// 该 constructor 在 §5.3 中无语义定义；writer 只由 snapshot-save-begin 返回。
+// 快照方向：v3 方案 (a) Host 拉取式 read-chunk + finish（write-chunk 已废弃）。
+
+package deepsim:sim@0.2.0;
+
+// ---------- 共享类型 ----------
+interface types {
+    record vec2 {
+        x: f32,
+        y: f32,
+    }
+
+    /// 结构化版本（P2-6：不再用自由字符串比较版本）。
+    record version {
+        major: u32,
+        minor: u32,
+        patch: u32,
+    }
+
+    enum sim-error {
+        invalid-entity,
+        invalid-argument,
+        out-of-budget,
+        not-supported,
+        too-large,
+        internal,
+    }
+
+    record plugin-info {
+        name: string,
+        version: version,
+        abi-version: u32,
+        wit-version: version,
+        max-entities: u32,
+        max-commands-per-tick: u32,
+        fuel-per-tick: u64,
+        /// P2-6：插件自述的期望频率（Hz），Host 据此调度，不得只在文档里约定。
+        physics-hz: u32,
+        ai-hz: u32,
+        /// 快照上限（字节）；Host 据此决定走小快照还是 resource 分块读（拉取，见 §5.4）。
+        max-snapshot-bytes: u32,
+    }
+
+    record tick-info {
+        tick: u64,
+        seed: u64,
+        dt: f32,              // 逻辑步长（秒），例如 0.05
+        entity-count: u32,
+        phase: u32,           // 0=physics, 1=ai（与调用的 step 函数一致，供交叉校验）
+    }
+
+    /// 空间查询的一页结果（P0-8：分页接口，不再一次返回全部 id）。
+    record spatial-page {
+        ids: list<u32>,
+        next-cursor: option<u32>,
+    }
+
+    /// 事件 payload（P0-8：on-event 不再只有两个 u32）。
+    record event-payload {
+        schema-version: u32,
+        data: list<u8>,
+    }
+
+    /// 大快照拉取完成后的摘要（v3，R-1 方案 (a) 新增）：Guest 在 `finish` 时返回，
+    /// Host 用它校验已接收的字节数与校验和。`checksum` 为 FNV-1a 32（见 §5.4）。
+    record snapshot-summary {
+        total-bytes: u32,
+        checksum: u32,
+    }
+}
+
+// ---------- Guest 导出：Host 调 Guest ----------
+interface sim-step {
+    use types.{plugin-info, tick-info, sim-error, event-payload, snapshot-summary};
+
+    /// 大状态的分块读句柄（P0-8，v3 修正，R-1 方案 (a) Host 拉取式）。
+    /// v2 的 `write-chunk(data)` 方向写反了，已删去，见 §5.4 的 v2 错误对照。
+    /// 调用语义（Component Model）：本 resource 由 Guest 导出、Guest 实现，
+    /// Host 持 `own<snapshot-writer>` 句柄并调用其方法；Guest 不能调用自己
+    /// 导出的 resource 的方法，Host 也没有快照字节可往 `write-chunk` 里传。
+    /// 因此数据流向只能是 Host 调 `read-chunk` 从 Guest 拉取（Guest → Host）。
+    /// Guest 实现须用内部可变状态（`wit-bindgen` 生成的 Guest resource 方法
+    /// 取 `&self`，游标/校验和须放 `RefCell`/`Cell`）。
+    /// 注意：本 resource 无 constructor（蓝图 §6.4 M-2），唯一来源是
+    /// `snapshot-save-begin` 的返回值。
+    resource snapshot-writer {
+        /// 拉取下一块快照字节。`max-bytes` 由 Host 定（推荐 16384，必须为
+        /// 1..=65536，否则返回 `invalid-argument`）；返回的列表长度 <= `max-bytes`，
+        /// 按顺序、无缺口、无重复；返回空列表（长度 0）表示已到流末尾（EOF），
+        /// 仅当游标已到快照末尾时才可返回空列表；EOF 后再调返回空列表（幂等）。
+        read-chunk: func(max-bytes: u32) -> result<list<u8>, sim-error>;
+        /// 完成拉取并返回摘要。仅当全部字节已被读出（游标 == `total-bytes`）时
+        /// 才返回 `Ok(snapshot-summary)`；未读完就调 `finish` 返回 `Err(internal)`，
+        /// Host 须丢弃本次快照。Host 收到摘要后按 §5.4 校验接收字节数与 checksum。
+        finish: func() -> result<snapshot-summary, sim-error>;
+        /// 主动放弃本次快照。调 `abort` 后再调 `read-chunk` / `finish` 返回
+        /// `Err(internal)`；Host 在 `abort` 后须 drop 句柄。
+        abort: func();
+    }
+
+    /// 初始化。Host 在实例化后立即调一次。
+    /// 返回插件自述信息，Host 用它做版本与预算校验。
+    init: func() -> result<plugin-info, sim-error>;
+
+    /// 物理 + 移动步进。热路径。
+    /// 注意：本函数不直接传实体数组；实体数据在调用前已由 Host 通过
+    /// 批量缓冲区（§4.4）放进 Guest 内存，本函数只传 tick 元信息。
+    /// 返回的 u32 是本次调用写入的命令数（与本次调用结束时的 Header.cmd_count 一致，供交叉校验，见 §4.4.3；v3：不是本 tick 累计）。
+    step-physics: func(info: tick-info) -> result<u32, sim-error>;
+
+    /// AI 决策步进。频率低于物理（plugin-info.ai-hz，例如 5 Hz）。
+    step-ai: func(info: tick-info) -> result<u32, sim-error>;
+
+    /// 低频事件回调。Host 把事件 id 与带 schema-version 的 payload 传进来，
+    /// Guest 可在内部队列里记下来，在下一个 step 里处理，不要在本函数里做重活。
+    on-event: func(event-id: u32, payload: event-payload) -> result<_, sim-error>;
+
+    /// 小快照（<= 64 KiB）。返回的状态必须 <= 65536 字节，否则返回 too-large，
+    /// Host 改走 snapshot-save-begin（见下）。
+    snapshot-save: func() -> result<list<u8>, sim-error>;
+    snapshot-load: func(data: list<u8>) -> result<_, sim-error>;
+
+    /// 大快照入口（v3，R-1 方案 (a)）：返回一个 snapshot-writer，Host 循环调
+    /// `read-chunk(max-bytes)` 拉取快照字节直至返回空列表（EOF），再调 `finish`
+    /// 取回 `snapshot-summary` 并按 §5.4 校验总字节数与 checksum。快照总字节数
+    /// 必须 <= `plugin-info.max-snapshot-bytes`（且 <= 16 MiB，见 §6.6），超限
+    /// 时 Host 在拉取中途 `abort` 并拒绝快照。同一实例同一时间只能有一个未
+    /// 完成的 writer；已有 writer 未 finish/abort/drop 时再调本函数返回
+    /// `Err(out-of-budget)`。必须在 tick 边界调用，不得在 tick 中间调用。
+    snapshot-save-begin: func() -> result<own<snapshot-writer>, sim-error>;
+
+    /// 主版本升级的迁移函数（P0-8：v1 的 §6.3 要求、WIT 里缺失，现补上）。
+    /// 输入为旧版快照字节，输出为新版快照字节；不支持的版本返回 not-supported。
+    migrate: func(data: list<u8>) -> result<list<u8>, sim-error>;
+
+    /// 关闭。返回 result，Host 在调用后等待 Guest 释放 resource；
+    /// 若 Guest 在 shutdown 里 trap，Host 直接丢弃 Store（见 §6.6）。
+    shutdown: func() -> result<_, sim-error>;
+}
+
+// ---------- Host 导出：Guest 调 Host ----------
+interface host-api {
+    use types.{vec2, sim-error, spatial-page};
+
+    /// 日志。level: 0=trace, 1=debug, 2=info, 3=warn, 4=error。
+    /// 超限返回 out-of-budget（P0-8：v1 的 log 无返回值、Guest 不知道被限流，现补上）；
+    /// Guest 收到 out-of-budget 后必须自行节流，不得继续以同一频率发 log。
+    /// 上限见 §6.6（每 tick 每插件 <= 64 条，每条 <= 512 B）。
+    log: func(level: u32, msg: string) -> result<_, sim-error>;
+
+    /// 批量空间查询（分页版，P0-8）：
+    /// 一次传一个圆形区域，返回至多 max-results 个 id 与下一页游标；
+    /// Guest 用 next-cursor 翻页，不得一次要 10 万个 id。
+    /// max-results 必须 <= 1024，否则 Host 返回 invalid-argument。
+    query-spatial: func(center: vec2, radius: f32, max-results: u32, cursor: option<u32>)
+        -> result<spatial-page, sim-error>;
+
+    /// 取全局只读参数（例如地形尺寸、全局难度）。小 record，低频。
+    get-world-info: func() -> tuple<u32, u32, f32>; // width, height, tick-dt
+
+    /// 请求 Host 在下一 tick 结束时做快照（Guest 不得直接写文件）。
+    request-snapshot: func();
+}
+
+// ---------- World ----------
+world sim-plugin {
+    // Guest 导出
+    export sim-step;
+    // Guest 导入（Host 提供）
+    import host-api;
+    // 注意：不要在这里 import wasi:filesystem / wasi:sockets / wasi:http。
+    // 插件默认零能力；如需文件/网络，必须在 manifest 里声明并由 Host 显式授权。
+}

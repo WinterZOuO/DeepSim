@@ -1,0 +1,44 @@
+# R-2 机器上限探针（C 对照，throwaway，2026-12-15）
+
+注意：探针源码在 /tmp/flops_probe.c，服务重启后 /tmp 被清空、源码未存档；
+本文件只存可复现的结论与两次运行的输出数字。 durable 的实现是
+`crates/deepsim-nn/src/direct.rs` v2（整批 AVX-512/AVX2 内核），
+其 release 实测见 probe-run*.log。
+
+编译：`gcc -O3 -march=native -o /tmp/flops_probe /tmp/flops_probe.c`
+内容：单线程；(a) 纯 AVX2 FMA 上限；(b) 纯 AVX-512 FMA 上限；
+(c) direct.rs v1 同构的行式点积（每行 272 次点积、每次横向约简）；
+(d) blocked-8 行块；(e) AVX-512 行式。权重/输入与 Rust 同构
+（L1 128×64、L2 128×128、Q 16×128，20,000 行）。
+
+## 运行 1（2026-12-15 00:11 UTC 前后）
+
+```
+pure AVX2 FMA ceiling: 53.3 GFLOPS
+pure AVX512 FMA ceiling: 106.9 GFLOPS
+rowwise 20k: 31.8 ms (33.8 GFLOPS effective)
+blocked8 20k: 34.6 ms (31.1 GFLOPS effective)
+```
+
+## 运行 2（同日，加测 AVX-512 行式）
+
+```
+pure AVX2 FMA ceiling: 53.9 GFLOPS
+pure AVX512 FMA ceiling: 107.3 GFLOPS
+rowwise 20k: 32.2 ms (33.4 GFLOPS effective)
+blocked8 20k: 34.0 ms (31.7 GFLOPS effective)
+rowwise512 20k: 28.0 ms (38.4 GFLOPS effective)
+```
+
+## 结论
+
+- 本机单核 FMA 上限：AVX2 约 54 GFLOPS，AVX-512 约 107 GFLOPS。
+  20k GEMM 共 1.08 GFLOP，对应 AVX2 计算界约 20 ms、AVX-512 约 10 ms。
+- 评审“Flex 6.5–10× 高于计算界”的说法不成立：该倍数是拿 Flex 的
+  49 ms 对 200 GFLOPS（蓝图 8 核基线机假设）算出来的；按本机实测
+  上限算，Flex 的 49 ms 已接近 AVX2 计算界，不存在 6.5–10× 的
+  实现开销。直接前向胜出靠的是去掉逐块张量分配/拷贝 + 用上 AVX-512。
+- 行式点积本身不慢（C 版 32 ms），Rust v1 的 85 ms 是
+  `#[target_feature]` 逐点积函数调用开销（544 万次调用），不是算法问题。
+- blocked-8 在本机上不比行式快（权重流量已不是主瓶颈，L2 带宽是），
+  故 Rust v2 未采用行块，只做整批内联 + AVX-512。

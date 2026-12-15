@@ -1,0 +1,19 @@
+[package]
+name = "deepsim-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 模拟层：冷热状态机、tick 分层、流场寻路（阶段 1 骨架）"
+
+[dependencies]
+hecs.workspace = true
+# 阶段 2 模块 4：L2/L3/L3b 接线用 deepsim-core 的网格/感知/OBS/遗传
+#（纯函数模块，无新增外部依赖）。
+deepsim-core = { path = "../deepsim-core" }
+# 阶段 3 模块 2：L3b 接真实 Burn 前向（SharedBrain-DQN-26.9k）。
+# deepsim-sim 不直接依赖 burn，只经 deepsim-nn 用推理接口。
+deepsim-nn = { path = "../deepsim-nn" }
+
+[dev-dependencies]
+criterion.workspace = true

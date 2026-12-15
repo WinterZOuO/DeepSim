@@ -1,0 +1,29 @@
+[package]
+name = "deepsim-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 应用入口 crate（阶段 1 骨架）"
+
+[dependencies]
+deepsim-core = { path = "../deepsim-core" }
+deepsim-render = { path = "../deepsim-render" }
+deepsim-script = { path = "../deepsim-script" }
+deepsim-sim = { path = "../deepsim-sim" }
+egui.workspace = true
+hecs.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+# 模块 3：全系统双跑 / L8 测试用（集成测试 dev 依赖，不进 app 二进制）。
+deepsim-save = { path = "../deepsim-save" }
+# 阶段 3 模块 3：做梦调度器接线（FullSim 的 hero transition 记录与
+# DreamScheduler attach 只在测试/bench harness 用，不进 app 二进制）。
+deepsim-nn = { path = "../deepsim-nn" }
+
+# criterion 的 bench 必须关掉 libtest harness，否则 `cargo bench` 只会跑
+# “0 tests”而不执行任何基准（spike-p1 v3 的教训，蓝图 §2.7）。
+[[bench]]
+name = "bench"
+harness = false

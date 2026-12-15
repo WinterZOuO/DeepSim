@@ -1,0 +1,3 @@
+probe run3 started 2026-12-15T00:21:39+00:00, binary rebuilt after direct.rs v2 (inlined AVX-512/AVX2 batch kernels)
+NN_HOT20K_GEMM_BURN_REF_RELEASE entities=20000 calls=20 mean=48.878ms p50=48.326ms p95=52.269ms max=52.269ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line; module 2 baseline p95 51-59 ms)
+NN_HOT20K_GEMM_RELEASE entities=20000 calls=20 mean=34.654ms p50=29.282ms p95=86.915ms max=86.915ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)

@@ -1,0 +1,91 @@
+S0-5 CI 探针在 stage1 工程根重跑记录
+日期：2026-12-14；工具链 rustc 1.100.1；探针源码与 S0-5 相同（stage0/s05-toolchain/src/main.rs + tests/config_probe.rs）
+配置文件为 stage1/.cargo/config.toml 与 stage1/rust-toolchain.toml 的逐字节复制（diff 通过，见下）
+
+=== 配置文件一致性 ===
+config.toml: identical
+rust-toolchain.toml: identical
+
+=== S0-5 probe re-run against stage1 config (stage1/.cargo/config.toml + rust-toolchain.toml, byte-identical copies) ===
+--- rustc/cargo ---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+--- cargo test --locked (host) ---
+
+running 3 tests
+test fma_disabled_on_x86_64 ... ok
+test no_x86_flags_on_non_x86 ... ok
+test simd128_disabled_on_wasm32 ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+--- cargo run --locked (host) ---
+     Running `target/debug/config_probe`
+target_arch = x86_64
+target_os = linux
+cfg!(target_feature = "fma") = false
+cfg!(target_feature = "sse2") = true
+cfg!(target_feature = "avx2") = false
+cfg!(target_feature = "simd128") = false
+PROBE PASS
+
+--- cargo check --locked x86_64-unknown-linux-gnu ---
+    Checking config_probe v0.1.0 (/tmp/s05-probe-stage1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.39s
+exit=0
+--- cargo check --locked aarch64-unknown-linux-gnu ---
+    Checking config_probe v0.1.0 (/tmp/s05-probe-stage1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.49s
+exit=0
+--- cargo check --locked wasm32-wasip1-threads ---
+    Checking config_probe v0.1.0 (/tmp/s05-probe-stage1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.98s
+exit=0
+--- cargo build --locked --target wasm32-wasip1-threads (probe .wasm artifact) ---
+   Compiling config_probe v0.1.0 (/tmp/s05-probe-stage1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.97s
+exit=0
+-rwxrwx--- 2 root root 2358949 Dec 14 06:41 target/wasm32-wasip1-threads/debug/config_probe.wasm
+--- rustc --print cfg (x86_64, with stage1 config flags) ---
+target_feature="sse"
+target_feature="sse2"
+--- rustc --print cfg (wasm32) ---
+simd128 absent from wasm32 cfg (expected)
+--- full target_feature list x86_64 ---
+target_feature="fxsr"
+target_feature="sse"
+target_feature="sse2"
+--- full target_feature list wasm32 ---
+target_feature="bulk-memory"
+target_feature="crt-static"
+target_feature="multivalue"
+target_feature="mutable-globals"
+target_feature="nontrapping-fptoint"
+target_feature="reference-types"
+target_feature="sign-ext"
+
+=== wasm32 运行时探针（真实 WASM 运行时执行，闭合 S0-5 遗留项） ===
+--- 尝试 1：wasmtime CLI 51.0.1 直接运行 ---
+$ wasmtime run target/wasm32-wasip1-threads/debug/config_probe.wasm
+$ wasmtime run -W threads=true -W shared-memory=true <same>
+结果：实例化失败 "unknown import: `env::memory` has not been defined"。
+原因：rustc 为 wasm32-wasip1-threads 产物导出共享内存 import
+  (import "env" "memory" (memory 17 16384 shared))（wasm-tools print 核实），
+  wasmtime CLI 的 WASI 运行器不定义该 import；-W threads / shared-memory
+  均无法解决（见 /tmp/wasm-run*.log，命令与报错已逐字记录）。
+  wasm-tools validate：OK。
+--- 尝试 2：最小 wasmtime 51.0.1 API host（/home/hatch/wasm-host，wasmtime =51.0.1） ---
+host 显式定义 env.memory（SharedMemory::new, MemoryType::shared(17, 16384)，
+Config wasm_threads(true) + shared_memory(true)），链接 WASI preview1，调用 _start。
+运行输出（exit 0）：
+target_arch = wasm32
+target_os =
+cfg!(target_feature = "fma") = false
+cfg!(target_feature = "sse2") = false
+cfg!(target_feature = "avx2") = false
+cfg!(target_feature = "simd128") = false
+PROBE PASS
+WASM HOST: _start returned normally
+结论：wasm32-wasip1-threads 探针在真实 wasmtime 51.0.1 运行时中执行通过，
+simd128 断言在运行时成立；S0-5 遗留的 wasm32 运行时探针项就此闭合。
+探针产物：evidence/config_probe.wasm32-wasip1-threads.wasm（2,358,949 B）。

@@ -1,0 +1,19 @@
+[package]
+name = "deepsim-save"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim L8 异步存档：52 B 包头 + bincode-next + zstd 单线程 level 3 + xxh3 校验（蓝图 §3.6），存档线程不阻塞主 tick"
+
+[dependencies]
+deepsim-core = { path = "../deepsim-core" }
+deepsim-sim = { path = "../deepsim-sim" }
+hecs.workspace = true
+# bincode-next =3.2.1（derive 特性）+ zstd =0.13.6（单线程 level 3）+
+# xxhash-rust =0.8.21（xxh3 特性，XXH3_64bits）：与阶段 0 S0-6 同一 pin。
+bincode-next = { workspace = true, features = ["derive"] }
+zstd.workspace = true
+xxhash-rust = { workspace = true, features = ["xxh3"] }
+
+[dev-dependencies]

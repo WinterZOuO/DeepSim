@@ -1,0 +1,20 @@
+[package]
+name = "deepsim-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim WASM Host：WIT 控制面（deepsim:sim@0.2.0，wasmtime Component）+ Core Module 批量 SoA 数据面（静态 Arena，蓝图 §6），阶段 2 模块 3"
+
+[dependencies]
+deepsim-snapshot = { path = "../deepsim-snapshot" }
+# Wasmtime 首选 LTS 48.0.11（蓝图 §6.1 / C-9；不要用 51.0.1 混用）。
+# 默认 features（含 cranelift、component-model-async 开关、std），
+# 同步行为在代码里显式关闭（见 host::test_engine）。
+wasmtime.workspace = true
+# 仅为测试 Guest 提供最小 WASI（std 链接所需）：无预开目录、无网络；
+# 生产插件加载仍须按方向 2 §6.4 做导入表白名单校验（本模块不覆盖）。
+wasmtime-wasi.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]

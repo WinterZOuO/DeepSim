@@ -1,0 +1,1964 @@
+burn-flex v0.22.1
+├── aligned-vec v0.6.4
+│   └── equator feature "default"
+│       └── equator v0.4.2
+│           └── equator-macro feature "default"
+│               └── equator-macro v0.4.2 (proc-macro)
+│                   ├── proc-macro2 feature "default"
+│                   │   ├── proc-macro2 v1.0.107
+│                   │   │   └── unicode-ident feature "default"
+│                   │   │       └── unicode-ident v1.0.27
+│                   │   └── proc-macro2 feature "proc-macro"
+│                   │       └── proc-macro2 v1.0.107 (*)
+│                   ├── quote feature "default"
+│                   │   ├── quote v1.0.47
+│                   │   │   └── proc-macro2 v1.0.107 (*)
+│                   │   └── quote feature "proc-macro"
+│                   │       ├── quote v1.0.47 (*)
+│                   │       └── proc-macro2 feature "proc-macro" (*)
+│                   ├── syn feature "default"
+│                   │   ├── syn v2.0.119
+│                   │   │   ├── proc-macro2 v1.0.107 (*)
+│                   │   │   ├── quote v1.0.47 (*)
+│                   │   │   └── unicode-ident feature "default" (*)
+│                   │   ├── syn feature "clone-impls"
+│                   │   │   └── syn v2.0.119 (*)
+│                   │   ├── syn feature "derive"
+│                   │   │   └── syn v2.0.119 (*)
+│                   │   ├── syn feature "parsing"
+│                   │   │   └── syn v2.0.119 (*)
+│                   │   ├── syn feature "printing"
+│                   │   │   └── syn v2.0.119 (*)
+│                   │   └── syn feature "proc-macro"
+│                   │       ├── syn v2.0.119 (*)
+│                   │       ├── proc-macro2 feature "proc-macro" (*)
+│                   │       └── quote feature "proc-macro" (*)
+│                   └── syn feature "full"
+│                       └── syn v2.0.119 (*)
+├── burn-backend v0.22.1
+│   ├── burn-std v0.22.1
+│   │   ├── ahash v0.8.17
+│   │   │   ├── cfg-if feature "default"
+│   │   │   │   └── cfg-if v1.0.5
+│   │   │   ├── zerocopy feature "simd"
+│   │   │   │   └── zerocopy v0.8.66
+│   │   │   │       └── zerocopy-derive feature "default"
+│   │   │   │           └── zerocopy-derive v0.8.66 (proc-macro)
+│   │   │   │               ├── proc-macro2 feature "default" (*)
+│   │   │   │               ├── quote feature "default" (*)
+│   │   │   │               ├── syn feature "default" (*)
+│   │   │   │               └── syn feature "full" (*)
+│   │   │   ├── const-random feature "default"
+│   │   │   │   └── const-random v0.1.20
+│   │   │   │       └── const-random-macro feature "default"
+│   │   │   │           └── const-random-macro v0.1.18 (proc-macro)
+│   │   │   │               ├── getrandom feature "default"
+│   │   │   │               │   └── getrandom v0.4.4
+│   │   │   │               │       ├── libc v0.2.191
+│   │   │   │               │       └── cfg-if feature "default" (*)
+│   │   │   │               ├── tiny-keccak feature "default"
+│   │   │   │               │   └── tiny-keccak v2.0.2
+│   │   │   │               │       └── crunchy feature "default"
+│   │   │   │               │           ├── crunchy v0.2.4
+│   │   │   │               │           └── crunchy feature "limit_128"
+│   │   │   │               │               └── crunchy v0.2.4
+│   │   │   │               └── tiny-keccak feature "shake"
+│   │   │   │                   └── tiny-keccak v2.0.2 (*)
+│   │   │   ├── getrandom feature "default"
+│   │   │   │   └── getrandom v0.4.4
+│   │   │   │       ├── libc v0.2.191
+│   │   │   │       ├── cfg-if feature "default" (*)
+│   │   │   │       └── rand_core feature "default"
+│   │   │   │           └── rand_core v0.10.1
+│   │   │   └── once_cell feature "alloc"
+│   │   │       ├── once_cell v1.21.4
+│   │   │       │   └── portable-atomic v1.15.0
+│   │   │       │       └── serde v1.0.230
+│   │   │       │           ├── serde_core feature "result"
+│   │   │       │           │   └── serde_core v1.0.230
+│   │   │       │           └── serde_derive feature "default"
+│   │   │       │               └── serde_derive v1.0.230 (proc-macro)
+│   │   │       │                   ├── proc-macro2 feature "proc-macro" (*)
+│   │   │       │                   ├── quote feature "proc-macro" (*)
+│   │   │       │                   ├── syn feature "clone-impls"
+│   │   │       │                   │   └── syn v3.0.10
+│   │   │       │                   │       ├── proc-macro2 v1.0.107 (*)
+│   │   │       │                   │       ├── quote v1.0.47 (*)
+│   │   │       │                   │       └── unicode-ident feature "default" (*)
+│   │   │       │                   ├── syn feature "derive"
+│   │   │       │                   │   └── syn v3.0.10 (*)
+│   │   │       │                   ├── syn feature "parsing"
+│   │   │       │                   │   └── syn v3.0.10 (*)
+│   │   │       │                   ├── syn feature "printing"
+│   │   │       │                   │   └── syn v3.0.10 (*)
+│   │   │       │                   └── syn feature "proc-macro"
+│   │   │       │                       ├── syn v3.0.10 (*)
+│   │   │       │                       ├── proc-macro2 feature "proc-macro" (*)
+│   │   │       │                       └── quote feature "proc-macro" (*)
+│   │   │       └── once_cell feature "race"
+│   │   │           └── once_cell v1.21.4 (*)
+│   │   │   [build-dependencies]
+│   │   │   └── version_check feature "default"
+│   │   │       └── version_check v0.9.5
+│   │   ├── bytes v1.12.2
+│   │   ├── cubecl-zspace v0.11.4
+│   │   │   ├── derive-new v0.7.0 (proc-macro)
+│   │   │   │   ├── proc-macro2 feature "default" (*)
+│   │   │   │   ├── quote feature "default" (*)
+│   │   │   │   ├── syn feature "default" (*)
+│   │   │   │   └── syn feature "parsing" (*)
+│   │   │   ├── serde feature "alloc"
+│   │   │   │   ├── serde v1.0.230 (*)
+│   │   │   │   └── serde_core feature "alloc"
+│   │   │   │       └── serde_core v1.0.230
+│   │   │   ├── serde feature "derive"
+│   │   │   │   ├── serde v1.0.230 (*)
+│   │   │   │   └── serde feature "serde_derive"
+│   │   │   │       └── serde v1.0.230 (*)
+│   │   │   ├── smallvec feature "const_generics"
+│   │   │   │   └── smallvec v1.16.6
+│   │   │   │       └── serde v1.0.230 (*)
+│   │   │   ├── smallvec feature "const_new"
+│   │   │   │   ├── smallvec v1.16.6 (*)
+│   │   │   │   └── smallvec feature "const_generics" (*)
+│   │   │   ├── smallvec feature "default"
+│   │   │   │   └── smallvec v1.16.6 (*)
+│   │   │   ├── smallvec feature "serde"
+│   │   │   │   └── smallvec v1.16.6 (*)
+│   │   │   └── smallvec feature "union"
+│   │   │       └── smallvec v1.16.6 (*)
+│   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   ├── rand_distr v0.6.0
+│   │   │   ├── rand v0.10.5
+│   │   │   │   ├── rand_core v0.10.1
+│   │   │   │   ├── getrandom feature "default" (*)
+│   │   │   │   └── chacha20 feature "rng"
+│   │   │   │       └── chacha20 v0.10.2
+│   │   │   │           ├── rand_core v0.10.1
+│   │   │   │           ├── cfg-if feature "default" (*)
+│   │   │   │           └── cpufeatures feature "default"
+│   │   │   │               └── cpufeatures v0.3.2
+│   │   │   └── num-traits feature "libm"
+│   │   │       └── num-traits v0.2.19
+│   │   │           └── libm feature "default"
+│   │   │               ├── libm v0.2.16
+│   │   │               └── libm feature "arch"
+│   │   │                   └── libm v0.2.16
+│   │   │           [build-dependencies]
+│   │   │           └── autocfg feature "default"
+│   │   │               └── autocfg v1.5.2
+│   │   ├── thiserror v2.0.21
+│   │   │   └── thiserror-impl feature "default"
+│   │   │       └── thiserror-impl v2.0.21 (proc-macro)
+│   │   │           ├── proc-macro2 feature "default" (*)
+│   │   │           ├── quote feature "default" (*)
+│   │   │           └── syn feature "default"
+│   │   │               ├── syn v3.0.10 (*)
+│   │   │               ├── syn feature "clone-impls" (*)
+│   │   │               ├── syn feature "derive" (*)
+│   │   │               ├── syn feature "parsing" (*)
+│   │   │               ├── syn feature "printing" (*)
+│   │   │               └── syn feature "proc-macro" (*)
+│   │   ├── uuid v1.29.3
+│   │   ├── half feature "alloc"
+│   │   │   └── half v2.7.1
+│   │   │       ├── bytemuck feature "derive"
+│   │   │       │   ├── bytemuck v1.25.2
+│   │   │       │   │   └── bytemuck_derive feature "default"
+│   │   │       │   │       └── bytemuck_derive v1.12.1 (proc-macro)
+│   │   │       │   │           ├── proc-macro2 feature "default" (*)
+│   │   │       │   │           ├── quote feature "default" (*)
+│   │   │       │   │           └── syn feature "default" (*)
+│   │   │       │   └── bytemuck feature "bytemuck_derive"
+│   │   │       │       └── bytemuck v1.25.2 (*)
+│   │   │       ├── cfg-if feature "default" (*)
+│   │   │       ├── num-traits feature "libm" (*)
+│   │   │       ├── serde feature "derive" (*)
+│   │   │       ├── zerocopy feature "derive"
+│   │   │       │   ├── zerocopy v0.8.66 (*)
+│   │   │       │   └── zerocopy feature "zerocopy-derive"
+│   │   │       │       └── zerocopy v0.8.66 (*)
+│   │   │       └── zerocopy feature "simd" (*)
+│   │   ├── half feature "bytemuck"
+│   │   │   └── half v2.7.1 (*)
+│   │   ├── half feature "num-traits"
+│   │   │   └── half v2.7.1 (*)
+│   │   ├── half feature "serde"
+│   │   │   └── half v2.7.1 (*)
+│   │   ├── bytemuck feature "default"
+│   │   │   └── bytemuck v1.25.2 (*)
+│   │   ├── bytemuck feature "extern_crate_alloc"
+│   │   │   └── bytemuck v1.25.2 (*)
+│   │   ├── num-traits feature "libm" (*)
+│   │   ├── serde feature "alloc" (*)
+│   │   ├── serde feature "derive" (*)
+│   │   ├── smallvec feature "const_generics" (*)
+│   │   ├── smallvec feature "const_new" (*)
+│   │   ├── smallvec feature "default" (*)
+│   │   ├── smallvec feature "serde" (*)
+│   │   ├── hashbrown feature "default"
+│   │   │   ├── hashbrown v0.16.1
+│   │   │   │   ├── equivalent v1.0.3
+│   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   ├── serde_core v1.0.230
+│   │   │   │   └── allocator-api2 feature "alloc"
+│   │   │   │       └── allocator-api2 v0.2.22
+│   │   │   ├── hashbrown feature "allocator-api2"
+│   │   │   │   └── hashbrown v0.16.1 (*)
+│   │   │   ├── hashbrown feature "default-hasher"
+│   │   │   │   └── hashbrown v0.16.1 (*)
+│   │   │   ├── hashbrown feature "equivalent"
+│   │   │   │   └── hashbrown v0.16.1 (*)
+│   │   │   ├── hashbrown feature "inline-more"
+│   │   │   │   └── hashbrown v0.16.1 (*)
+│   │   │   └── hashbrown feature "raw-entry"
+│   │   │       └── hashbrown v0.16.1 (*)
+│   │   ├── cubecl-common feature "fp8"
+│   │   │   ├── cubecl-common v0.11.4
+│   │   │   │   ├── cubecl-environment v0.11.4
+│   │   │   │   │   ├── async-channel v2.5.0
+│   │   │   │   │   │   ├── concurrent-queue v2.5.0
+│   │   │   │   │   │   │   └── crossbeam-utils v0.8.23
+│   │   │   │   │   │   ├── event-listener-strategy v0.5.4
+│   │   │   │   │   │   │   ├── event-listener v5.4.2
+│   │   │   │   │   │   │   │   ├── pin-project-lite feature "default"
+│   │   │   │   │   │   │   │   │   └── pin-project-lite v0.2.19
+│   │   │   │   │   │   │   │   └── parking feature "default"
+│   │   │   │   │   │   │   │       └── parking v2.2.1
+│   │   │   │   │   │   │   └── pin-project-lite feature "default" (*)
+│   │   │   │   │   │   ├── futures-core v0.3.34
+│   │   │   │   │   │   └── pin-project-lite feature "default" (*)
+│   │   │   │   │   ├── bytes v1.12.2
+│   │   │   │   │   ├── ciborium v0.2.2
+│   │   │   │   │   │   ├── ciborium-io feature "alloc"
+│   │   │   │   │   │   │   └── ciborium-io v0.2.2
+│   │   │   │   │   │   ├── ciborium-io feature "default"
+│   │   │   │   │   │   │   └── ciborium-io v0.2.2
+│   │   │   │   │   │   ├── ciborium-ll feature "default"
+│   │   │   │   │   │   │   └── ciborium-ll v0.2.2
+│   │   │   │   │   │   │       ├── half v2.7.1 (*)
+│   │   │   │   │   │   │       └── ciborium-io feature "default" (*)
+│   │   │   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   │   │   └── serde feature "derive" (*)
+│   │   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   │   ├── log v0.4.35
+│   │   │   │   │   ├── oneshot v0.2.1
+│   │   │   │   │   ├── parking_lot v0.12.5
+│   │   │   │   │   │   ├── lock_api feature "default"
+│   │   │   │   │   │   │   ├── lock_api v0.4.14
+│   │   │   │   │   │   │   │   └── scopeguard v1.2.0
+│   │   │   │   │   │   │   └── lock_api feature "atomic_usize"
+│   │   │   │   │   │   │       └── lock_api v0.4.14 (*)
+│   │   │   │   │   │   └── parking_lot_core feature "default"
+│   │   │   │   │   │       └── parking_lot_core v0.9.12
+│   │   │   │   │   │           ├── libc feature "default"
+│   │   │   │   │   │           │   ├── libc v0.2.191
+│   │   │   │   │   │           │   └── libc feature "std"
+│   │   │   │   │   │           │       └── libc v0.2.191
+│   │   │   │   │   │           ├── cfg-if feature "default" (*)
+│   │   │   │   │   │           └── smallvec feature "default" (*)
+│   │   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   │   ├── bytemuck feature "derive" (*)
+│   │   │   │   │   ├── cfg-if feature "default" (*)
+│   │   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   │   ├── serde_json feature "alloc"
+│   │   │   │   │   │   ├── serde_json v1.0.157
+│   │   │   │   │   │   │   ├── memchr v2.8.4
+│   │   │   │   │   │   │   ├── serde_core v1.0.230
+│   │   │   │   │   │   │   ├── itoa feature "default"
+│   │   │   │   │   │   │   │   └── itoa v1.0.19
+│   │   │   │   │   │   │   └── zmij feature "default"
+│   │   │   │   │   │   │       └── zmij v1.0.23
+│   │   │   │   │   │   └── serde_core feature "alloc" (*)
+│   │   │   │   │   ├── hashbrown feature "default"
+│   │   │   │   │   │   ├── hashbrown v0.17.2
+│   │   │   │   │   │   │   ├── equivalent v1.0.3
+│   │   │   │   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   │   │   │   ├── serde_core v1.0.230
+│   │   │   │   │   │   │   └── allocator-api2 feature "alloc" (*)
+│   │   │   │   │   │   ├── hashbrown feature "allocator-api2"
+│   │   │   │   │   │   │   └── hashbrown v0.17.2 (*)
+│   │   │   │   │   │   ├── hashbrown feature "default-hasher"
+│   │   │   │   │   │   │   └── hashbrown v0.17.2 (*)
+│   │   │   │   │   │   ├── hashbrown feature "equivalent"
+│   │   │   │   │   │   │   └── hashbrown v0.17.2 (*)
+│   │   │   │   │   │   ├── hashbrown feature "inline-more"
+│   │   │   │   │   │   │   └── hashbrown v0.17.2 (*)
+│   │   │   │   │   │   └── hashbrown feature "raw-entry"
+│   │   │   │   │   │       └── hashbrown v0.17.2 (*)
+│   │   │   │   │   ├── web-time feature "default"
+│   │   │   │   │   │   └── web-time v1.1.0
+│   │   │   │   │   ├── backtrace feature "std"
+│   │   │   │   │   │   └── backtrace v0.3.77
+│   │   │   │   │   │       ├── addr2line v0.27.1
+│   │   │   │   │   │       │   └── gimli feature "read"
+│   │   │   │   │   │       │       ├── gimli v0.34.1
+│   │   │   │   │   │       │       └── gimli feature "read-core"
+│   │   │   │   │   │       │           └── gimli v0.34.1
+│   │   │   │   │   │       ├── libc v0.2.191
+│   │   │   │   │   │       ├── miniz_oxide v0.9.1
+│   │   │   │   │   │       │   ├── adler2 v2.0.1
+│   │   │   │   │   │       │   └── simd-adler32 v0.3.10
+│   │   │   │   │   │       ├── cfg-if feature "default" (*)
+│   │   │   │   │   │       ├── object feature "archive"
+│   │   │   │   │   │       │   └── object v0.40.0
+│   │   │   │   │   │       │       └── memchr v2.8.4
+│   │   │   │   │   │       ├── object feature "elf"
+│   │   │   │   │   │       │   └── object v0.40.0 (*)
+│   │   │   │   │   │       ├── object feature "macho"
+│   │   │   │   │   │       │   └── object v0.40.0 (*)
+│   │   │   │   │   │       ├── object feature "pe"
+│   │   │   │   │   │       │   ├── object v0.40.0 (*)
+│   │   │   │   │   │       │   └── object feature "coff"
+│   │   │   │   │   │       │       └── object v0.40.0 (*)
+│   │   │   │   │   │       ├── object feature "read_core"
+│   │   │   │   │   │       │   └── object v0.40.0 (*)
+│   │   │   │   │   │       ├── object feature "unaligned"
+│   │   │   │   │   │       │   └── object v0.40.0 (*)
+│   │   │   │   │   │       ├── object feature "xcoff"
+│   │   │   │   │   │       │   └── object v0.40.0 (*)
+│   │   │   │   │   │       └── rustc-demangle feature "default"
+│   │   │   │   │   │           └── rustc-demangle v0.1.28
+│   │   │   │   │   ├── embassy-futures feature "default"
+│   │   │   │   │   │   └── embassy-futures v0.1.2
+│   │   │   │   │   ├── etcetera feature "default"
+│   │   │   │   │   │   └── etcetera v0.11.0
+│   │   │   │   │   │       └── cfg-if feature "default" (*)
+│   │   │   │   │   ├── futures-lite feature "std"
+│   │   │   │   │   │   ├── futures-lite v2.7.0
+│   │   │   │   │   │   │   ├── fastrand v2.5.0
+│   │   │   │   │   │   │   ├── futures-core v0.3.34
+│   │   │   │   │   │   │   ├── pin-project-lite feature "default" (*)
+│   │   │   │   │   │   │   ├── parking feature "default" (*)
+│   │   │   │   │   │   │   └── futures-io feature "default"
+│   │   │   │   │   │   │       ├── futures-io v0.3.34
+│   │   │   │   │   │   │       └── futures-io feature "std"
+│   │   │   │   │   │   │           └── futures-io v0.3.34
+│   │   │   │   │   │   ├── futures-lite feature "alloc"
+│   │   │   │   │   │   │   └── futures-lite v2.7.0 (*)
+│   │   │   │   │   │   ├── futures-lite feature "fastrand"
+│   │   │   │   │   │   │   └── futures-lite v2.7.0 (*)
+│   │   │   │   │   │   ├── futures-lite feature "futures-io"
+│   │   │   │   │   │   │   └── futures-lite v2.7.0 (*)
+│   │   │   │   │   │   ├── futures-lite feature "parking"
+│   │   │   │   │   │   │   └── futures-lite v2.7.0 (*)
+│   │   │   │   │   │   └── fastrand feature "std"
+│   │   │   │   │   │       ├── fastrand v2.5.0
+│   │   │   │   │   │       └── fastrand feature "alloc"
+│   │   │   │   │   │           └── fastrand v2.5.0
+│   │   │   │   │   ├── rand feature "std_rng"
+│   │   │   │   │   │   └── rand v0.10.5 (*)
+│   │   │   │   │   ├── serde_bytes feature "alloc"
+│   │   │   │   │   │   ├── serde_bytes v0.11.19
+│   │   │   │   │   │   │   └── serde_core v1.0.230
+│   │   │   │   │   │   └── serde_core feature "alloc" (*)
+│   │   │   │   │   ├── spin feature "default"
+│   │   │   │   │   │   ├── spin v0.12.3
+│   │   │   │   │   │   │   ├── portable-atomic feature "require-cas"
+│   │   │   │   │   │   │   │   └── portable-atomic v1.15.0 (*)
+│   │   │   │   │   │   │   └── lock_api feature "default" (*)
+│   │   │   │   │   │   ├── spin feature "barrier"
+│   │   │   │   │   │   │   ├── spin v0.12.3 (*)
+│   │   │   │   │   │   │   └── spin feature "mutex"
+│   │   │   │   │   │   │       └── spin v0.12.3 (*)
+│   │   │   │   │   │   ├── spin feature "lazylock"
+│   │   │   │   │   │   │   ├── spin v0.12.3 (*)
+│   │   │   │   │   │   │   └── spin feature "once"
+│   │   │   │   │   │   │       └── spin v0.12.3 (*)
+│   │   │   │   │   │   ├── spin feature "lock_api"
+│   │   │   │   │   │   │   └── spin v0.12.3 (*)
+│   │   │   │   │   │   ├── spin feature "mutex" (*)
+│   │   │   │   │   │   ├── spin feature "once" (*)
+│   │   │   │   │   │   ├── spin feature "rwlock"
+│   │   │   │   │   │   │   └── spin v0.12.3 (*)
+│   │   │   │   │   │   └── spin feature "spin_mutex"
+│   │   │   │   │   │       ├── spin v0.12.3 (*)
+│   │   │   │   │   │       └── spin feature "mutex" (*)
+│   │   │   │   │   ├── spin feature "lazylock" (*)
+│   │   │   │   │   ├── spin feature "mutex" (*)
+│   │   │   │   │   ├── spin feature "spin_mutex" (*)
+│   │   │   │   │   └── toml feature "default"
+│   │   │   │   │       ├── toml v1.2.3+spec-1.1.0
+│   │   │   │   │       │   ├── winnow v1.0.5
+│   │   │   │   │       │   ├── serde_core feature "alloc" (*)
+│   │   │   │   │       │   ├── serde_spanned feature "alloc"
+│   │   │   │   │       │   │   ├── serde_spanned v1.1.3
+│   │   │   │   │       │   │   │   └── serde_core v1.0.230
+│   │   │   │   │       │   │   └── serde_core feature "alloc" (*)
+│   │   │   │   │       │   ├── toml_datetime feature "alloc"
+│   │   │   │   │       │   │   ├── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │   │       │   │   │   └── serde_core v1.0.230
+│   │   │   │   │       │   │   └── serde_core feature "alloc" (*)
+│   │   │   │   │       │   ├── toml_parser feature "alloc"
+│   │   │   │   │       │   │   └── toml_parser v1.1.7+spec-1.1.0
+│   │   │   │   │       │   │       └── winnow v1.0.5
+│   │   │   │   │       │   └── toml_writer feature "alloc"
+│   │   │   │   │       │       └── toml_writer v1.2.0+spec-1.1.0
+│   │   │   │   │       ├── toml feature "display"
+│   │   │   │   │       │   └── toml v1.2.3+spec-1.1.0 (*)
+│   │   │   │   │       ├── toml feature "parse"
+│   │   │   │   │       │   └── toml v1.2.3+spec-1.1.0 (*)
+│   │   │   │   │       ├── toml feature "serde"
+│   │   │   │   │       │   ├── toml v1.2.3+spec-1.1.0 (*)
+│   │   │   │   │       │   ├── serde_spanned feature "serde"
+│   │   │   │   │       │   │   └── serde_spanned v1.1.3 (*)
+│   │   │   │   │       │   └── toml_datetime feature "serde"
+│   │   │   │   │       │       └── toml_datetime v1.1.3+spec-1.1.0 (*)
+│   │   │   │   │       └── toml feature "std"
+│   │   │   │   │           ├── toml v1.2.3+spec-1.1.0 (*)
+│   │   │   │   │           ├── serde_core feature "std"
+│   │   │   │   │           │   └── serde_core v1.0.230
+│   │   │   │   │           ├── serde_spanned feature "std"
+│   │   │   │   │           │   ├── serde_spanned v1.1.3 (*)
+│   │   │   │   │           │   ├── serde_core feature "std" (*)
+│   │   │   │   │           │   └── serde_spanned feature "alloc" (*)
+│   │   │   │   │           ├── toml_datetime feature "std"
+│   │   │   │   │           │   ├── toml_datetime v1.1.3+spec-1.1.0 (*)
+│   │   │   │   │           │   ├── serde_core feature "std" (*)
+│   │   │   │   │           │   └── toml_datetime feature "alloc" (*)
+│   │   │   │   │           ├── toml_parser feature "std"
+│   │   │   │   │           │   ├── toml_parser v1.1.7+spec-1.1.0 (*)
+│   │   │   │   │           │   └── toml_parser feature "alloc" (*)
+│   │   │   │   │           └── toml_writer feature "std"
+│   │   │   │   │               ├── toml_writer v1.2.0+spec-1.1.0
+│   │   │   │   │               └── toml_writer feature "alloc" (*)
+│   │   │   │   │   [build-dependencies]
+│   │   │   │   │   └── cfg_aliases feature "default"
+│   │   │   │   │       └── cfg_aliases v0.2.2
+│   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   ├── float8 v0.7.0
+│   │   │   │   │   └── half v2.7.1 (*)
+│   │   │   │   ├── log v0.4.35
+│   │   │   │   ├── half feature "alloc" (*)
+│   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   ├── half feature "serde" (*)
+│   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   ├── bytemuck feature "derive" (*)
+│   │   │   │   ├── num-traits feature "libm" (*)
+│   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   ├── spin feature "default" (*)
+│   │   │   │   ├── spin feature "lazylock" (*)
+│   │   │   │   ├── spin feature "mutex" (*)
+│   │   │   │   ├── spin feature "spin_mutex" (*)
+│   │   │   │   ├── derive_more feature "add"
+│   │   │   │   │   ├── derive_more v2.1.1
+│   │   │   │   │   │   └── derive_more-impl feature "default"
+│   │   │   │   │   │       └── derive_more-impl v2.1.1 (proc-macro)
+│   │   │   │   │   │           ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │           ├── quote feature "default" (*)
+│   │   │   │   │   │           ├── syn feature "default" (*)
+│   │   │   │   │   │           ├── convert_case feature "default"
+│   │   │   │   │   │           │   └── convert_case v0.10.0
+│   │   │   │   │   │           │       └── unicode-segmentation feature "default"
+│   │   │   │   │   │           │           └── unicode-segmentation v1.14.0
+│   │   │   │   │   │           └── unicode-xid feature "default"
+│   │   │   │   │   │               └── unicode-xid v0.2.6
+│   │   │   │   │   │           [build-dependencies]
+│   │   │   │   │   │           └── rustc_version feature "default"
+│   │   │   │   │   │               └── rustc_version v0.4.1
+│   │   │   │   │   │                   └── semver feature "default"
+│   │   │   │   │   │                       ├── semver v1.0.28
+│   │   │   │   │   │                       └── semver feature "std"
+│   │   │   │   │   │                           └── semver v1.0.28
+│   │   │   │   │   └── derive_more-impl feature "add"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       ├── syn feature "extra-traits"
+│   │   │   │   │       │   └── syn v2.0.119 (*)
+│   │   │   │   │       └── syn feature "visit"
+│   │   │   │   │           └── syn v2.0.119 (*)
+│   │   │   │   ├── derive_more feature "add_assign"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "add_assign"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │       └── syn feature "visit" (*)
+│   │   │   │   ├── derive_more feature "debug"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "debug"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       └── syn feature "extra-traits" (*)
+│   │   │   │   ├── derive_more feature "deref"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "deref"
+│   │   │   │   │       └── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   ├── derive_more feature "deref_mut"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "deref_mut"
+│   │   │   │   │       └── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   ├── derive_more feature "display"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "display"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       └── syn feature "extra-traits" (*)
+│   │   │   │   ├── derive_more feature "from"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "from"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       └── syn feature "extra-traits" (*)
+│   │   │   │   ├── derive_more feature "into"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "into"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │       └── syn feature "visit-mut"
+│   │   │   │   │           └── syn v2.0.119 (*)
+│   │   │   │   ├── derive_more feature "mul"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "mul"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │       └── syn feature "visit" (*)
+│   │   │   │   ├── derive_more feature "mul_assign"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "mul_assign"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │       └── syn feature "visit" (*)
+│   │   │   │   ├── derive_more feature "not"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "not"
+│   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │       └── syn feature "extra-traits" (*)
+│   │   │   │   ├── float4 feature "default"
+│   │   │   │   │   └── float4 v0.2.0
+│   │   │   │   ├── tynm feature "default"
+│   │   │   │   │   └── tynm v0.2.0
+│   │   │   │   │       └── nom feature "alloc"
+│   │   │   │   │           └── nom v8.0.0
+│   │   │   │   │               └── memchr v2.8.4
+│   │   │   │   ├── xxhash-rust feature "const_xxh3"
+│   │   │   │   │   └── xxhash-rust v0.8.21
+│   │   │   │   └── xxhash-rust feature "xxh3"
+│   │   │   │       └── xxhash-rust v0.8.21
+│   │   │   │   [build-dependencies]
+│   │   │   │   └── cfg_aliases feature "default" (*)
+│   │   │   └── cubecl-common feature "float8"
+│   │   │       └── cubecl-common v0.11.4 (*)
+│   │   ├── cubecl-common feature "serde"
+│   │   │   └── cubecl-common v0.11.4 (*)
+│   │   ├── cubecl-common feature "shared-bytes"
+│   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   └── cubecl-environment feature "shared-bytes"
+│   │   │       └── cubecl-environment v0.11.4 (*)
+│   │   ├── cubecl-environment feature "shared-bytes" (*)
+│   │   ├── rand feature "std_rng" (*)
+│   │   ├── spin feature "default" (*)
+│   │   ├── spin feature "mutex" (*)
+│   │   ├── spin feature "portable-atomic"
+│   │   │   └── spin v0.12.3 (*)
+│   │   ├── spin feature "spin_mutex" (*)
+│   │   └── data-encoding feature "alloc"
+│   │       └── data-encoding v2.11.1
+│   ├── cubecl v0.11.4
+│   │   ├── cubecl-core v0.11.4
+│   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   ├── cubecl-macros v0.11.4 (proc-macro)
+│   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   ├── proc-macro2 feature "default" (*)
+│   │   │   │   ├── quote feature "default" (*)
+│   │   │   │   ├── syn feature "default" (*)
+│   │   │   │   ├── syn feature "extra-traits"
+│   │   │   │   │   └── syn v3.0.10 (*)
+│   │   │   │   ├── syn feature "full"
+│   │   │   │   │   └── syn v3.0.10 (*)
+│   │   │   │   ├── syn feature "visit-mut"
+│   │   │   │   │   └── syn v3.0.10 (*)
+│   │   │   │   ├── darling feature "default"
+│   │   │   │   │   ├── darling v0.24.1
+│   │   │   │   │   │   ├── darling_core feature "default"
+│   │   │   │   │   │   │   └── darling_core v0.24.1
+│   │   │   │   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │   │       ├── quote feature "default" (*)
+│   │   │   │   │   │   │       ├── syn feature "default" (*)
+│   │   │   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │   │   │       ├── syn feature "full" (*)
+│   │   │   │   │   │   │       ├── ident_case feature "default"
+│   │   │   │   │   │   │       │   └── ident_case v1.0.1
+│   │   │   │   │   │   │       └── strsim feature "default"
+│   │   │   │   │   │   │           └── strsim v0.11.1
+│   │   │   │   │   │   └── darling_macro feature "default"
+│   │   │   │   │   │       └── darling_macro v0.24.1 (proc-macro)
+│   │   │   │   │   │           ├── quote feature "default" (*)
+│   │   │   │   │   │           ├── syn feature "default" (*)
+│   │   │   │   │   │           └── darling_core feature "default" (*)
+│   │   │   │   │   └── darling feature "suggestions"
+│   │   │   │   │       ├── darling v0.24.1 (*)
+│   │   │   │   │       └── darling_core feature "suggestions"
+│   │   │   │   │           ├── darling_core v0.24.1 (*)
+│   │   │   │   │           └── darling_core feature "strsim"
+│   │   │   │   │               └── darling_core v0.24.1 (*)
+│   │   │   │   ├── ident_case feature "default" (*)
+│   │   │   │   ├── inflections feature "default"
+│   │   │   │   │   └── inflections v1.1.1
+│   │   │   │   ├── derive_more feature "add"
+│   │   │   │   │   ├── derive_more v2.1.1
+│   │   │   │   │   │   └── derive_more-impl feature "default" (*)
+│   │   │   │   │   └── derive_more-impl feature "add" (*)
+│   │   │   │   ├── derive_more feature "add_assign"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "add_assign" (*)
+│   │   │   │   ├── derive_more feature "debug"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "debug" (*)
+│   │   │   │   ├── derive_more feature "display"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "display" (*)
+│   │   │   │   ├── derive_more feature "from"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "from" (*)
+│   │   │   │   ├── derive_more feature "into"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "into" (*)
+│   │   │   │   ├── derive_more feature "mul"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "mul" (*)
+│   │   │   │   ├── derive_more feature "mul_assign"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "mul_assign" (*)
+│   │   │   │   ├── derive_more feature "not"
+│   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   └── derive_more-impl feature "not" (*)
+│   │   │   │   ├── itertools feature "use_alloc"
+│   │   │   │   │   └── itertools v0.15.0
+│   │   │   │   │       └── either v1.19.0
+│   │   │   │   └── prettyplease feature "default"
+│   │   │   │       └── prettyplease v0.3.0
+│   │   │   │           ├── proc-macro2 v1.0.107 (*)
+│   │   │   │           └── syn feature "full" (*)
+│   │   │   ├── cubecl-runtime v0.11.4
+│   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   ├── cubecl-monitoring v0.11.4
+│   │   │   │   │   ├── cubecl-ir feature "serde"
+│   │   │   │   │   │   ├── cubecl-ir v0.11.4
+│   │   │   │   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   │   │   │   ├── num-integer v0.1.47
+│   │   │   │   │   │   │   │   └── num-traits feature "i128"
+│   │   │   │   │   │   │   │       └── num-traits v0.2.19 (*)
+│   │   │   │   │   │   │   ├── pliron v0.19.0
+│   │   │   │   │   │   │   │   ├── indexmap v2.15.0
+│   │   │   │   │   │   │   │   │   ├── equivalent v1.0.3
+│   │   │   │   │   │   │   │   │   ├── hashbrown v0.17.2 (*)
+│   │   │   │   │   │   │   │   │   └── serde_core v1.0.230
+│   │   │   │   │   │   │   │   ├── smallvec v1.16.6 (*)
+│   │   │   │   │   │   │   │   ├── regex feature "default"
+│   │   │   │   │   │   │   │   │   ├── regex v1.13.2
+│   │   │   │   │   │   │   │   │   │   ├── aho-corasick v1.1.5
+│   │   │   │   │   │   │   │   │   │   │   └── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   ├── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   ├── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "alloc"
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata v0.4.19
+│   │   │   │   │   │   │   │   │   │   │       ├── aho-corasick v1.1.5 (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "meta"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "nfa-pikevm"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "nfa-thompson"
+│   │   │   │   │   │   │   │   │   │   │   │       ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-automata feature "alloc" (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "syntax"
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │       └── regex-automata feature "alloc" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "nfa-pikevm" (*)
+│   │   │   │   │   │   │   │   │   │   └── regex-automata feature "syntax" (*)
+│   │   │   │   │   │   │   │   │   ├── regex feature "perf"
+│   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "perf-backtrack"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "nfa-backtrack"
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │       └── regex-automata feature "nfa-thompson" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "perf-cache"
+│   │   │   │   │   │   │   │   │   │   │   └── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "perf-dfa"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "hybrid"
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata feature "alloc" (*)
+│   │   │   │   │   │   │   │   │   │   │       └── regex-automata feature "nfa-thompson" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "perf-inline"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "perf-inline"
+│   │   │   │   │   │   │   │   │   │   │       └── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "perf-literal"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-automata feature "perf-literal"
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-automata feature "perf-literal-multisubstring"
+│   │   │   │   │   │   │   │   │   │   │       │   └── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │       └── regex-automata feature "perf-literal-substring"
+│   │   │   │   │   │   │   │   │   │   │           ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │           └── aho-corasick feature "perf-literal"
+│   │   │   │   │   │   │   │   │   │   │               └── aho-corasick v1.1.5 (*)
+│   │   │   │   │   │   │   │   │   │   └── regex feature "perf-onepass"
+│   │   │   │   │   │   │   │   │   │       ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │       └── regex-automata feature "dfa-onepass"
+│   │   │   │   │   │   │   │   │   │           ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │           └── regex-automata feature "nfa-thompson" (*)
+│   │   │   │   │   │   │   │   │   ├── regex feature "std"
+│   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   ├── aho-corasick feature "std"
+│   │   │   │   │   │   │   │   │   │   │   ├── aho-corasick v1.1.5 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── memchr feature "std"
+│   │   │   │   │   │   │   │   │   │   │       ├── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   │       └── memchr feature "alloc"
+│   │   │   │   │   │   │   │   │   │   │           └── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   ├── memchr feature "std" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "std"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── aho-corasick feature "std" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── memchr feature "std" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "alloc" (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "std"
+│   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "std" (*)
+│   │   │   │   │   │   │   │   │   ├── regex feature "unicode"
+│   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-age"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-age"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-age"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-age" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-bool"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-bool"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-bool"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-bool" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-case"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-case"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-case"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-case" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-gencat"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-gencat"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-gencat"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-gencat" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-perl"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-perl"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-perl"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-word-boundary"
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-perl" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-script"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-script"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-script"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-script" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex feature "unicode-segment"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex v1.13.2 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-segment"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-segment"
+│   │   │   │   │   │   │   │   │   │   │   │       └── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode-segment" (*)
+│   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode"
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata v0.4.19 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-age" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-bool" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-case" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-gencat" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-perl" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-script" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-segment" (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── regex-automata feature "unicode-word-boundary" (*)
+│   │   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode"
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-age" (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-bool" (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-case" (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-gencat" (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-perl" (*)
+│   │   │   │   │   │   │   │   │   │   │       ├── regex-syntax feature "unicode-script" (*)
+│   │   │   │   │   │   │   │   │   │   │       └── regex-syntax feature "unicode-segment" (*)
+│   │   │   │   │   │   │   │   │   │   └── regex-syntax feature "unicode" (*)
+│   │   │   │   │   │   │   │   │   └── regex-syntax feature "default"
+│   │   │   │   │   │   │   │   │       ├── regex-syntax v0.8.12
+│   │   │   │   │   │   │   │   │       ├── regex-syntax feature "std" (*)
+│   │   │   │   │   │   │   │   │       └── regex-syntax feature "unicode" (*)
+│   │   │   │   │   │   │   │   ├── log feature "default"
+│   │   │   │   │   │   │   │   │   └── log v0.4.35
+│   │   │   │   │   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   │   │   │   │   ├── thiserror feature "default"
+│   │   │   │   │   │   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   │   │   │   │   │   └── thiserror feature "std"
+│   │   │   │   │   │   │   │   │       └── thiserror v2.0.21 (*)
+│   │   │   │   │   │   │   │   ├── rustc-hash feature "default"
+│   │   │   │   │   │   │   │   │   ├── rustc-hash v2.1.4
+│   │   │   │   │   │   │   │   │   └── rustc-hash feature "std"
+│   │   │   │   │   │   │   │   │       └── rustc-hash v2.1.4
+│   │   │   │   │   │   │   │   ├── spin feature "default" (*)
+│   │   │   │   │   │   │   │   ├── awint feature "default"
+│   │   │   │   │   │   │   │   │   ├── awint v0.19.0
+│   │   │   │   │   │   │   │   │   │   ├── awint_core v0.19.0
+│   │   │   │   │   │   │   │   │   │   │   ├── awint_internals v0.19.0
+│   │   │   │   │   │   │   │   │   │   │   │   └── const_fn feature "default"
+│   │   │   │   │   │   │   │   │   │   │   │       └── const_fn v0.4.12 (proc-macro)
+│   │   │   │   │   │   │   │   │   │   │   └── const_fn feature "default" (*)
+│   │   │   │   │   │   │   │   │   │   ├── awint_ext v0.19.0
+│   │   │   │   │   │   │   │   │   │   │   ├── awint_core v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── const_fn feature "default" (*)
+│   │   │   │   │   │   │   │   │   │   ├── awint_macro_internals v0.19.0
+│   │   │   │   │   │   │   │   │   │   │   ├── awint_ext v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   │   │   ├── proc-macro2 feature "default"
+│   │   │   │   │   │   │   │   │   │   │   │   ├── proc-macro2 v1.0.107
+│   │   │   │   │   │   │   │   │   │   │   │   │   └── unicode-ident feature "default" (*)
+│   │   │   │   │   │   │   │   │   │   │   │   └── proc-macro2 feature "proc-macro"
+│   │   │   │   │   │   │   │   │   │   │   │       └── proc-macro2 v1.0.107 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── triple_arena feature "default"
+│   │   │   │   │   │   │   │   │   │   │       ├── triple_arena v0.15.2
+│   │   │   │   │   │   │   │   │   │   │       │   └── recasting v0.2.3
+│   │   │   │   │   │   │   │   │   │   │       └── triple_arena feature "alloc"
+│   │   │   │   │   │   │   │   │   │   │           ├── triple_arena v0.15.2 (*)
+│   │   │   │   │   │   │   │   │   │   │           └── recasting feature "alloc"
+│   │   │   │   │   │   │   │   │   │   │               └── recasting v0.2.3
+│   │   │   │   │   │   │   │   │   │   └── awint_macros v0.19.0 (proc-macro)
+│   │   │   │   │   │   │   │   │   │       └── awint_macro_internals v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   ├── awint feature "std"
+│   │   │   │   │   │   │   │   │   │   ├── awint v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   │   ├── awint feature "alloc"
+│   │   │   │   │   │   │   │   │   │   │   ├── awint v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   │   │   └── awint feature "awint_ext"
+│   │   │   │   │   │   │   │   │   │   │       └── awint v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   │   └── awint feature "awint_macro_internals"
+│   │   │   │   │   │   │   │   │   │       └── awint v0.19.0 (*)
+│   │   │   │   │   │   │   │   │   └── awint feature "try_support"
+│   │   │   │   │   │   │   │   │       └── awint v0.19.0 (*)
+│   │   │   │   │   │   │   │   ├── combine feature "default"
+│   │   │   │   │   │   │   │   │   ├── combine v4.6.10
+│   │   │   │   │   │   │   │   │   │   ├── memchr v2.8.4
+│   │   │   │   │   │   │   │   │   │   └── bytes feature "default"
+│   │   │   │   │   │   │   │   │   │       ├── bytes v1.12.2
+│   │   │   │   │   │   │   │   │   │       └── bytes feature "std"
+│   │   │   │   │   │   │   │   │   │           └── bytes v1.12.2
+│   │   │   │   │   │   │   │   │   └── combine feature "std"
+│   │   │   │   │   │   │   │   │       ├── combine v4.6.10 (*)
+│   │   │   │   │   │   │   │   │       ├── memchr feature "std" (*)
+│   │   │   │   │   │   │   │   │       ├── combine feature "alloc"
+│   │   │   │   │   │   │   │   │       │   └── combine v4.6.10 (*)
+│   │   │   │   │   │   │   │   │       └── combine feature "bytes"
+│   │   │   │   │   │   │   │   │           └── combine v4.6.10 (*)
+│   │   │   │   │   │   │   │   ├── downcast-rs feature "default"
+│   │   │   │   │   │   │   │   │   ├── downcast-rs v2.0.2
+│   │   │   │   │   │   │   │   │   ├── downcast-rs feature "std"
+│   │   │   │   │   │   │   │   │   │   └── downcast-rs v2.0.2
+│   │   │   │   │   │   │   │   │   └── downcast-rs feature "sync"
+│   │   │   │   │   │   │   │   │       └── downcast-rs v2.0.2
+│   │   │   │   │   │   │   │   ├── dyn-clone feature "default"
+│   │   │   │   │   │   │   │   │   └── dyn-clone v1.0.20
+│   │   │   │   │   │   │   │   ├── hi_sparse_bitset feature "default"
+│   │   │   │   │   │   │   │   │   ├── hi_sparse_bitset v0.10.1
+│   │   │   │   │   │   │   │   │   │   └── wide v1.8.0
+│   │   │   │   │   │   │   │   │   │       ├── bytemuck feature "avx512_simd"
+│   │   │   │   │   │   │   │   │   │       │   └── bytemuck v1.25.2 (*)
+│   │   │   │   │   │   │   │   │   │       └── bytemuck feature "default" (*)
+│   │   │   │   │   │   │   │   │   ├── hi_sparse_bitset feature "simd"
+│   │   │   │   │   │   │   │   │   │   └── hi_sparse_bitset v0.10.1 (*)
+│   │   │   │   │   │   │   │   │   └── hi_sparse_bitset feature "std"
+│   │   │   │   │   │   │   │   │       └── hi_sparse_bitset v0.10.1 (*)
+│   │   │   │   │   │   │   │   ├── linkme feature "default"
+│   │   │   │   │   │   │   │   │   └── linkme v0.3.38
+│   │   │   │   │   │   │   │   │       └── linkme-impl feature "default"
+│   │   │   │   │   │   │   │   │           └── linkme-impl v0.3.38 (proc-macro)
+│   │   │   │   │   │   │   │   │               ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │   │   │   │               ├── quote feature "default" (*)
+│   │   │   │   │   │   │   │   │               └── syn feature "default" (*)
+│   │   │   │   │   │   │   │   ├── once_vec feature "default"
+│   │   │   │   │   │   │   │   │   └── once_vec v0.4.0
+│   │   │   │   │   │   │   │   ├── pliron-derive feature "default"
+│   │   │   │   │   │   │   │   │   └── pliron-derive v0.19.0 (proc-macro)
+│   │   │   │   │   │   │   │   │       ├── indexmap v2.15.0 (*)
+│   │   │   │   │   │   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │   │   │   │       ├── quote feature "default" (*)
+│   │   │   │   │   │   │   │   │       ├── syn feature "default" (*)
+│   │   │   │   │   │   │   │   │       ├── syn feature "derive" (*)
+│   │   │   │   │   │   │   │   │       ├── syn feature "full" (*)
+│   │   │   │   │   │   │   │   │       ├── syn feature "parsing" (*)
+│   │   │   │   │   │   │   │   │       ├── rustc-hash feature "default" (*)
+│   │   │   │   │   │   │   │   │       ├── combine feature "default" (*)
+│   │   │   │   │   │   │   │   │       └── convert_case feature "default"
+│   │   │   │   │   │   │   │   │           └── convert_case v0.11.0
+│   │   │   │   │   │   │   │   │               └── unicode-segmentation feature "default" (*)
+│   │   │   │   │   │   │   │   ├── rustc_apfloat feature "default"
+│   │   │   │   │   │   │   │   │   └── rustc_apfloat v0.2.3+llvm-462a31f5a5ab
+│   │   │   │   │   │   │   │   │       ├── bitflags feature "default"
+│   │   │   │   │   │   │   │   │       │   └── bitflags v2.13.2
+│   │   │   │   │   │   │   │   │       │       └── serde_core v1.0.230
+│   │   │   │   │   │   │   │   │       ├── smallvec feature "const_generics" (*)
+│   │   │   │   │   │   │   │   │       ├── smallvec feature "default" (*)
+│   │   │   │   │   │   │   │   │       └── smallvec feature "union" (*)
+│   │   │   │   │   │   │   │   ├── slotmap feature "default"
+│   │   │   │   │   │   │   │   │   ├── slotmap v1.1.1
+│   │   │   │   │   │   │   │   │   │   [build-dependencies]
+│   │   │   │   │   │   │   │   │   │   └── version_check feature "default" (*)
+│   │   │   │   │   │   │   │   │   └── slotmap feature "std"
+│   │   │   │   │   │   │   │   │       └── slotmap v1.1.1 (*)
+│   │   │   │   │   │   │   │   └── utf8-chars feature "default"
+│   │   │   │   │   │   │   │       └── utf8-chars v3.0.7
+│   │   │   │   │   │   │   │           └── arrayvec feature "default"
+│   │   │   │   │   │   │   │               ├── arrayvec v0.7.9
+│   │   │   │   │   │   │   │               └── arrayvec feature "std"
+│   │   │   │   │   │   │   │                   └── arrayvec v0.7.9
+│   │   │   │   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   │   │   │   ├── half feature "alloc" (*)
+│   │   │   │   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   │   │   │   ├── half feature "serde" (*)
+│   │   │   │   │   │   │   ├── num-traits feature "libm" (*)
+│   │   │   │   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   │   │   │   ├── serde feature "rc"
+│   │   │   │   │   │   │   │   ├── serde v1.0.230 (*)
+│   │   │   │   │   │   │   │   └── serde_core feature "rc"
+│   │   │   │   │   │   │   │       └── serde_core v1.0.230
+│   │   │   │   │   │   │   ├── portable-atomic feature "serde"
+│   │   │   │   │   │   │   │   └── portable-atomic v1.15.0 (*)
+│   │   │   │   │   │   │   ├── smallvec feature "const_generics" (*)
+│   │   │   │   │   │   │   ├── smallvec feature "const_new" (*)
+│   │   │   │   │   │   │   ├── smallvec feature "default" (*)
+│   │   │   │   │   │   │   ├── smallvec feature "union" (*)
+│   │   │   │   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   │   │   │   ├── itertools feature "use_alloc"
+│   │   │   │   │   │   │   │   └── itertools v0.15.0
+│   │   │   │   │   │   │   │       └── either v1.19.0
+│   │   │   │   │   │   │   ├── cubecl-common feature "fp4"
+│   │   │   │   │   │   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   │   │   │   │   │   └── cubecl-common feature "float4"
+│   │   │   │   │   │   │   │       └── cubecl-common v0.11.4 (*)
+│   │   │   │   │   │   │   ├── cubecl-common feature "fp8" (*)
+│   │   │   │   │   │   │   ├── cubecl-common feature "hash"
+│   │   │   │   │   │   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   │   │   │   │   │   └── cubecl-common feature "xxhash-rust"
+│   │   │   │   │   │   │   │       └── cubecl-common v0.11.4 (*)
+│   │   │   │   │   │   │   ├── spin feature "default" (*)
+│   │   │   │   │   │   │   ├── spin feature "lazylock" (*)
+│   │   │   │   │   │   │   ├── spin feature "mutex" (*)
+│   │   │   │   │   │   │   ├── spin feature "spin_mutex" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "add" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "debug" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "display" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "eq"
+│   │   │   │   │   │   │   │   ├── derive_more v2.1.1 (*)
+│   │   │   │   │   │   │   │   └── derive_more-impl feature "eq"
+│   │   │   │   │   │   │   │       ├── derive_more-impl v2.1.1 (proc-macro) (*)
+│   │   │   │   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │   │   │   │       └── syn feature "visit" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "from" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "into" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "mul" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   │   │   │   │   ├── derive_more feature "not" (*)
+│   │   │   │   │   │   │   ├── bumpalo feature "default"
+│   │   │   │   │   │   │   │   └── bumpalo v3.20.4
+│   │   │   │   │   │   │   │       └── allocator-api2 v0.2.22
+│   │   │   │   │   │   │   ├── cubecl-macros-internal feature "default"
+│   │   │   │   │   │   │   │   └── cubecl-macros-internal v0.11.4 (proc-macro)
+│   │   │   │   │   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │   │   │       ├── quote feature "default" (*)
+│   │   │   │   │   │   │   │       ├── syn feature "default" (*)
+│   │   │   │   │   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │   │   │   │       ├── syn feature "full" (*)
+│   │   │   │   │   │   │   │       ├── syn feature "visit-mut" (*)
+│   │   │   │   │   │   │   │       ├── darling feature "default" (*)
+│   │   │   │   │   │   │   │       └── inflections feature "default" (*)
+│   │   │   │   │   │   │   ├── float-ord feature "default"
+│   │   │   │   │   │   │   │   └── float-ord v0.3.2
+│   │   │   │   │   │   │   ├── internment feature "default"
+│   │   │   │   │   │   │   │   ├── internment v0.8.6
+│   │   │   │   │   │   │   │   │   ├── serde feature "default"
+│   │   │   │   │   │   │   │   │   │   ├── serde v1.0.230 (*)
+│   │   │   │   │   │   │   │   │   │   └── serde feature "std"
+│   │   │   │   │   │   │   │   │   │       ├── serde v1.0.230 (*)
+│   │   │   │   │   │   │   │   │   │       └── serde_core feature "std" (*)
+│   │   │   │   │   │   │   │   │   └── hashbrown feature "default"
+│   │   │   │   │   │   │   │   │       ├── hashbrown v0.15.5
+│   │   │   │   │   │   │   │   │       │   ├── equivalent v1.0.3
+│   │   │   │   │   │   │   │   │       │   ├── foldhash v0.1.5
+│   │   │   │   │   │   │   │   │       │   └── allocator-api2 feature "alloc" (*)
+│   │   │   │   │   │   │   │   │       ├── hashbrown feature "allocator-api2"
+│   │   │   │   │   │   │   │   │       │   └── hashbrown v0.15.5 (*)
+│   │   │   │   │   │   │   │   │       ├── hashbrown feature "default-hasher"
+│   │   │   │   │   │   │   │   │       │   └── hashbrown v0.15.5 (*)
+│   │   │   │   │   │   │   │   │       ├── hashbrown feature "equivalent"
+│   │   │   │   │   │   │   │   │       │   └── hashbrown v0.15.5 (*)
+│   │   │   │   │   │   │   │   │       ├── hashbrown feature "inline-more"
+│   │   │   │   │   │   │   │   │       │   └── hashbrown v0.15.5 (*)
+│   │   │   │   │   │   │   │   │       └── hashbrown feature "raw-entry"
+│   │   │   │   │   │   │   │   │           └── hashbrown v0.15.5 (*)
+│   │   │   │   │   │   │   │   └── internment feature "intern"
+│   │   │   │   │   │   │   │       └── internment v0.8.6 (*)
+│   │   │   │   │   │   │   ├── internment feature "intern" (*)
+│   │   │   │   │   │   │   ├── internment feature "serde"
+│   │   │   │   │   │   │   │   └── internment v0.8.6 (*)
+│   │   │   │   │   │   │   ├── num-complex feature "bytemuck"
+│   │   │   │   │   │   │   │   └── num-complex v0.4.6
+│   │   │   │   │   │   │   │       ├── bytemuck feature "default" (*)
+│   │   │   │   │   │   │   │       └── num-traits feature "i128" (*)
+│   │   │   │   │   │   │   ├── rustc_apfloat feature "default" (*)
+│   │   │   │   │   │   │   └── variadics_please feature "default"
+│   │   │   │   │   │   │       ├── variadics_please v2.0.0 (proc-macro)
+│   │   │   │   │   │   │       │   ├── quote feature "default" (*)
+│   │   │   │   │   │   │       │   └── unsynn feature "default"
+│   │   │   │   │   │   │       │       ├── unsynn v0.3.0
+│   │   │   │   │   │   │       │       │   ├── proc-macro2 feature "default" (*)
+│   │   │   │   │   │   │       │       │   ├── proc-macro2 feature "proc-macro" (*)
+│   │   │   │   │   │   │       │       │   ├── proc-macro2 feature "span-locations"
+│   │   │   │   │   │   │       │       │   │   └── proc-macro2 v1.0.107 (*)
+│   │   │   │   │   │   │       │       │   ├── rustc-hash feature "default" (*)
+│   │   │   │   │   │   │       │       │   └── mutants feature "default"
+│   │   │   │   │   │   │       │       │       └── mutants v0.0.3 (proc-macro)
+│   │   │   │   │   │   │       │       ├── unsynn feature "docgen"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       ├── unsynn feature "extra_asserts"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       ├── unsynn feature "extra_tests"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       ├── unsynn feature "hash_keywords"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       ├── unsynn feature "nonparseable"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       ├── unsynn feature "proc_macro2"
+│   │   │   │   │   │   │       │       │   └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       │       └── unsynn feature "trait_methods_track_caller"
+│   │   │   │   │   │   │       │           └── unsynn v0.3.0 (*)
+│   │   │   │   │   │   │       └── variadics_please feature "alloc"
+│   │   │   │   │   │   │           └── variadics_please v2.0.0 (proc-macro) (*)
+│   │   │   │   │   │   └── hashbrown feature "serde"
+│   │   │   │   │   │       └── hashbrown v0.17.2 (*)
+│   │   │   │   │   └── nvml-wrapper feature "default"
+│   │   │   │   │       └── nvml-wrapper v0.13.0
+│   │   │   │   │           ├── bitflags feature "default" (*)
+│   │   │   │   │           ├── static_assertions feature "default"
+│   │   │   │   │           │   └── static_assertions v1.1.0
+│   │   │   │   │           ├── libloading feature "default"
+│   │   │   │   │           │   └── libloading v0.8.9
+│   │   │   │   │           │       └── cfg-if feature "default" (*)
+│   │   │   │   │           ├── thiserror feature "default"
+│   │   │   │   │           │   └── thiserror v1.0.69
+│   │   │   │   │           │       └── thiserror-impl feature "default"
+│   │   │   │   │           │           └── thiserror-impl v1.0.69 (proc-macro)
+│   │   │   │   │           │               ├── proc-macro2 feature "default" (*)
+│   │   │   │   │           │               ├── quote feature "default" (*)
+│   │   │   │   │           │               └── syn feature "default" (*)
+│   │   │   │   │           ├── nvml-wrapper-sys feature "default"
+│   │   │   │   │           │   └── nvml-wrapper-sys v0.10.0
+│   │   │   │   │           │       └── libloading feature "default" (*)
+│   │   │   │   │           └── wrapcenum-derive feature "default"
+│   │   │   │   │               └── wrapcenum-derive v0.4.1 (proc-macro)
+│   │   │   │   │                   ├── proc-macro2 feature "default" (*)
+│   │   │   │   │                   ├── quote feature "default" (*)
+│   │   │   │   │                   ├── syn feature "default" (*)
+│   │   │   │   │                   └── darling feature "default"
+│   │   │   │   │                       ├── darling v0.20.11
+│   │   │   │   │                       │   ├── darling_core feature "default"
+│   │   │   │   │                       │   │   └── darling_core v0.20.11
+│   │   │   │   │                       │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │   │                       │   │       ├── quote feature "default" (*)
+│   │   │   │   │                       │   │       ├── syn feature "default" (*)
+│   │   │   │   │                       │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │   │                       │   │       ├── syn feature "full" (*)
+│   │   │   │   │                       │   │       ├── ident_case feature "default" (*)
+│   │   │   │   │                       │   │       ├── strsim feature "default" (*)
+│   │   │   │   │                       │   │       └── fnv feature "default"
+│   │   │   │   │                       │   │           ├── fnv v1.0.7
+│   │   │   │   │                       │   │           └── fnv feature "std"
+│   │   │   │   │                       │   │               └── fnv v1.0.7
+│   │   │   │   │                       │   └── darling_macro feature "default"
+│   │   │   │   │                       │       └── darling_macro v0.20.11 (proc-macro)
+│   │   │   │   │                       │           ├── quote feature "default" (*)
+│   │   │   │   │                       │           ├── syn feature "default" (*)
+│   │   │   │   │                       │           └── darling_core feature "default" (*)
+│   │   │   │   │                       └── darling feature "suggestions"
+│   │   │   │   │                           ├── darling v0.20.11 (*)
+│   │   │   │   │                           └── darling_core feature "suggestions"
+│   │   │   │   │                               ├── darling_core v0.20.11 (*)
+│   │   │   │   │                               └── darling_core feature "strsim"
+│   │   │   │   │                                   └── darling_core v0.20.11 (*)
+│   │   │   │   │   [build-dependencies]
+│   │   │   │   │   └── cfg_aliases feature "default" (*)
+│   │   │   │   ├── cubecl-zspace v0.11.4 (*)
+│   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   ├── log v0.4.35
+│   │   │   │   ├── pliron v0.19.0 (*)
+│   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   ├── cfg-if feature "default" (*)
+│   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   ├── serde_json feature "std"
+│   │   │   │   │   ├── serde_json v1.0.157 (*)
+│   │   │   │   │   ├── serde_core feature "std" (*)
+│   │   │   │   │   └── memchr feature "std" (*)
+│   │   │   │   ├── smallvec feature "const_generics" (*)
+│   │   │   │   ├── smallvec feature "const_new" (*)
+│   │   │   │   ├── smallvec feature "default" (*)
+│   │   │   │   ├── smallvec feature "union" (*)
+│   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   ├── itertools feature "use_alloc" (*)
+│   │   │   │   ├── cubecl-common feature "hash" (*)
+│   │   │   │   ├── cubecl-common feature "serde" (*)
+│   │   │   │   ├── toml feature "default" (*)
+│   │   │   │   ├── derive_more feature "add" (*)
+│   │   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   │   ├── derive_more feature "debug" (*)
+│   │   │   │   ├── derive_more feature "display" (*)
+│   │   │   │   ├── derive_more feature "eq" (*)
+│   │   │   │   ├── derive_more feature "from" (*)
+│   │   │   │   ├── derive_more feature "into" (*)
+│   │   │   │   ├── derive_more feature "mul" (*)
+│   │   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   │   ├── derive_more feature "not" (*)
+│   │   │   │   ├── cubecl-ir feature "serde" (*)
+│   │   │   │   ├── buildid feature "default"
+│   │   │   │   │   └── buildid v1.1.0
+│   │   │   │   │       ├── log v0.4.35
+│   │   │   │   │       ├── libc feature "default" (*)
+│   │   │   │   │       └── cfg-if feature "default" (*)
+│   │   │   │   └── futures-util feature "alloc"
+│   │   │   │       ├── futures-util v0.3.34
+│   │   │   │       │   ├── futures-core v0.3.34
+│   │   │   │       │   ├── futures-sink v0.3.34
+│   │   │   │       │   ├── futures-task v0.3.34
+│   │   │   │       │   ├── slab v0.4.12
+│   │   │   │       │   ├── memchr feature "default"
+│   │   │   │       │   │   ├── memchr v2.8.4
+│   │   │   │       │   │   └── memchr feature "std" (*)
+│   │   │   │       │   ├── pin-project-lite feature "default" (*)
+│   │   │   │       │   ├── futures-io feature "std" (*)
+│   │   │   │       │   └── futures-channel feature "std"
+│   │   │   │       │       ├── futures-channel v0.3.34
+│   │   │   │       │       │   ├── futures-core v0.3.34
+│   │   │   │       │       │   └── futures-sink v0.3.34
+│   │   │   │       │       ├── futures-core feature "std"
+│   │   │   │       │       │   ├── futures-core v0.3.34
+│   │   │   │       │       │   └── futures-core feature "alloc"
+│   │   │   │       │       │       └── futures-core v0.3.34
+│   │   │   │       │       └── futures-channel feature "alloc"
+│   │   │   │       │           ├── futures-channel v0.3.34 (*)
+│   │   │   │       │           └── futures-core feature "alloc" (*)
+│   │   │   │       ├── futures-core feature "alloc" (*)
+│   │   │   │       ├── futures-util feature "slab"
+│   │   │   │       │   └── futures-util v0.3.34 (*)
+│   │   │   │       └── futures-task feature "alloc"
+│   │   │   │           └── futures-task v0.3.34
+│   │   │   │   [build-dependencies]
+│   │   │   │   └── cfg_aliases feature "default" (*)
+│   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   ├── log v0.4.35
+│   │   │   ├── pliron v0.19.0 (*)
+│   │   │   ├── serde_json v1.0.157 (*)
+│   │   │   ├── half feature "alloc" (*)
+│   │   │   ├── half feature "bytemuck" (*)
+│   │   │   ├── half feature "num-traits" (*)
+│   │   │   ├── half feature "serde" (*)
+│   │   │   ├── bytemuck feature "default" (*)
+│   │   │   ├── num-traits feature "libm" (*)
+│   │   │   ├── serde feature "alloc" (*)
+│   │   │   ├── serde feature "derive" (*)
+│   │   │   ├── bitflags feature "default" (*)
+│   │   │   ├── bitflags feature "serde"
+│   │   │   │   ├── bitflags v2.13.2 (*)
+│   │   │   │   └── bitflags feature "serde_core"
+│   │   │   │       └── bitflags v2.13.2 (*)
+│   │   │   ├── hashbrown feature "default" (*)
+│   │   │   ├── itertools feature "use_alloc" (*)
+│   │   │   ├── derive_more feature "add" (*)
+│   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   ├── derive_more feature "debug" (*)
+│   │   │   ├── derive_more feature "display" (*)
+│   │   │   ├── derive_more feature "from" (*)
+│   │   │   ├── derive_more feature "into" (*)
+│   │   │   ├── derive_more feature "mul" (*)
+│   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   ├── derive_more feature "not" (*)
+│   │   │   ├── cubecl-zspace feature "default"
+│   │   │   │   └── cubecl-zspace v0.11.4 (*)
+│   │   │   ├── cubecl-ir feature "serde" (*)
+│   │   │   ├── float-ord feature "default" (*)
+│   │   │   ├── num-complex feature "bytemuck" (*)
+│   │   │   ├── variadics_please feature "default" (*)
+│   │   │   └── paste feature "default"
+│   │   │       └── paste v1.0.15 (proc-macro)
+│   │   ├── cubecl-cpu v0.11.4
+│   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   ├── cubecl-llvm v0.11.4
+│   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   ├── half feature "alloc" (*)
+│   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   ├── half feature "serde" (*)
+│   │   │   │   ├── cubecl-core feature "amd"
+│   │   │   │   │   ├── cubecl-core v0.11.4 (*)
+│   │   │   │   │   └── cubecl-ir feature "amd"
+│   │   │   │   │       └── cubecl-ir v0.11.4 (*)
+│   │   │   │   ├── cubecl-core feature "std"
+│   │   │   │   │   ├── cubecl-core v0.11.4 (*)
+│   │   │   │   │   ├── cubecl-environment feature "std"
+│   │   │   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   │   │   ├── ciborium feature "std"
+│   │   │   │   │   │   │   ├── ciborium v0.2.2 (*)
+│   │   │   │   │   │   │   ├── ciborium-io feature "std"
+│   │   │   │   │   │   │   │   ├── ciborium-io v0.2.2
+│   │   │   │   │   │   │   │   └── ciborium-io feature "alloc" (*)
+│   │   │   │   │   │   │   └── serde feature "std" (*)
+│   │   │   │   │   │   ├── serde_json feature "std" (*)
+│   │   │   │   │   │   ├── async-channel feature "std"
+│   │   │   │   │   │   │   ├── async-channel v2.5.0 (*)
+│   │   │   │   │   │   │   ├── concurrent-queue feature "std"
+│   │   │   │   │   │   │   │   └── concurrent-queue v2.5.0 (*)
+│   │   │   │   │   │   │   └── event-listener-strategy feature "std"
+│   │   │   │   │   │   │       ├── event-listener-strategy v0.5.4 (*)
+│   │   │   │   │   │   │       └── event-listener feature "std"
+│   │   │   │   │   │   │           ├── event-listener v5.4.2 (*)
+│   │   │   │   │   │   │           └── event-listener feature "parking"
+│   │   │   │   │   │   │               └── event-listener v5.4.2 (*)
+│   │   │   │   │   │   ├── oneshot feature "std"
+│   │   │   │   │   │   │   └── oneshot v0.2.1
+│   │   │   │   │   │   ├── rand feature "std"
+│   │   │   │   │   │   │   ├── rand v0.10.5 (*)
+│   │   │   │   │   │   │   ├── getrandom feature "std"
+│   │   │   │   │   │   │   │   └── getrandom v0.4.4 (*)
+│   │   │   │   │   │   │   └── rand feature "alloc"
+│   │   │   │   │   │   │       └── rand v0.10.5 (*)
+│   │   │   │   │   │   └── rand feature "thread_rng"
+│   │   │   │   │   │       ├── rand v0.10.5 (*)
+│   │   │   │   │   │       ├── rand feature "std" (*)
+│   │   │   │   │   │       ├── rand feature "std_rng" (*)
+│   │   │   │   │   │       └── rand feature "sys_rng"
+│   │   │   │   │   │           ├── rand v0.10.5 (*)
+│   │   │   │   │   │           ├── getrandom feature "sys_rng"
+│   │   │   │   │   │           │   └── getrandom v0.4.4 (*)
+│   │   │   │   │   │           └── rand feature "getrandom"
+│   │   │   │   │   │               └── rand v0.10.5 (*)
+│   │   │   │   │   ├── pliron feature "std"
+│   │   │   │   │   │   └── pliron v0.19.0 (*)
+│   │   │   │   │   └── cubecl-runtime feature "std"
+│   │   │   │   │       ├── cubecl-runtime v0.11.4 (*)
+│   │   │   │   │       ├── thiserror feature "std" (*)
+│   │   │   │   │       ├── cubecl-common feature "std"
+│   │   │   │   │       │   ├── cubecl-common v0.11.4 (*)
+│   │   │   │   │       │   └── cubecl-environment feature "std" (*)
+│   │   │   │   │       ├── cubecl-environment feature "std" (*)
+│   │   │   │   │       └── cubecl-runtime feature "toml"
+│   │   │   │   │           └── cubecl-runtime v0.11.4 (*)
+│   │   │   │   ├── pliron feature "std" (*)
+│   │   │   │   ├── cubecl-runtime feature "std" (*)
+│   │   │   │   ├── cubecl-opt feature "std"
+│   │   │   │   │   ├── cubecl-opt v0.11.4
+│   │   │   │   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   │   │   │   ├── cubecl-core v0.11.4 (*)
+│   │   │   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   │   │   ├── cubecl-ir v0.11.4 (*)
+│   │   │   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   │   │   ├── log v0.4.35
+│   │   │   │   │   │   ├── pliron v0.19.0 (*)
+│   │   │   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   │   │   ├── smallvec feature "const_generics" (*)
+│   │   │   │   │   │   ├── smallvec feature "const_new" (*)
+│   │   │   │   │   │   ├── smallvec feature "default" (*)
+│   │   │   │   │   │   ├── smallvec feature "union" (*)
+│   │   │   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   │   │   ├── itertools feature "use_alloc" (*)
+│   │   │   │   │   │   ├── derive_more feature "add" (*)
+│   │   │   │   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   │   │   │   ├── derive_more feature "debug" (*)
+│   │   │   │   │   │   ├── derive_more feature "display" (*)
+│   │   │   │   │   │   ├── derive_more feature "from" (*)
+│   │   │   │   │   │   ├── derive_more feature "into" (*)
+│   │   │   │   │   │   ├── derive_more feature "mul" (*)
+│   │   │   │   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   │   │   │   ├── derive_more feature "not" (*)
+│   │   │   │   │   │   ├── downcast-rs feature "default" (*)
+│   │   │   │   │   │   └── hi_sparse_bitset feature "default"
+│   │   │   │   │   │       ├── hi_sparse_bitset v0.9.0
+│   │   │   │   │   │       │   └── wide feature "default"
+│   │   │   │   │   │       │       ├── wide v1.8.0 (*)
+│   │   │   │   │   │       │       └── wide feature "std"
+│   │   │   │   │   │       │           └── wide v1.8.0 (*)
+│   │   │   │   │   │       └── hi_sparse_bitset feature "simd"
+│   │   │   │   │   │           └── hi_sparse_bitset v0.9.0 (*)
+│   │   │   │   │   └── cubecl-common feature "std" (*)
+│   │   │   │   ├── llvm-sys feature "default"
+│   │   │   │   │   └── llvm-sys v231.0.5
+│   │   │   │   │       └── libc feature "default" (*)
+│   │   │   │   │       [build-dependencies]
+│   │   │   │   │       ├── cc feature "default"
+│   │   │   │   │       │   └── cc v1.14.0
+│   │   │   │   │       │       ├── jobserver v0.1.35
+│   │   │   │   │       │       │   └── libc feature "default" (*)
+│   │   │   │   │       │       ├── libc v0.2.191
+│   │   │   │   │       │       ├── find-msvc-tools feature "default"
+│   │   │   │   │       │       │   └── find-msvc-tools v0.1.18
+│   │   │   │   │       │       └── shlex feature "default"
+│   │   │   │   │       │           ├── shlex v2.0.1
+│   │   │   │   │       │           └── shlex feature "std"
+│   │   │   │   │       │               └── shlex v2.0.1
+│   │   │   │   │       ├── semver feature "default" (*)
+│   │   │   │   │       ├── anyhow feature "default"
+│   │   │   │   │       │   ├── anyhow v1.0.103
+│   │   │   │   │       │   └── anyhow feature "std"
+│   │   │   │   │       │       └── anyhow v1.0.103
+│   │   │   │   │       ├── lazy_static feature "default"
+│   │   │   │   │       │   └── lazy_static v1.5.1
+│   │   │   │   │       └── regex-lite feature "default"
+│   │   │   │   │           ├── regex-lite v0.1.9
+│   │   │   │   │           ├── regex-lite feature "std"
+│   │   │   │   │           │   └── regex-lite v0.1.9
+│   │   │   │   │           └── regex-lite feature "string"
+│   │   │   │   │               └── regex-lite v0.1.9
+│   │   │   │   ├── llvm-sys feature "disable-alltargets-init"
+│   │   │   │   │   └── llvm-sys v231.0.5 (*)
+│   │   │   │   ├── llvm-sys feature "no-llvm-linking"
+│   │   │   │   │   └── llvm-sys v231.0.5 (*)
+│   │   │   │   └── pliron-llvm feature "llvm-sys"
+│   │   │   │       ├── pliron-llvm v0.19.0
+│   │   │   │       │   ├── pliron v0.19.0 (*)
+│   │   │   │       │   ├── bitflags feature "default" (*)
+│   │   │   │       │   ├── log feature "default" (*)
+│   │   │   │       │   ├── thiserror feature "default" (*)
+│   │   │   │       │   └── llvm-sys feature "default" (*)
+│   │   │   │       └── pliron-llvm feature "std"
+│   │   │   │           ├── pliron-llvm v0.19.0 (*)
+│   │   │   │           ├── bitflags feature "std"
+│   │   │   │           │   └── bitflags v2.13.2 (*)
+│   │   │   │           └── pliron feature "std" (*)
+│   │   │   │   [build-dependencies]
+│   │   │   │   ├── cc feature "default" (*)
+│   │   │   │   └── tracel-llvm-bundler feature "default"
+│   │   │   │       └── tracel-llvm-bundler v23.1.0-4
+│   │   │   │           ├── cc feature "default" (*)
+│   │   │   │           ├── walkdir feature "default"
+│   │   │   │           │   └── walkdir v2.5.1
+│   │   │   │           │       └── same-file feature "default"
+│   │   │   │           │           └── same-file v1.0.6
+│   │   │   │           ├── anyhow feature "default" (*)
+│   │   │   │           ├── constcat feature "default"
+│   │   │   │           │   └── constcat v0.6.1
+│   │   │   │           ├── dirs feature "default"
+│   │   │   │           │   └── dirs v6.0.0
+│   │   │   │           │       └── dirs-sys feature "default"
+│   │   │   │           │           └── dirs-sys v0.5.0
+│   │   │   │           │               ├── libc feature "default" (*)
+│   │   │   │           │               └── option-ext feature "default"
+│   │   │   │           │                   └── option-ext v0.2.0
+│   │   │   │           ├── liblzma feature "default"
+│   │   │   │           │   ├── liblzma v0.4.9
+│   │   │   │           │   │   └── liblzma-sys v0.4.11
+│   │   │   │           │   │       └── libc feature "default" (*)
+│   │   │   │           │   │       [build-dependencies]
+│   │   │   │           │   │       ├── cc feature "default" (*)
+│   │   │   │           │   │       ├── cc feature "parallel"
+│   │   │   │           │   │       │   └── cc v1.14.0 (*)
+│   │   │   │           │   │       └── pkg-config feature "default"
+│   │   │   │           │   │           └── pkg-config v0.3.34
+│   │   │   │           │   └── liblzma feature "bindgen"
+│   │   │   │           │       ├── liblzma v0.4.9 (*)
+│   │   │   │           │       └── liblzma-sys feature "bindgen"
+│   │   │   │           │           └── liblzma-sys v0.4.11 (*)
+│   │   │   │           ├── liblzma feature "parallel"
+│   │   │   │           │   ├── liblzma v0.4.9 (*)
+│   │   │   │           │   └── liblzma-sys feature "parallel"
+│   │   │   │           │       └── liblzma-sys v0.4.11 (*)
+│   │   │   │           ├── liblzma feature "static"
+│   │   │   │           │   ├── liblzma v0.4.9 (*)
+│   │   │   │           │   └── liblzma-sys feature "static"
+│   │   │   │           │       └── liblzma-sys v0.4.11 (*)
+│   │   │   │           ├── sha2 feature "default"
+│   │   │   │           │   ├── sha2 v0.10.9
+│   │   │   │           │   │   ├── cfg-if feature "default" (*)
+│   │   │   │           │   │   ├── cpufeatures feature "default"
+│   │   │   │           │   │   │   └── cpufeatures v0.2.17
+│   │   │   │           │   │   └── digest feature "default"
+│   │   │   │           │   │       ├── digest v0.10.7
+│   │   │   │           │   │       │   ├── block-buffer feature "default"
+│   │   │   │           │   │       │   │   └── block-buffer v0.10.4
+│   │   │   │           │   │       │   │       └── generic-array feature "default"
+│   │   │   │           │   │       │   │           └── generic-array v0.14.7
+│   │   │   │           │   │       │   │               └── typenum feature "default"
+│   │   │   │           │   │       │   │                   └── typenum v1.20.1
+│   │   │   │           │   │       │   │               [build-dependencies]
+│   │   │   │           │   │       │   │               └── version_check feature "default" (*)
+│   │   │   │           │   │       │   └── crypto-common feature "default"
+│   │   │   │           │   │       │       └── crypto-common v0.1.7
+│   │   │   │           │   │       │           ├── generic-array feature "default" (*)
+│   │   │   │           │   │       │           ├── generic-array feature "more_lengths"
+│   │   │   │           │   │       │           │   └── generic-array v0.14.7 (*)
+│   │   │   │           │   │       │           └── typenum feature "default" (*)
+│   │   │   │           │   │       └── digest feature "core-api"
+│   │   │   │           │   │           ├── digest v0.10.7 (*)
+│   │   │   │           │   │           └── digest feature "block-buffer"
+│   │   │   │           │   │               └── digest v0.10.7 (*)
+│   │   │   │           │   └── sha2 feature "std"
+│   │   │   │           │       ├── sha2 v0.10.9 (*)
+│   │   │   │           │       └── digest feature "std"
+│   │   │   │           │           ├── digest v0.10.7 (*)
+│   │   │   │           │           ├── digest feature "alloc"
+│   │   │   │           │           │   └── digest v0.10.7 (*)
+│   │   │   │           │           └── crypto-common feature "std"
+│   │   │   │           │               └── crypto-common v0.1.7 (*)
+│   │   │   │           └── tar feature "default"
+│   │   │   │               ├── tar v0.4.46
+│   │   │   │               │   ├── libc feature "default" (*)
+│   │   │   │               │   ├── filetime feature "default"
+│   │   │   │               │   │   └── filetime v0.2.30
+│   │   │   │               │   │       ├── libc feature "default" (*)
+│   │   │   │               │   │       └── cfg-if feature "default" (*)
+│   │   │   │               │   └── xattr feature "default"
+│   │   │   │               │       ├── xattr v1.7.0
+│   │   │   │               │       │   ├── rustix feature "fs"
+│   │   │   │               │       │   │   └── rustix v1.1.6
+│   │   │   │               │       │   │       ├── bitflags v2.13.2
+│   │   │   │               │       │   │       ├── linux-raw-sys feature "auxvec"
+│   │   │   │               │       │   │       │   └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   │       ├── linux-raw-sys feature "elf"
+│   │   │   │               │       │   │       │   └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   │       ├── linux-raw-sys feature "errno"
+│   │   │   │               │       │   │       │   └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   │       ├── linux-raw-sys feature "general"
+│   │   │   │               │       │   │       │   └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   │       ├── linux-raw-sys feature "ioctl"
+│   │   │   │               │       │   │       │   └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   │       └── linux-raw-sys feature "no_std"
+│   │   │   │               │       │   │           └── linux-raw-sys v0.12.1
+│   │   │   │               │       │   └── rustix feature "std"
+│   │   │   │               │       │       ├── rustix v1.1.6 (*)
+│   │   │   │               │       │       ├── rustix feature "alloc"
+│   │   │   │               │       │       │   └── rustix v1.1.6 (*)
+│   │   │   │               │       │       └── bitflags feature "std"
+│   │   │   │               │       │           └── bitflags v2.13.2
+│   │   │   │               │       └── xattr feature "unsupported"
+│   │   │   │               │           └── xattr v1.7.0 (*)
+│   │   │   │               └── tar feature "xattr"
+│   │   │   │                   └── tar v0.4.46 (*)
+│   │   │   │           [build-dependencies]
+│   │   │   │           ├── walkdir feature "default" (*)
+│   │   │   │           ├── bytes feature "default" (*)
+│   │   │   │           ├── anyhow feature "default" (*)
+│   │   │   │           ├── constcat feature "default" (*)
+│   │   │   │           ├── dirs feature "default" (*)
+│   │   │   │           ├── liblzma feature "default" (*)
+│   │   │   │           ├── liblzma feature "parallel" (*)
+│   │   │   │           ├── liblzma feature "static" (*)
+│   │   │   │           ├── serde feature "default"
+│   │   │   │           │   ├── serde v1.0.230
+│   │   │   │           │   │   ├── serde_derive feature "default" (*)
+│   │   │   │           │   │   └── serde_core feature "result"
+│   │   │   │           │   │       └── serde_core v1.0.230
+│   │   │   │           │   └── serde feature "std"
+│   │   │   │           │       ├── serde v1.0.230 (*)
+│   │   │   │           │       └── serde_core feature "std"
+│   │   │   │           │           └── serde_core v1.0.230
+│   │   │   │           ├── serde feature "derive"
+│   │   │   │           │   ├── serde v1.0.230 (*)
+│   │   │   │           │   └── serde feature "serde_derive"
+│   │   │   │           │       └── serde v1.0.230 (*)
+│   │   │   │           ├── serde_json feature "default"
+│   │   │   │           │   ├── serde_json v1.0.157
+│   │   │   │           │   │   ├── memchr v2.8.4
+│   │   │   │           │   │   ├── serde_core v1.0.230
+│   │   │   │           │   │   ├── itoa feature "default" (*)
+│   │   │   │           │   │   └── zmij feature "default" (*)
+│   │   │   │           │   └── serde_json feature "std"
+│   │   │   │           │       ├── serde_json v1.0.157 (*)
+│   │   │   │           │       ├── memchr feature "std" (*)
+│   │   │   │           │       └── serde_core feature "std" (*)
+│   │   │   │           ├── sha2 feature "default" (*)
+│   │   │   │           ├── tar feature "default" (*)
+│   │   │   │           └── ureq feature "rustls"
+│   │   │   │               ├── ureq v3.6.0
+│   │   │   │               │   ├── webpki-roots v1.0.12
+│   │   │   │               │   │   └── rustls-pki-types v1.16.0
+│   │   │   │               │   │       └── zeroize feature "default"
+│   │   │   │               │   │           ├── zeroize v1.9.2
+│   │   │   │               │   │           └── zeroize feature "alloc"
+│   │   │   │               │   │               └── zeroize v1.9.2
+│   │   │   │               │   ├── percent-encoding feature "default"
+│   │   │   │               │   │   ├── percent-encoding v2.3.2
+│   │   │   │               │   │   └── percent-encoding feature "std"
+│   │   │   │               │   │       ├── percent-encoding v2.3.2
+│   │   │   │               │   │       └── percent-encoding feature "alloc"
+│   │   │   │               │   │           └── percent-encoding v2.3.2
+│   │   │   │               │   ├── base64 feature "std"
+│   │   │   │               │   │   ├── base64 v0.23.1
+│   │   │   │               │   │   └── base64 feature "alloc"
+│   │   │   │               │   │       └── base64 v0.23.1
+│   │   │   │               │   ├── log feature "default"
+│   │   │   │               │   │   └── log v0.4.35
+│   │   │   │               │   ├── rustls feature "logging"
+│   │   │   │               │   │   ├── rustls v0.23.49
+│   │   │   │               │   │   │   ├── aws-lc-rs v1.20.0
+│   │   │   │               │   │   │   │   ├── aws-lc-sys v0.48.0
+│   │   │   │               │   │   │   │   │   [build-dependencies]
+│   │   │   │               │   │   │   │   │   ├── cc feature "default" (*)
+│   │   │   │               │   │   │   │   │   ├── cc feature "parallel" (*)
+│   │   │   │               │   │   │   │   │   ├── pkg-config feature "default" (*)
+│   │   │   │               │   │   │   │   │   ├── cmake feature "default"
+│   │   │   │               │   │   │   │   │   │   └── cmake v0.1.58
+│   │   │   │               │   │   │   │   │   │       └── cc feature "default" (*)
+│   │   │   │               │   │   │   │   │   └── dunce feature "default"
+│   │   │   │               │   │   │   │   │       └── dunce v1.0.5
+│   │   │   │               │   │   │   │   └── zeroize feature "default" (*)
+│   │   │   │               │   │   │   ├── subtle v2.6.1
+│   │   │   │               │   │   │   ├── log feature "default" (*)
+│   │   │   │               │   │   │   ├── zeroize feature "default" (*)
+│   │   │   │               │   │   │   ├── once_cell feature "alloc"
+│   │   │   │               │   │   │   │   ├── once_cell v1.21.4
+│   │   │   │               │   │   │   │   └── once_cell feature "race"
+│   │   │   │               │   │   │   │       └── once_cell v1.21.4
+│   │   │   │               │   │   │   ├── once_cell feature "race" (*)
+│   │   │   │               │   │   │   ├── rustls-pki-types feature "alloc"
+│   │   │   │               │   │   │   │   └── rustls-pki-types v1.16.0 (*)
+│   │   │   │               │   │   │   ├── rustls-pki-types feature "default"
+│   │   │   │               │   │   │   │   ├── rustls-pki-types v1.16.0 (*)
+│   │   │   │               │   │   │   │   └── rustls-pki-types feature "alloc" (*)
+│   │   │   │               │   │   │   └── rustls-webpki feature "alloc"
+│   │   │   │               │   │   │       ├── rustls-webpki v0.103.17
+│   │   │   │               │   │   │       │   ├── aws-lc-rs v1.20.0 (*)
+│   │   │   │               │   │   │       │   ├── rustls-pki-types v1.16.0 (*)
+│   │   │   │               │   │   │       │   └── untrusted feature "default"
+│   │   │   │               │   │   │       │       └── untrusted v0.9.0
+│   │   │   │               │   │   │       └── rustls-pki-types feature "alloc" (*)
+│   │   │   │               │   │   └── rustls feature "log"
+│   │   │   │               │   │       └── rustls v0.23.49 (*)
+│   │   │   │               │   ├── rustls feature "std"
+│   │   │   │               │   │   ├── rustls v0.23.49 (*)
+│   │   │   │               │   │   ├── once_cell feature "std"
+│   │   │   │               │   │   │   ├── once_cell v1.21.4
+│   │   │   │               │   │   │   └── once_cell feature "alloc" (*)
+│   │   │   │               │   │   ├── rustls-pki-types feature "std"
+│   │   │   │               │   │   │   ├── rustls-pki-types v1.16.0 (*)
+│   │   │   │               │   │   │   └── rustls-pki-types feature "alloc" (*)
+│   │   │   │               │   │   └── rustls-webpki feature "std"
+│   │   │   │               │   │       ├── rustls-webpki v0.103.17 (*)
+│   │   │   │               │   │       ├── rustls-pki-types feature "std" (*)
+│   │   │   │               │   │       └── rustls-webpki feature "alloc" (*)
+│   │   │   │               │   ├── rustls feature "tls12"
+│   │   │   │               │   │   └── rustls v0.23.49 (*)
+│   │   │   │               │   ├── rustls-pki-types feature "std" (*)
+│   │   │   │               │   ├── ureq-proto feature "client"
+│   │   │   │               │   │   └── ureq-proto v0.7.2
+│   │   │   │               │   │       ├── httparse v1.10.1
+│   │   │   │               │   │       ├── base64 feature "std" (*)
+│   │   │   │               │   │       ├── log feature "default" (*)
+│   │   │   │               │   │       └── http feature "std"
+│   │   │   │               │   │           └── http v1.6.0
+│   │   │   │               │   │               ├── itoa feature "default" (*)
+│   │   │   │               │   │               └── bytes feature "default" (*)
+│   │   │   │               │   └── utf8-zero feature "default"
+│   │   │   │               │       ├── utf8-zero v0.8.1
+│   │   │   │               │       └── utf8-zero feature "std"
+│   │   │   │               │           └── utf8-zero v0.8.1
+│   │   │   │               ├── ureq feature "_aws-lc-rs"
+│   │   │   │               │   ├── ureq v3.6.0 (*)
+│   │   │   │               │   └── rustls feature "aws-lc-rs"
+│   │   │   │               │       ├── rustls v0.23.49 (*)
+│   │   │   │               │       └── rustls feature "aws_lc_rs"
+│   │   │   │               │           ├── rustls v0.23.49 (*)
+│   │   │   │               │           ├── rustls feature "aws-lc-rs" (*)
+│   │   │   │               │           ├── aws-lc-rs feature "aws-lc-sys"
+│   │   │   │               │           │   └── aws-lc-rs v1.20.0 (*)
+│   │   │   │               │           ├── aws-lc-rs feature "prebuilt-nasm"
+│   │   │   │               │           │   ├── aws-lc-rs v1.20.0 (*)
+│   │   │   │               │           │   └── aws-lc-sys feature "prebuilt-nasm"
+│   │   │   │               │           │       └── aws-lc-sys v0.48.0 (*)
+│   │   │   │               │           └── rustls-webpki feature "aws-lc-rs"
+│   │   │   │               │               ├── rustls-webpki v0.103.17 (*)
+│   │   │   │               │               ├── aws-lc-rs feature "aws-lc-sys" (*)
+│   │   │   │               │               ├── aws-lc-rs feature "prebuilt-nasm" (*)
+│   │   │   │               │               └── rustls-webpki feature "aws-lc-rs" (*)
+│   │   │   │               ├── ureq feature "rustls-no-provider"
+│   │   │   │               │   ├── ureq v3.6.0 (*)
+│   │   │   │               │   ├── ureq feature "_rustls"
+│   │   │   │               │   │   └── ureq v3.6.0 (*)
+│   │   │   │               │   └── ureq feature "_tls"
+│   │   │   │               │       └── ureq v3.6.0 (*)
+│   │   │   │               └── ureq feature "rustls-webpki-roots"
+│   │   │   │                   └── ureq v3.6.0 (*)
+│   │   │   ├── cubecl-std v0.11.4
+│   │   │   │   ├── cubecl-core v0.11.4 (*)
+│   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   ├── cubecl-runtime v0.11.4 (*)
+│   │   │   │   ├── half feature "alloc" (*)
+│   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   ├── half feature "serde" (*)
+│   │   │   │   ├── num-traits feature "libm" (*)
+│   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   ├── cubecl-common feature "fp4" (*)
+│   │   │   │   ├── cubecl-common feature "fp8" (*)
+│   │   │   │   ├── cubecl-common feature "hash" (*)
+│   │   │   │   ├── spin feature "default" (*)
+│   │   │   │   ├── spin feature "lazylock" (*)
+│   │   │   │   ├── spin feature "mutex" (*)
+│   │   │   │   ├── spin feature "spin_mutex" (*)
+│   │   │   │   ├── variadics_please feature "default" (*)
+│   │   │   │   └── paste feature "default" (*)
+│   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   ├── log v0.4.35
+│   │   │   ├── libc feature "default" (*)
+│   │   │   ├── bytemuck feature "default" (*)
+│   │   │   ├── crossbeam-utils feature "default"
+│   │   │   │   ├── crossbeam-utils v0.8.23
+│   │   │   │   └── crossbeam-utils feature "std"
+│   │   │   │       └── crossbeam-utils v0.8.23
+│   │   │   ├── cubecl-common feature "std" (*)
+│   │   │   ├── spin feature "default" (*)
+│   │   │   ├── spin feature "lazylock" (*)
+│   │   │   ├── spin feature "mutex" (*)
+│   │   │   ├── spin feature "spin_mutex" (*)
+│   │   │   ├── cubecl-core feature "std" (*)
+│   │   │   ├── pliron feature "std" (*)
+│   │   │   ├── cubecl-server feature "std"
+│   │   │   │   ├── cubecl-server v0.11.4
+│   │   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   │   ├── cubecl-runtime v0.11.4 (*)
+│   │   │   │   │   ├── cubecl-zspace v0.11.4 (*)
+│   │   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   │   ├── foldhash v0.2.0
+│   │   │   │   │   ├── log v0.4.35
+│   │   │   │   │   ├── pliron v0.19.0 (*)
+│   │   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   │   ├── cfg-if feature "default" (*)
+│   │   │   │   │   ├── serde feature "alloc" (*)
+│   │   │   │   │   ├── serde feature "derive" (*)
+│   │   │   │   │   ├── serde_json feature "std" (*)
+│   │   │   │   │   ├── smallvec feature "const_generics" (*)
+│   │   │   │   │   ├── smallvec feature "const_new" (*)
+│   │   │   │   │   ├── smallvec feature "default" (*)
+│   │   │   │   │   ├── smallvec feature "union" (*)
+│   │   │   │   │   ├── hashbrown feature "default" (*)
+│   │   │   │   │   ├── itertools feature "use_alloc" (*)
+│   │   │   │   │   ├── cubecl-common feature "hash" (*)
+│   │   │   │   │   ├── cubecl-common feature "serde" (*)
+│   │   │   │   │   ├── derive_more feature "add" (*)
+│   │   │   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   │   │   ├── derive_more feature "debug" (*)
+│   │   │   │   │   ├── derive_more feature "display" (*)
+│   │   │   │   │   ├── derive_more feature "eq" (*)
+│   │   │   │   │   ├── derive_more feature "from" (*)
+│   │   │   │   │   ├── derive_more feature "into" (*)
+│   │   │   │   │   ├── derive_more feature "mul" (*)
+│   │   │   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   │   │   ├── derive_more feature "not" (*)
+│   │   │   │   │   ├── cubecl-ir feature "serde" (*)
+│   │   │   │   │   ├── buildid feature "default" (*)
+│   │   │   │   │   └── futures-util feature "alloc" (*)
+│   │   │   │   │   [build-dependencies]
+│   │   │   │   │   └── cfg_aliases feature "default" (*)
+│   │   │   │   ├── thiserror feature "std" (*)
+│   │   │   │   ├── cubecl-common feature "std" (*)
+│   │   │   │   ├── cubecl-environment feature "std" (*)
+│   │   │   │   └── cubecl-runtime feature "std" (*)
+│   │   │   ├── cubecl-server feature "storage-bytes"
+│   │   │   │   └── cubecl-server v0.11.4 (*)
+│   │   │   └── sysinfo feature "default"
+│   │   │       ├── sysinfo v0.39.6
+│   │   │       │   ├── libc feature "default" (*)
+│   │   │       │   └── memchr feature "default" (*)
+│   │   │       ├── sysinfo feature "component"
+│   │   │       │   └── sysinfo v0.39.6 (*)
+│   │   │       ├── sysinfo feature "disk"
+│   │   │       │   └── sysinfo v0.39.6 (*)
+│   │   │       ├── sysinfo feature "network"
+│   │   │       │   └── sysinfo v0.39.6 (*)
+│   │   │       ├── sysinfo feature "system"
+│   │   │       │   └── sysinfo v0.39.6 (*)
+│   │   │       └── sysinfo feature "user"
+│   │   │           └── sysinfo v0.39.6 (*)
+│   │   ├── cubecl-cuda v0.11.4
+│   │   │   ├── cubecl-cpp v0.11.4
+│   │   │   │   ├── cubecl-common v0.11.4 (*)
+│   │   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   │   ├── cubecl-opt v0.11.4 (*)
+│   │   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   │   ├── log v0.4.35
+│   │   │   │   ├── pliron v0.19.0 (*)
+│   │   │   │   ├── thiserror v2.0.21 (*)
+│   │   │   │   ├── half feature "alloc" (*)
+│   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   ├── half feature "serde" (*)
+│   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   ├── num-traits feature "libm" (*)
+│   │   │   │   ├── itertools feature "use_alloc" (*)
+│   │   │   │   ├── derive_more feature "add" (*)
+│   │   │   │   ├── derive_more feature "add_assign" (*)
+│   │   │   │   ├── derive_more feature "debug" (*)
+│   │   │   │   ├── derive_more feature "display" (*)
+│   │   │   │   ├── derive_more feature "from" (*)
+│   │   │   │   ├── derive_more feature "into" (*)
+│   │   │   │   ├── derive_more feature "mul" (*)
+│   │   │   │   ├── derive_more feature "mul_assign" (*)
+│   │   │   │   ├── derive_more feature "not" (*)
+│   │   │   │   ├── cubecl-core feature "amd" (*)
+│   │   │   │   ├── cubecl-runtime feature "channel-mutex"
+│   │   │   │   │   └── cubecl-runtime v0.11.4 (*)
+│   │   │   │   ├── paste feature "default" (*)
+│   │   │   │   └── sanitize-filename feature "default"
+│   │   │   │       └── sanitize-filename v0.6.0
+│   │   │   │           ├── regex feature "std" (*)
+│   │   │   │           └── regex feature "unicode-case" (*)
+│   │   │   ├── cubecl-environment v0.11.4 (*)
+│   │   │   ├── derive-new v0.7.0 (proc-macro) (*)
+│   │   │   ├── log v0.4.35
+│   │   │   ├── half feature "alloc" (*)
+│   │   │   ├── half feature "num-traits" (*)
+│   │   │   ├── half feature "serde" (*)
+│   │   │   ├── bytemuck feature "default" (*)
+│   │   │   ├── serde feature "alloc" (*)
+│   │   │   ├── serde feature "derive" (*)
+│   │   │   ├── cubecl-common feature "hash" (*)
+│   │   │   ├── cubecl-core feature "nvidia"
+│   │   │   │   ├── cubecl-core v0.11.4 (*)
+│   │   │   │   └── cubecl-ir feature "nvidia"
+│   │   │   │       └── cubecl-ir v0.11.4 (*)
+│   │   │   ├── cubecl-monitoring feature "gpu-engine-counters"
+│   │   │   │   ├── cubecl-monitoring v0.11.4 (*)
+│   │   │   │   └── cubecl-monitoring feature "std"
+│   │   │   │       └── cubecl-monitoring v0.11.4 (*)
+│   │   │   ├── cubecl-monitoring feature "nvml"
+│   │   │   │   ├── cubecl-monitoring v0.11.4 (*)
+│   │   │   │   └── cubecl-monitoring feature "std" (*)
+│   │   │   ├── cubecl-llvm feature "nvptx"
+│   │   │   │   ├── cubecl-llvm v0.11.4 (*)
+│   │   │   │   └── cubecl-core feature "nvidia" (*)
+│   │   │   ├── cubecl-llvm feature "std"
+│   │   │   │   ├── cubecl-llvm v0.11.4 (*)
+│   │   │   │   ├── cubecl-core feature "std" (*)
+│   │   │   │   └── cubecl-runtime feature "std" (*)
+│   │   │   ├── cubecl-server feature "std" (*)
+│   │   │   ├── cudarc feature "cuda-version-from-build-system"
+│   │   │   │   └── cudarc v0.19.10
+│   │   │   │       └── libloading feature "default"
+│   │   │   │           ├── libloading v0.9.1
+│   │   │   │           │   └── cfg-if feature "default" (*)
+│   │   │   │           └── libloading feature "std"
+│   │   │   │               └── libloading v0.9.1 (*)
+│   │   │   ├── cudarc feature "driver"
+│   │   │   │   └── cudarc v0.19.10 (*)
+│   │   │   ├── cudarc feature "fallback-dynamic-loading"
+│   │   │   │   └── cudarc v0.19.10 (*)
+│   │   │   ├── cudarc feature "fallback-latest"
+│   │   │   │   └── cudarc v0.19.10 (*)
+│   │   │   ├── cudarc feature "nccl"
+│   │   │   │   ├── cudarc v0.19.10 (*)
+│   │   │   │   └── cudarc feature "nccl-02030"
+│   │   │   │       ├── cudarc v0.19.10 (*)
+│   │   │   │       └── cudarc feature "driver" (*)
+│   │   │   ├── cudarc feature "nvrtc"
+│   │   │   │   └── cudarc v0.19.10 (*)
+│   │   │   └── cudarc feature "std"
+│   │   │       └── cudarc v0.19.10 (*)
+│   │   │   [build-dependencies]
+│   │   │   ├── cudarc feature "cuda-version-from-build-system" (*)
+│   │   │   ├── cudarc feature "driver" (*)
+│   │   │   ├── cudarc feature "fallback-dynamic-loading" (*)
+│   │   │   ├── cudarc feature "fallback-latest" (*)
+│   │   │   ├── cudarc feature "nccl" (*)
+│   │   │   ├── cudarc feature "nvrtc" (*)
+│   │   │   └── cudarc feature "std" (*)
+│   │   ├── cubecl-environment v0.11.4 (*)
+│   │   ├── cubecl-ir v0.11.4 (*)
+│   │   ├── cubecl-runtime v0.11.4 (*)
+│   │   ├── half feature "alloc" (*)
+│   │   ├── half feature "num-traits" (*)
+│   │   ├── half feature "serde" (*)
+│   │   └── cubecl-std feature "default"
+│   │       └── cubecl-std v0.11.4 (*)
+│   ├── derive-new v0.7.0 (proc-macro) (*)
+│   ├── enumset v1.1.15
+│   │   └── enumset_derive feature "default"
+│   │       └── enumset_derive v0.15.1 (proc-macro)
+│   │           ├── darling v0.21.3
+│   │           │   ├── darling_core feature "default"
+│   │           │   │   └── darling_core v0.21.3
+│   │           │   │       ├── proc-macro2 feature "default" (*)
+│   │           │   │       ├── quote feature "default" (*)
+│   │           │   │       ├── syn feature "default" (*)
+│   │           │   │       ├── syn feature "extra-traits" (*)
+│   │           │   │       ├── syn feature "full" (*)
+│   │           │   │       ├── ident_case feature "default" (*)
+│   │           │   │       └── fnv feature "default" (*)
+│   │           │   └── darling_macro feature "default"
+│   │           │       └── darling_macro v0.21.3 (proc-macro)
+│   │           │           ├── quote feature "default" (*)
+│   │           │           ├── syn feature "default" (*)
+│   │           │           └── darling_core feature "default" (*)
+│   │           ├── proc-macro2 feature "default" (*)
+│   │           ├── quote feature "default" (*)
+│   │           └── syn feature "default" (*)
+│   ├── rand_distr v0.6.0 (*)
+│   ├── num-traits feature "libm" (*)
+│   ├── serde feature "alloc" (*)
+│   ├── serde feature "derive" (*)
+│   ├── hashbrown feature "default" (*)
+│   ├── oneshot feature "default"
+│   │   └── oneshot v0.2.1
+│   ├── rand feature "std_rng" (*)
+│   ├── spin feature "default" (*)
+│   ├── spin feature "mutex" (*)
+│   ├── spin feature "portable-atomic" (*)
+│   └── spin feature "spin_mutex" (*)
+├── burn-ir v0.22.1
+│   ├── burn-backend v0.22.1 (*)
+│   ├── burn-std v0.22.1 (*)
+│   ├── serde feature "alloc" (*)
+│   ├── serde feature "derive" (*)
+│   └── hashbrown feature "default" (*)
+├── burn-std v0.22.1 (*)
+├── half feature "alloc" (*)
+├── half feature "num-traits" (*)
+├── half feature "serde" (*)
+├── bytemuck feature "default" (*)
+├── num-traits feature "libm" (*)
+├── libm feature "default" (*)
+├── gemm feature "f16"
+│   ├── gemm v0.19.0
+│   │   ├── gemm-c32 v0.19.0
+│   │   │   ├── gemm-common v0.19.0
+│   │   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   │   ├── pulp v0.22.3
+│   │   │   │   │   ├── libm v0.2.16
+│   │   │   │   │   ├── pulp-wasm-simd-flag v0.1.1
+│   │   │   │   │   ├── raw-cpuid v11.6.0
+│   │   │   │   │   │   └── bitflags feature "default" (*)
+│   │   │   │   │   ├── bytemuck feature "aarch64_simd"
+│   │   │   │   │   │   └── bytemuck v1.25.2 (*)
+│   │   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   │   ├── bytemuck feature "wasm_simd"
+│   │   │   │   │   │   └── bytemuck v1.25.2 (*)
+│   │   │   │   │   ├── cfg-if feature "default" (*)
+│   │   │   │   │   ├── num-complex feature "bytemuck" (*)
+│   │   │   │   │   ├── paste feature "default" (*)
+│   │   │   │   │   └── reborrow feature "default"
+│   │   │   │   │       └── reborrow v0.5.5
+│   │   │   │   │   [build-dependencies]
+│   │   │   │   │   └── version_check feature "default" (*)
+│   │   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   │   ├── half feature "bytemuck" (*)
+│   │   │   │   ├── half feature "num-traits" (*)
+│   │   │   │   ├── bytemuck feature "default" (*)
+│   │   │   │   ├── libm feature "default" (*)
+│   │   │   │   ├── once_cell feature "alloc" (*)
+│   │   │   │   ├── once_cell feature "race" (*)
+│   │   │   │   ├── paste feature "default" (*)
+│   │   │   │   ├── dyn-stack feature "alloc"
+│   │   │   │   │   └── dyn-stack v0.13.2
+│   │   │   │   │       ├── bytemuck feature "default" (*)
+│   │   │   │   │       └── dyn-stack-macros feature "default"
+│   │   │   │   │           └── dyn-stack-macros v0.1.3 (proc-macro)
+│   │   │   │   └── seq-macro feature "default"
+│   │   │   │       └── seq-macro v0.3.6 (proc-macro)
+│   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   ├── paste feature "default" (*)
+│   │   │   ├── dyn-stack feature "alloc" (*)
+│   │   │   └── seq-macro feature "default" (*)
+│   │   ├── gemm-c64 v0.19.0
+│   │   │   ├── gemm-common v0.19.0 (*)
+│   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   ├── paste feature "default" (*)
+│   │   │   ├── dyn-stack feature "alloc" (*)
+│   │   │   └── seq-macro feature "default" (*)
+│   │   ├── gemm-common v0.19.0 (*)
+│   │   ├── gemm-f16 v0.19.0
+│   │   │   ├── gemm-f32 v0.19.0
+│   │   │   │   ├── gemm-common v0.19.0 (*)
+│   │   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   │   ├── paste feature "default" (*)
+│   │   │   │   ├── dyn-stack feature "alloc" (*)
+│   │   │   │   └── seq-macro feature "default" (*)
+│   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   ├── half feature "bytemuck" (*)
+│   │   │   ├── half feature "num-traits" (*)
+│   │   │   ├── paste feature "default" (*)
+│   │   │   ├── dyn-stack feature "alloc" (*)
+│   │   │   ├── gemm-common feature "f16"
+│   │   │   │   ├── gemm-common v0.19.0 (*)
+│   │   │   │   └── gemm-common feature "half"
+│   │   │   │       └── gemm-common v0.19.0 (*)
+│   │   │   └── seq-macro feature "default" (*)
+│   │   ├── gemm-f32 v0.19.0 (*)
+│   │   ├── gemm-f64 v0.19.0
+│   │   │   ├── gemm-common v0.19.0 (*)
+│   │   │   ├── num-complex v0.4.6 (*)
+│   │   │   ├── num-traits v0.2.19 (*)
+│   │   │   ├── raw-cpuid v11.6.0 (*)
+│   │   │   ├── paste feature "default" (*)
+│   │   │   ├── dyn-stack feature "alloc" (*)
+│   │   │   └── seq-macro feature "default" (*)
+│   │   ├── num-complex v0.4.6 (*)
+│   │   ├── num-traits v0.2.19 (*)
+│   │   ├── raw-cpuid v11.6.0 (*)
+│   │   ├── paste feature "default" (*)
+│   │   ├── dyn-stack feature "alloc" (*)
+│   │   └── seq-macro feature "default" (*)
+│   ├── gemm feature "gemm-f16"
+│   │   └── gemm v0.19.0 (*)
+│   └── gemm-common feature "f16" (*)
+└── macerator feature "default"
+    ├── macerator v0.5.2
+    │   ├── half feature "bytemuck" (*)
+    │   ├── half feature "num-traits" (*)
+    │   ├── bytemuck feature "aarch64_simd" (*)
+    │   ├── bytemuck feature "avx512_simd" (*)
+    │   ├── bytemuck feature "default" (*)
+    │   ├── bytemuck feature "min_const_generics"
+    │   │   └── bytemuck v1.25.2 (*)
+    │   ├── bytemuck feature "wasm_simd" (*)
+    │   ├── num-traits feature "libm" (*)
+    │   ├── paste feature "default" (*)
+    │   ├── macerator-macros feature "default"
+    │   │   └── macerator-macros v0.3.2 (proc-macro)
+    │   │       ├── proc-macro2 feature "default" (*)
+    │   │       ├── quote feature "default" (*)
+    │   │       ├── syn feature "default" (*)
+    │   │       ├── syn feature "full" (*)
+    │   │       └── darling feature "default" (*)
+    │   └── moddef feature "default"
+    │       └── moddef v0.3.0
+    │   [build-dependencies]
+    │   └── cfg_aliases feature "default" (*)
+    ├── macerator feature "avx512"
+    │   └── macerator v0.5.2 (*)
+    ├── macerator feature "fp16"
+    │   └── macerator v0.5.2 (*)
+    └── macerator feature "std"
+        ├── macerator v0.5.2 (*)
+        ├── half feature "std"
+        │   ├── half v2.7.1 (*)
+        │   └── half feature "alloc" (*)
+        └── num-traits feature "std"
+            └── num-traits v0.2.19 (*)

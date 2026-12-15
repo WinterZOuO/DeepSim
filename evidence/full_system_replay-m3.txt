@@ -1,0 +1,14 @@
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads has been running for over 60 seconds
+test full_system_genetics_year_boundary has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash has been running for over 60 seconds
+full-system replay OK: hash=0x67097388f1ce6959 (10k x 250 ticks, twice)
+test full_system_replay_same_seed_same_hash ... ok
+full-system D2 OK: hash=0xfb64c589360b6256 (1 vs 4 threads, 4096 x 1000 ticks)
+test full_system_double_run_1_thread_vs_n_threads ... ok
+genetics year-boundary OK: hash=0xdf762605c404afba (128 x 100001 ticks)
+test full_system_genetics_year_boundary ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1023.20s
+

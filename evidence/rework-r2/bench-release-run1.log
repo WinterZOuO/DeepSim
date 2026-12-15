@@ -1,0 +1,36 @@
+run1 started 2026-12-14T23:33:27+00:00, binary: target/release/build/deepsim-app/a7b007d32bde5cf2/out/bench-a7b007d32bde5cf2 (thin-LTO build, exit=0 2026-12-14 22:51)
+Gnuplot not found, using plotters backend
+DREAM_H1_STEP_RELEASE tier=H1 batch=64 steps=50 mean=513.204µs p50=490.905µs p95=624.376µs max=902.522µs (pass line p95 < 5 ms/step, blueprint §4.7)
+DREAM_H2_STEP_RELEASE tier=H2 batch=128 steps=50 mean=1.444ms p50=1.408ms p95=1.742ms max=1.946ms (pass line p95 < 10 ms/step, blueprint §4.7)
+DREAM_ON_OFF_REPEAT rep=1 ticks=5000 off: mean=13.011ms p50=12.924ms p95=13.610ms | on: mean=12.881ms p50=12.760ms p95=13.771ms dream_steps=200 swaps=16 | growth mean=-1.00% p50=-1.27% p95=1.19%
+DREAM_ON_OFF_REPEAT rep=2 ticks=5000 off: mean=38.289ms p50=17.542ms p95=85.797ms | on: mean=39.976ms p50=19.891ms p95=86.750ms dream_steps=200 swaps=16 | growth mean=4.40% p50=13.39% p95=1.11%
+DREAM_ON_OFF_REPEAT rep=3 ticks=5000 off: mean=23.803ms p50=14.009ms p95=76.916ms | on: mean=18.511ms p50=13.090ms p95=40.948ms dream_steps=200 swaps=16 | growth mean=-22.23% p50=-6.56% p95=-46.76%
+DREAM_ON_OFF_RELEASE caliber=50k ticks=5000 repeats=3 median growth mean=-1.00% p50=-1.27% p95=1.11% (gate: median mean < 5% AND median p50 < 5%; p95 reported only, blueprint §4.7 rework R-3)
+Testing bench_iter_1k
+Success
+
+Testing bench_iter_100k
+Success
+
+Testing bench_spawn_despawn_1k
+Success
+
+Testing bench_migrate_1k_hecs
+Success
+
+Testing bench_wake_burst_dawn_10k
+Success
+
+Testing bench_flow_field_region
+Success
+
+Testing bench_flow_field_fullmap
+Success
+
+ASTAR_P95_RELEASE n=20000 mean=2129 ns p50=2193 ns p95=2855 ns p99=3535 ns max=391636 ns (pass line p95 <= 30 us)
+SIM_TICK_RELEASE caliber=10k ticks=200 mean=30.052ms p50=22.304ms p95=50.255ms max=76.309ms (pass line p95 <= 25 ms, sim part only)
+
+thread 'main' (14631) panicked at crates/deepsim-app/benches/bench.rs:365:9:
+sim tick p95 must be <= 25 ms (10k), got 50.255ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+exit=101

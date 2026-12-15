@@ -1,0 +1,13 @@
+# O-2 GPU 帧时间重测（阶段 3 收尾，2026-12-15）
+# 命令：cargo run --locked --offline -p deepsim-render --example gpu_probe_o2
+# （临时 example，跑完已删；探针函数 crates/deepsim-render/src/gpu.rs::probe_headless）
+# 机器：本机 4 核共享 VM，DISPLAY 未设，/dev/dri 不存在，无 NVIDIA 设备
+instance_created=true
+adapters_count=0
+fallback_adapter_found=false
+device_created=false
+offscreen_render_us=None
+offscreen_error=Some("request_adapter failed: NotFound { active_backends: Backends(0x0), requested_backends: Backends(NOOP | VULKAN | GL | METAL | DX12 | BROWSER_WEBGPU), supported_backends: Backends(VULKAN | GL), no_fallback_backends: Backends(0x0), no_adapter_backends: Backends(0x0), incompatible_surface_backends: Backends(0x0) }")
+probe_us=12785
+# 结论：本机仍无头无 GPU，wgpu adapter 枚举 0 个；窗口创建、真实帧呈现、GPU 帧 p95
+# 均未跑成。不得把无头 tick p95 当作 GPU 帧时间引用（见 STAGE3-REPORT §2 O-2）。

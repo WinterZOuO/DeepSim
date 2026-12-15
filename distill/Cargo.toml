@@ -1,0 +1,47 @@
+# DeepSim v1.5 — T1 离线蒸馏工程（独立 workspace）
+#
+# 依据：最终蓝图 §4.1 R-1 裁决（2026-12-14，7 名独立评估员全票通过
+# 方案 (a)）：主线去掉 `train`；`train`（Learner/指标/checkpoint）只
+# 用于 T1 离线蒸馏，到时**另建独立 workspace 工程**（独立 Cargo.lock /
+# 独立 resolve——不能只是主 workspace 下多一个 member，否则同一
+# workspace 内任何 member 启用 `train` 都会把 rayon 重新带回主线的
+# burn-flex）。
+#
+# 本工程就是那个独立 workspace：与 `stage3/` 主 workspace 完全分离
+# （自己的 Cargo.toml + Cargo.lock + resolve），`burn` 在此启用
+# `train` 特征。主线 `stage3/Cargo.lock` 不得因此改变
+# （蒸馏后重查：`cargo tree -e features -p burn-flex` 仍须 0 rayon）。
+#
+# 注意：`deepsim-nn` 在此以 path 依赖引用（`../../../crates/deepsim-nn`），
+# 它在主 workspace 的 `burn.workspace = true` 继承仍指向主 workspace 的
+# burn 定义（不含 train）；本工程自己的 `burn`（含 train）与它在
+# **本工程的 resolve 内**取特征并集——train 只进本工程的 resolve，
+# 不污染主线。`Learner` 只在这里使用（蓝图 §4.1 / §4.7）。
+#
+# 运行：
+#   1. 主线导出：`cargo run --offline -p deepsim-nn --example export_distill`
+#      （在 stage3/ 下跑，写 `distill/data/distill-{train,eval}.bin` + meta）
+#   2. 蒸馏：`cargo run --offline --release`（在本目录跑；release + thin-LTO，
+#      见 README；写 `distill/DISTILL-REPORT.md` 与 `distilled-weights.bin`）
+
+[workspace]
+members = ["crates/deepsim-distill"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100.1"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# 与主线同一版本（=0.22.1），但**含 train**（本工程专用；主线禁 train）。
+burn = { version = "=0.22.1", default-features = false, features = ["std", "optim", "cpu", "cuda", "flex", "simd", "rl", "store", "train"] }
+
+# 本工程是独立 workspace：release 仍用 fat-LTO 会 OOM（与主线同款教训，
+# 见 stage3/MODULE2-BURN.md §10），故默认 thin-LTO。
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"

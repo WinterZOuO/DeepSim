@@ -1,0 +1,14 @@
+[package]
+name = "deepsim-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 渲染接入：实例化抽取、Draw 预算、wgpu/egui 无头探针（阶段 2 模块 2）"
+
+[dependencies]
+wgpu.workspace = true
+winit.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true

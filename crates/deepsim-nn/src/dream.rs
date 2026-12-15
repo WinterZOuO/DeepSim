@@ -1,0 +1,1429 @@
+//! 做梦调度器（蓝图 §4.5）与 DQN 做梦训练（蓝图 §4.4）。
+//!
+//! - **独立低优先级线程**：与主模拟线程分离；Linux 优先 `SCHED_IDLE`，
+//!   失败回退 `nice +10`，再失败只记 `dream_prio_fallback` 并继续默认
+//!   优先级（设置失败不报错、不阻塞）；线程内每步后主动 `yield`。
+//! - **时间预算令牌桶**：做梦线程每 wall-clock 秒累计 CPU 时间
+//!   ≤ 16 ms（1.6% 单核占用）；暂停时放宽为 200 ms/s。CPU 时间用
+//!   `getrusage(RUSAGE_THREAD)` 量（Linux），不是 wall-clock 估算。
+//!   **绝不在主循环线程里跑反向传播。**
+//! - **双缓冲换权重**：做梦线程只把训好权重写进 staging（随
+//!   `DreamEvent::WeightsReady` 发出，不直接发布）；主循环在下一个
+//!   tick 边界收到通知后从事件里取出并指针交换（`ArcSwap`），
+//!   每 tick 每英雄至多换一次；推理每 tick 开始 `Arc::clone` 当前权重
+//!   并持有整个 tick（本阶段推理仍用共享脑，见 `hero.rs` 的说明）。
+//! - **有界 mpsc**：主循环→做梦只发 transition 批次（每 100 条打包一次，
+//!   通道容量 8，满了丢弃并记指标，永不阻塞主循环）；做梦→主循环只发
+//!   “权重已就绪”通知 + 指标。不共享可变状态（指标随事件回传）。
+//! - **可抢占的步**：每步拆“采样→前向→反向→优化器”四子步，每子步后
+//!   检查取消标志与令牌桶；预算耗尽/玩家恢复/切白天时做完当前子步就停，
+//!   已算梯度留到下个窗口继续（本实现：梯度不跨步保留，停在子步边界，
+//!   下一步重新采样——见 `train_step` 的说明）。
+//! - **触发窗口**（任一）：夜间 22:00–06:00；玩家暂停时；主循环连续
+//!   3 个 tick 都有空闲预算（帧时间 < 预算的 70%）时允许“小睡”。
+//! - **每夜步数**：H1 10–25 步 batch 64、H2 50–100 步 batch 128；
+//!   全夜总步数上限 4,000 步/夜（上限，不是目标）；T1 口径（蓝图 §4.7）。
+//!
+//! 确定性口径（蓝图 §4.6）：做梦训练只承诺 L0/L1；训练本身可不复现，
+//! 但权重提交带版本号 + 哈希，回放不重训；训练的非确定性不得泄漏进
+//! 模拟 tick 哈希——本模块的保证是：训练线程永不写模拟状态，只经
+//! tick 边界的 ArcSwap 交换发布权重，且本阶段动作选择仍用 T0 规则
+//! （已发布权重不驱动动作），隔离测试见 `deepsim-app` 的
+//! `dream_isolation` 测试。
+
+use crate::hero::{
+    Hero, HeroTier, PublishedHeroWeights, PUBLISH_EVERY_STEPS, TARGET_SYNC_EVERY_STEPS,
+};
+use crate::replay::Transition;
+use arc_swap::ArcSwap;
+use burn::module::Module;
+use burn::nn::loss::{HuberLossConfig, Reduction};
+use burn::optim::GradientsParams;
+use burn::tensor::{Device, Tensor, TensorData};
+use deepsim_core::obs::{ACTION_COUNT, OBS_DIM};
+use deepsim_core::rng::{derive_seed, SimRng, DOMAIN_DREAM};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// `SetWindow` 重发兜底间隔：窗口未变时至多每 1 s 补发一次（见
+/// `DreamHandle::send_window_if_needed` 的说明）。
+
+/// DQN 折扣 γ（蓝图 §4.4：0.99）。
+pub const DREAM_GAMMA: f32 = 0.99;
+/// Huber δ（蓝图 §4.4：1.0）。
+pub const DREAM_HUBER_DELTA: f32 = 1.0;
+/// `|δ| > 10` 丢弃该 batch 并回滚（蓝图 §4.4）。
+pub const DREAM_MAX_ABS_TD_DISCARD: f32 = 10.0;
+/// 主循环→做梦通道容量（有界 mpsc，蓝图 §4.5）。
+pub const DREAM_CHANNEL_CAP: usize = 8;
+/// `SetWindow` 重发兜底间隔（见 `DreamHandle::send_window_if_needed`）。
+pub const DREAM_WINDOW_RESEND_INTERVAL: Duration = Duration::from_secs(1);
+/// `shutdown` 等 Shutdown 入队的最长等待（见 `DreamScheduler::shutdown`）。
+/// 主循环向做梦发 transition 的打包条数（蓝图 §4.5：每 100 条打包一次）。
+pub const DREAM_BATCH_SEND_SIZE: usize = 100;
+/// 全夜总步数上限（蓝图 §4.5：H1 64×50 + H2 8×100 = 4,000 步/夜）。
+pub const MAX_STEPS_PER_NIGHT: u64 = 4_000;
+/// “小睡”触发：主循环连续 3 个 tick 都有空闲预算（蓝图 §4.5）。
+pub const NAP_IDLE_TICKS: u32 = 3;
+/// 空闲预算的定义：帧时间 < 预算的 70%（蓝图 §4.5）。
+pub const IDLE_BUDGET_FRACTION: f64 = 0.70;
+/// 做梦线程收消息的超时（50 ms；超时即检查窗口/训练一步）。
+pub const DREAM_THREAD_POLL_TIMEOUT: Duration = Duration::from_millis(50);
+
+/// 做梦触发窗口（蓝图 §4.5，任一即开）。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DreamWindow {
+    /// 窗口关闭（白天、玩家未暂停、无空闲）。
+    Closed,
+    /// 夜间 22:00–06:00（游戏时钟）：预算 16 ms/s。
+    Night,
+    /// 玩家暂停：预算 200 ms/s。
+    Paused,
+    /// 主循环连续 3 tick 空闲预算：预算 16 ms/s（“小睡”）。
+    Nap,
+}
+
+impl DreamWindow {
+    /// 本窗口的 CPU 预算（ms/s，蓝图 §4.5）。
+    pub fn budget_ms_per_s(self) -> u64 {
+        match self {
+            DreamWindow::Closed => 0,
+            DreamWindow::Night | DreamWindow::Nap => 16,
+            DreamWindow::Paused => 200,
+        }
+    }
+
+    /// 窗口是否打开。
+    pub fn is_open(self) -> bool {
+        self != DreamWindow::Closed
+    }
+}
+
+/// 由游戏时钟 / 暂停态 / 空闲 tick 数算触发窗口（蓝图 §4.5）。
+/// `game_hour` 为游戏时钟小时 [0,24)；`idle_ticks` 为主循环连续空闲
+/// tick 数（帧时间 < 预算的 70%）。
+pub fn window_for(game_hour: f32, paused: bool, idle_ticks: u32) -> DreamWindow {
+    if paused {
+        return DreamWindow::Paused;
+    }
+    if game_hour >= 22.0 || game_hour < 6.0 {
+        return DreamWindow::Night;
+    }
+    if idle_ticks >= NAP_IDLE_TICKS {
+        return DreamWindow::Nap;
+    }
+    DreamWindow::Closed
+}
+
+/// 做梦线程优先级设置结果（Linux；设置失败只记指标，不阻塞）。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PrioOutcome {
+    /// `SCHED_IDLE` 成功。
+    SchedIdle,
+    /// `SCHED_IDLE` 失败，`nice +10` 成功。
+    Nice10,
+    /// 两者都失败，继续默认优先级（只记指标）。
+    Default,
+}
+
+/// 做梦线程设低优先级：Linux 优先 `SCHED_IDLE`，失败回退 `nice +10`。
+pub fn set_low_priority() -> PrioOutcome {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let mut param: libc::sched_param = std::mem::zeroed();
+        param.sched_priority = 0;
+        if libc::sched_setscheduler(0, libc::SCHED_IDLE, &param) == 0 {
+            return PrioOutcome::SchedIdle;
+        }
+        if libc::nice(10) != -1 {
+            return PrioOutcome::Nice10;
+        }
+        PrioOutcome::Default
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        PrioOutcome::Default
+    }
+}
+
+/// 本线程累计 CPU 时间（ms；Linux 用 `getrusage(RUSAGE_THREAD)`，
+/// 非 Linux 返回 0——令牌桶退化为“不计量”，调用方须在报告中注明平台）。
+pub fn thread_cpu_ms() -> u64 {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(libc::RUSAGE_THREAD, &mut usage) == 0 {
+            let user = usage.ru_utime.tv_sec as u64 * 1_000
+                + usage.ru_utime.tv_usec as u64 / 1_000;
+            let sys = usage.ru_stime.tv_sec as u64 * 1_000
+                + usage.ru_stime.tv_usec as u64 / 1_000;
+            return user + sys;
+        }
+        0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
+/// 时间预算令牌桶（蓝图 §4.5：每 wall-clock 秒累计 CPU 时间 ≤ 预算）。
+/// 窗口每 wall 秒重置；`has_budget` 在每次 `add_used` 后由调用方查。
+#[derive(Debug)]
+pub struct TokenBucket {
+    budget_ms_per_s: u64,
+    window_start: Instant,
+    used_ms: u64,
+}
+
+impl TokenBucket {
+    pub fn new(budget_ms_per_s: u64) -> Self {
+        Self {
+            budget_ms_per_s,
+            window_start: Instant::now(),
+            used_ms: 0,
+        }
+    }
+
+    /// 换预算（窗口切换时调；换预算即重置本秒窗口，避免旧窗口的
+    /// 已用量按新预算误算）。
+    pub fn set_budget(&mut self, budget_ms_per_s: u64) {
+        self.budget_ms_per_s = budget_ms_per_s;
+        self.window_start = Instant::now();
+        self.used_ms = 0;
+    }
+
+    pub fn budget_ms_per_s(&self) -> u64 {
+        self.budget_ms_per_s
+    }
+
+    /// 本秒已用 CPU ms（窗口过期自动归零）。
+    pub fn used_ms(&mut self) -> u64 {
+        self.refill_if_needed();
+        self.used_ms
+    }
+
+    /// 本秒是否还有预算。
+    pub fn has_budget(&mut self) -> bool {
+        self.refill_if_needed();
+        self.used_ms < self.budget_ms_per_s
+    }
+
+    /// 记一笔 CPU 用量（子步结束后调）。
+    pub fn add_used(&mut self, ms: u64) {
+        self.refill_if_needed();
+        self.used_ms += ms;
+    }
+
+    fn refill_if_needed(&mut self) {
+        if self.window_start.elapsed() >= Duration::from_secs(1) {
+            self.window_start = Instant::now();
+            self.used_ms = 0;
+        }
+    }
+}
+
+/// 做梦线程指标（随 `DreamEvent::Metrics` 回传主循环；线程内只增不改
+/// 历史，主循环侧聚合）。
+#[derive(Clone, Debug, Default)]
+pub struct DreamMetrics {
+    /// 完成的训练步数。
+    pub steps_done: u64,
+    /// 因子步边界取消而未完成的步数。
+    pub steps_cancelled: u64,
+    /// 因子步边界预算耗尽而未完成的步数。
+    pub budget_exhausted: u64,
+    /// 收到的 transition 批次数。
+    pub batches_received: u64,
+    /// 收到的 transition 总条数。
+    pub transitions_received: u64,
+    /// 已发布的权重快照数。
+    pub weights_published: u64,
+    /// 优先级设置结果（`SCHED_IDLE` / `nice+10` / `default`）。
+    pub prio_outcome: &'static str,
+    /// 优先级设置失败次数（`Default` 时记 1；只记指标，不阻塞）。
+    pub prio_fallback: u64,
+    /// `|δ|>10` 丢弃的 batch 数。
+    pub batch_discarded_big_td: u64,
+    /// 回滚到 checkpoint 的次数。
+    pub rollbacks: u64,
+    /// 本线程累计 CPU 时间（ms，`getrusage` 口径）。
+    pub cpu_ms_used: u64,
+    /// 完成的“夜”数（窗口 Night 关闭→打开计一次，由线程侧记）。
+    pub nights_completed: u64,
+}
+
+/// 做梦→主循环事件（有界 mpsc；只发“权重已就绪”通知 + 指标，
+/// 蓝图 §4.5）。
+#[derive(Debug)]
+pub enum DreamEvent {
+    /// 权重已就绪：快照在事件里（staging 由线程独占持有至发出时；
+    /// 主循环在 tick 边界取出并 ArcSwap 交换）。
+    WeightsReady {
+        snapshot: PublishedHeroWeights,
+    },
+    /// 指标快照（线程每 50 步或每夜结束发一次）。
+    Metrics(DreamMetrics),
+}
+
+/// 主循环→做梦消息（有界 mpsc；只发 transition 批次与控制消息）。
+#[derive(Debug)]
+pub enum DreamMsg {
+    /// 新 transition 批次（主循环每 100 条打包一次）。
+    TransitionBatch {
+        hero_id: u32,
+        batch: Vec<Transition>,
+    },
+    /// 触发窗口变化（主循环每 tick 在 tick 边界发当前窗口）。
+    SetWindow(DreamWindow),
+    /// 英雄元数据更新（适应度 / 最近关注天，调度器输入）。
+    UpdateMeta {
+        hero_id: u32,
+        fitness: f32,
+        last_attended_day: u32,
+    },
+    /// 停线程（join 前发）。
+    Shutdown,
+}
+
+/// 做梦配置（T1 口径，蓝图 §4.7；测试可覆盖预算做大以便 debug 跑完步）。
+#[derive(Clone, Debug)]
+pub struct DreamConfig {
+    /// 夜间/小睡预算（ms/s，默认 16）。
+    pub budget_ms_per_s: u64,
+    /// 暂停预算（ms/s，默认 200）。
+    pub paused_budget_ms_per_s: u64,
+    /// 全夜总步数上限（默认 4,000）。
+    pub max_steps_per_night: u64,
+}
+
+impl Default for DreamConfig {
+    fn default() -> Self {
+        Self {
+            budget_ms_per_s: 16,
+            paused_budget_ms_per_s: 200,
+            max_steps_per_night: MAX_STEPS_PER_NIGHT,
+        }
+    }
+}
+
+/// 单步训练的结果（四子步的完成情况，供调度器与指标用）。
+#[derive(Clone, Debug)]
+pub struct StepOutcome {
+    /// 本步 loss（Huber 均值；未完成时为 0.0）。
+    pub loss: f32,
+    /// 本 batch 的平均 `|δ|`（未完成时为 0.0）。
+    pub mean_abs_td: f32,
+    /// 四子步是否全部跑完（跑完才算一步，`steps_done` 才 +1）。
+    pub completed: bool,
+    /// 跑到的子步数（0=采样前停，1=采样完，2=前向完，3=反向完，4=全部）。
+    pub substeps_done: u8,
+    /// 是否因子步边界取消标志而停。
+    pub cancelled: bool,
+    /// 是否因子步边界预算耗尽而停。
+    pub budget_exhausted: bool,
+    /// 是否因 `|δ|>10` 丢弃 batch 并回滚。
+    pub discarded_big_td: bool,
+}
+
+impl StepOutcome {
+    fn stopped(substeps_done: u8, cancelled: bool, budget_exhausted: bool) -> Self {
+        Self {
+            loss: 0.0,
+            mean_abs_td: 0.0,
+            completed: false,
+            substeps_done,
+            cancelled,
+            budget_exhausted,
+            discarded_big_td: false,
+        }
+    }
+}
+
+/// DQN 单步（蓝图 §4.4）：γ=0.99、Huber δ=1.0、PER 采样、目标网络
+/// `max_a' Q(s',a';θ⁻)` 只在 `s'` 合法集内取、AdamW + LR 余弦衰减、
+/// 梯度裁剪 1.0（优化器内）、每 50 步目标网络硬同步、每 10 步存内存
+/// checkpoint、`|δ|>10` 丢弃 batch 并回滚。
+///
+/// 四子步与取消语义：每子步**之后**检查取消标志与令牌桶；停在子步
+/// 边界时，已算的中间结果丢弃、**不**跨步保留梯度（下一步重新采样；
+/// 蓝图“已算梯度留到下个窗口继续”是 T2 的完整实现，本阶段的简化
+/// 口径如实记在这里——梯度不跨步，停步即丢弃本步中间量）。
+/// 子步的 CPU 用量用 `getrusage` 量并记进令牌桶。
+pub fn train_step(
+    hero: &mut Hero,
+    device: &Device,
+    rng: &mut SimRng,
+    cancel: &AtomicBool,
+    budget: &mut TokenBucket,
+) -> StepOutcome {
+    let batch_size = hero.tier.batch_size();
+    if batch_size == 0 || hero.replay.is_empty() {
+        return StepOutcome::stopped(0, false, false);
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return StepOutcome::stopped(0, true, false);
+    }
+    if !budget.has_budget() {
+        return StepOutcome::stopped(0, false, true);
+    }
+
+    // 子步 1：采样（PER，`dream` 域派生流）。
+    let cpu0 = thread_cpu_ms();
+    let indices = hero.replay.sample_indices(batch_size, rng);
+    let transitions: Vec<Transition> = indices
+        .iter()
+        .map(|&i| hero.replay.get(i).expect("sampled index must exist").clone())
+        .collect();
+    budget.add_used(thread_cpu_ms().saturating_sub(cpu0));
+    if cancel.load(Ordering::Relaxed) {
+        return StepOutcome::stopped(1, true, false);
+    }
+    if !budget.has_budget() {
+        return StepOutcome::stopped(1, false, true);
+    }
+
+    // 子步 2：前向（主干冻结 + 适配器/全脑前向 + TD 目标 + Huber loss）。
+    let cpu0 = thread_cpu_ms();
+    let forward = match forward_loss(hero, &transitions, device) {
+        Some(v) => v,
+        None => return StepOutcome::stopped(1, false, false),
+    };
+    budget.add_used(thread_cpu_ms().saturating_sub(cpu0));
+    let (loss, mean_abs_td, td_errors, model) = forward;
+    // host 侧 loss 值（每样本 Huber 均值，与 Sum/B 张量同一口径）：
+    // 非已执行动作维的残差恒为 0，故张量 loss = Σ huber(|δ|)/B。
+    let loss_value = td_errors.iter().map(|d| huber_scalar(*d)).sum::<f32>()
+        / td_errors.len().max(1) as f32;
+    // `|δ|>10` 丢弃该 batch 并回滚到上一个 checkpoint（蓝图 §4.4）。
+    // 丢弃时 train 态模型克隆直接丢掉（未做优化器步，权重未变），
+    // 再把英雄权重回滚到 checkpoint。
+    if mean_abs_td > DREAM_MAX_ABS_TD_DISCARD {
+        drop(model);
+        let _ = hero.restore_checkpoint();
+        return StepOutcome {
+            loss: loss_value,
+            mean_abs_td,
+            completed: false,
+            substeps_done: 2,
+            cancelled: false,
+            budget_exhausted: false,
+            discarded_big_td: true,
+        };
+    }
+    if cancel.load(Ordering::Relaxed) {
+        // 取消：train 态克隆丢掉（未更新权重），英雄对象本身未动。
+        drop(model);
+        return StepOutcome::stopped(2, true, false);
+    }
+    if !budget.has_budget() {
+        drop(model);
+        return StepOutcome::stopped(2, false, true);
+    }
+
+    // 子步 3：反向（`loss.backward()` + 取出本模型参数的梯度）。
+    let cpu0 = thread_cpu_ms();
+    let grads = loss.backward();
+    let grads = match &model {
+        TrainModel::Adapter(m) => GradientsParams::from_grads(grads, m),
+        TrainModel::Brain(m) => GradientsParams::from_grads(grads, m),
+    };
+    budget.add_used(thread_cpu_ms().saturating_sub(cpu0));
+    if cancel.load(Ordering::Relaxed) {
+        drop(model);
+        return StepOutcome::stopped(3, true, false);
+    }
+    if !budget.has_budget() {
+        drop(model);
+        return StepOutcome::stopped(3, false, true);
+    }
+
+    // 子步 4：优化器（AdamW 一步 + 状态更新 + 目标同步 + checkpoint）。
+    let cpu0 = thread_cpu_ms();
+    let lr = hero.lr_now();
+    match model {
+        TrainModel::Adapter(m) => {
+            let m = hero.optim.step(lr, m, grads);
+            hero.adapter = Some(m);
+        }
+        TrainModel::Brain(m) => {
+            let m = hero.optim.step(lr, m, grads);
+            hero.own_brain = Some(m);
+        }
+    }
+    budget.add_used(thread_cpu_ms().saturating_sub(cpu0));
+    hero.steps_done += 1;
+    hero.steps_since_publish += 1;
+    // loss EMA（早停监控；α=0.1）。
+    hero.loss_ema = if hero.steps_done == 1 {
+        loss_value
+    } else {
+        0.9 * hero.loss_ema + 0.1 * loss_value
+    };
+    hero.replay.update_priorities(&indices, &td_errors);
+    if hero.steps_done % TARGET_SYNC_EVERY_STEPS == 0 {
+        hero.sync_target();
+    }
+    if hero.steps_done % PUBLISH_EVERY_STEPS == 0 {
+        hero.save_checkpoint();
+    }
+    StepOutcome {
+        loss: loss_value,
+        mean_abs_td,
+        completed: true,
+        substeps_done: 4,
+        cancelled: false,
+        budget_exhausted: false,
+        discarded_big_td: false,
+    }
+}
+
+/// 标量 Huber（δ=1.0）：`|δ|<=1` 时 `0.5·δ²`，否则 `|δ|-0.5`
+/// （与 `HuberLossConfig::new(1.0)` 同一公式，供 host 侧 loss 值用）。
+fn huber_scalar(abs_td: f32) -> f32 {
+    if abs_td <= DREAM_HUBER_DELTA {
+        0.5 * abs_td * abs_td
+    } else {
+        abs_td - 0.5 * DREAM_HUBER_DELTA
+    }
+}
+
+/// 前向子步内部用的模型（train 态克隆；`train_step` 的局部变量，
+/// 子步中断时直接丢掉——权重未变，英雄对象本身未动；优化器步做完
+/// 才放回 `hero`）。
+enum TrainModel {
+    Adapter(crate::hero::QAdapter),
+    Brain(crate::brain::SharedBrain),
+}
+
+/// 前向子步：算出 Huber loss（带 autodiff 图）与每样本 `|δ|`。
+/// 返回 `(loss, mean_abs_td, td_errors, model)`；`model` 是 train 态
+/// 克隆（H1 适配器 / H2 全脑），供反向/优化器子步用。
+///
+/// 实现说明（无 `gather` 的取巧写法，见函数内注释）：TD 目标只改
+/// “已执行动作”那一维的 Q，其余维的目标 = 当前 Q 的无梯度值，
+/// 故这些维的 Huber 损失恒为 0、梯度恒为 0，与“只训已执行动作”
+/// 的 DQN 更新等价，且避免了 `gather` 的索引张量构造。
+fn forward_loss(
+    hero: &mut Hero,
+    transitions: &[Transition],
+    device: &Device,
+) -> Option<(Tensor<1>, f32, Vec<f32>, TrainModel)> {
+    let b = transitions.len();
+    let mut s_flat = Vec::with_capacity(b * OBS_DIM);
+    for t in transitions {
+        s_flat.extend_from_slice(&t.s);
+    }
+    let s_t = Tensor::<2>::from_data(TensorData::new(s_flat, [b, OBS_DIM]), device);
+
+    // 目标网络 Q(s')（无梯度）→ 每样本 TD 目标 y。
+    let s_next: Vec<[f32; OBS_DIM]> = transitions.iter().map(|t| t.s_next).collect();
+    let q_next = hero.target_q_values(device, &s_next);
+    let mut y = Vec::with_capacity(b);
+    for (i, t) in transitions.iter().enumerate() {
+        let mut best = f32::NEG_INFINITY;
+        for a in 0..ACTION_COUNT {
+            if t.legal_next[a] {
+                best = best.max(q_next[i][a]);
+            }
+        }
+        debug_assert!(
+            best.is_finite(),
+            "legal mask must never be all-false (action 0 is always legal)"
+        );
+        let target = if t.done {
+            t.r
+        } else {
+            t.r + DREAM_GAMMA * best
+        };
+        y.push(target);
+    }
+
+    let huber = HuberLossConfig::new(DREAM_HUBER_DELTA).init();
+    // 训练前向在 autodiff 设备上（burn 0.22 训练模式：可训模型与输入
+    // 都须在 `device.autodiff()` 上，否则 `loss.backward()` 找不到
+    // tracked tensor 而 panic——2026-12-14 实测）。
+    let device_ad = device.clone().autodiff();
+    match hero.tier {
+        HeroTier::H1 => {
+            // 主干冻结：hidden 经 detach，不建主干的图；适配器用
+            // train 态克隆（`hero.adapter` 本身不动，中断可丢）。
+            // 适配器建在 autodiff 设备上（见 `hero.rs`），输入 h 经
+            // `.autodiff()` 转过去；对照前向用 `.valid()` 普通设备
+            // 快照 + 普通 h（不建图）。
+            let h = hero.trunk.hidden(s_t).detach();
+            let adapter = hero.adapter.clone().expect("H1 adapter").train();
+            let q_pred = adapter.forward(h.clone().autodiff());
+            // 无梯度对照前向（valid 态克隆）：供 y_full 与 |δ| 用。
+            let q_base = hero
+                .adapter
+                .as_ref()
+                .expect("H1 adapter")
+                .valid()
+                .forward(h);
+            let (y_full, td_errors) = build_y_full_and_td(&q_base, transitions, &y);
+            let y_t = Tensor::<2>::from_data(
+                TensorData::new(y_full, [b, ACTION_COUNT]),
+                &device_ad,
+            );
+            // HuberLoss 只支持 Mean/Sum（BatchMean 会 panic，burn-nn 0.22.1
+            // `huber.rs`）；用 Sum 再除以 batch，得每样本 Huber 均值
+            // Σ huber(|δ|)/B（与 host 侧 loss_value 同一口径）。
+            let loss = huber.forward(q_pred, y_t, Reduction::Sum).div_scalar(b as f32);
+            let mean_abs_td = td_errors.iter().sum::<f32>() / td_errors.len() as f32;
+            Some((loss, mean_abs_td, td_errors, TrainModel::Adapter(adapter)))
+        }
+        HeroTier::H2 => {
+            let brain = hero.own_brain.clone().expect("H2 brain").train();
+            let q_pred = brain.forward(s_t.clone().autodiff());
+            let q_base = hero
+                .own_brain
+                .as_ref()
+                .expect("H2 brain")
+                .valid()
+                .forward(s_t);
+            let (y_full, td_errors) = build_y_full_and_td(&q_base, transitions, &y);
+            let y_t = Tensor::<2>::from_data(
+                TensorData::new(y_full, [b, ACTION_COUNT]),
+                &device_ad,
+            );
+            // HuberLoss 只支持 Mean/Sum（BatchMean 会 panic，burn-nn 0.22.1
+            // `huber.rs`）；用 Sum 再除以 batch，得每样本 Huber 均值
+            // Σ huber(|δ|)/B（与 host 侧 loss_value 同一口径）。
+            let loss = huber.forward(q_pred, y_t, Reduction::Sum).div_scalar(b as f32);
+            let mean_abs_td = td_errors.iter().sum::<f32>() / td_errors.len() as f32;
+            Some((loss, mean_abs_td, td_errors, TrainModel::Brain(brain)))
+        }
+        HeroTier::H0 => None,
+    }
+}
+
+/// 由无梯度 Q 与 TD 目标拼 `y_full`（只改已执行动作维）并算每样本 `|δ|`。
+fn build_y_full_and_td(
+    q_base: &Tensor<2>,
+    transitions: &[Transition],
+    y: &[f32],
+) -> (Vec<f32>, Vec<f32>) {
+    let data = q_base.clone().into_data();
+    let slice = data.as_slice::<f32>().expect("Q base must be f32");
+    let mut y_full = slice.to_vec();
+    let mut td_errors = Vec::with_capacity(transitions.len());
+    for (i, t) in transitions.iter().enumerate() {
+        let q_sa = y_full[i * ACTION_COUNT + t.a as usize];
+        td_errors.push((q_sa - y[i]).abs());
+        y_full[i * ACTION_COUNT + t.a as usize] = y[i];
+    }
+    (y_full, td_errors)
+}
+
+/// 连续 3 夜 loss 不降反升（严格递增）→ 早停复核（蓝图 §4.4：
+/// 暂停做梦 5 夜并 lr 减半）。`history` 为每夜平均 loss（最旧在前）。
+pub fn loss_trend_up_3_nights(history: &[f32]) -> bool {
+    if history.len() < 3 {
+        return false;
+    }
+    let n = history.len();
+    history[n - 3] < history[n - 2] && history[n - 2] < history[n - 1]
+}
+
+/// 做梦调度器：线程 + 主循环侧句柄。
+/// `spawn` 时把英雄权重对象移进线程；主循环只持有 [`DreamHandle`]。
+pub struct DreamScheduler {
+    handle: DreamHandle,
+    thread: Option<std::thread::JoinHandle<()>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl DreamScheduler {
+    /// 启动做梦线程（`heroes` 移进线程；`root` 为世界种子，
+    /// PER 采样流由 `DOMAIN_DREAM` 派生）。
+    pub fn spawn(config: DreamConfig, heroes: Vec<Hero>, root: u64) -> Self {
+        let (to_dream, from_thread) = std::sync::mpsc::sync_channel(DREAM_CHANNEL_CAP);
+        let (to_main, from_dream) = std::sync::mpsc::sync_channel(DREAM_CHANNEL_CAP);
+        let cancel = Arc::new(AtomicBool::new(false));
+        // ArcSwap 播种：每英雄一个槽，初始快照版本 0。
+        let mut published = HashMap::new();
+        for h in &heroes {
+            published.insert(
+                h.id,
+                Arc::new(ArcSwap::from_pointee(h.initial_snapshot())),
+            );
+        }
+        let handle = DreamHandle {
+            to_dream: Some(to_dream),
+            from_dream,
+            published: Arc::new(published),
+            current_window: DreamWindow::Closed,
+            last_sent_window: None,
+            last_sent_at: Instant::now(),
+            batches_dropped: 0,
+            latest_metrics: DreamMetrics::default(),
+        };
+        let cancel_thread = cancel.clone();
+        let thread = std::thread::Builder::new()
+            .name("deepsim-dream".to_string())
+            .spawn(move || {
+                dream_thread_main(config, heroes, root, from_thread, to_main, cancel_thread);
+            })
+            .expect("dream thread must spawn");
+        Self {
+            handle,
+            thread: Some(thread),
+            cancel,
+        }
+    }
+
+    /// 主循环侧句柄（每 tick 在 tick 边界调 `tick_boundary`）。
+    pub fn handle(&mut self) -> &mut DreamHandle {
+        &mut self.handle
+    }
+
+    /// 请求取消当前步（做完当前子步就停；取消标志由 `train_step` 查）。
+    pub fn cancel_current_step(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// 清除取消标志（下个窗口继续）。
+    pub fn clear_cancel(&self) {
+        self.cancel.store(false, Ordering::Relaxed);
+    }
+
+    /// 停线程并 join（有界退出，见 `shutdown_inner` 的说明）。
+    pub fn shutdown(mut self) {
+        self.shutdown_inner();
+    }
+
+    /// 停线程并 join（内部实现，`Drop` 共用）：
+    ///
+    /// - 先置取消标志（当前步做完当前子步即停）；再把 `Shutdown` 重试
+    ///   入队（通道满时等线程消费，至多 10 s）；最后**取走 sender
+    ///   断开通道**再 join——即使 `Shutdown` 没排上，线程在下一轮
+    ///   `recv` 看到 `Disconnected` 也会退出。
+    ///
+    /// 旧实现只 `try_send` 一次：通道被 `SetWindow` 塞满时 `Shutdown`
+    /// 被丢弃，而 sender 活在 `self` 里（join 返回前无法析构），线程
+    /// 永远收不到退出信号，join 死锁（2026-12-14 实测：测试进程
+    /// 16 分钟卡在 join）。此后 `shutdown`/`Drop` 均有界退出。
+    fn shutdown_inner(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match self
+                .handle
+                .to_dream
+                .as_ref()
+                .map(|tx| tx.try_send(DreamMsg::Shutdown))
+            {
+                Some(Ok(())) | None => break,
+                Some(Err(TrySendError::Disconnected(_))) => break,
+                Some(Err(TrySendError::Full(_))) => {
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+        // 断开通道（sender 析构）：线程下一轮 recv 即退。
+        drop(self.handle.to_dream.take());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for DreamScheduler {
+    fn drop(&mut self) {
+        // 未显式 shutdown 时尽力而为（有界退出，见 `shutdown_inner`）。
+        if self.thread.is_some() {
+            self.shutdown_inner();
+        }
+    }
+}
+
+/// 主循环侧句柄（tick 边界调用；永不阻塞主循环）。
+pub struct DreamHandle {
+    /// `None` = 已停机（sender 被取走、通道断开；再发一律丢弃）。
+    to_dream: Option<SyncSender<DreamMsg>>,
+    from_dream: Receiver<DreamEvent>,
+    /// 每英雄的已发布权重槽（ArcSwap；主循环读、tick 边界写）。
+    published: Arc<HashMap<u32, Arc<ArcSwap<PublishedHeroWeights>>>>,
+    current_window: DreamWindow,
+    /// 上次成功发出的窗口（变化才发，见 `send_window_if_needed`）。
+    last_sent_window: Option<DreamWindow>,
+    /// 上次成功发出窗口的时间（兜底重发计时）。
+    last_sent_at: Instant,
+    /// 主循环侧丢掉的 transition 批次（通道满时，永不阻塞）。
+    batches_dropped: u64,
+    /// 线程回传的最新指标。
+    latest_metrics: DreamMetrics,
+}
+
+/// tick 边界处理的结果（供测试与报告）。
+#[derive(Debug, Default)]
+pub struct TickBoundaryReport {
+    /// 本 tick 交换的权重（hero_id, version, hash；每英雄至多一个，
+    /// 多个事件取最新）。
+    pub swapped: Vec<(u32, u64, u64)>,
+    /// 本 tick 发出的 transition 批次数。
+    pub batches_sent: usize,
+    /// 本 tick 丢掉的 transition 批次数（通道满）。
+    pub batches_dropped: usize,
+}
+
+impl DreamHandle {
+    /// 非阻塞发一条消息（sender 已取走时一律丢弃，返回 false）。
+    fn try_send_msg(&self, msg: DreamMsg) -> bool {
+        match self.to_dream.as_ref() {
+            Some(tx) => tx.try_send(msg).is_ok(),
+            None => false,
+        }
+    }
+
+    /// 按需发当前窗口：窗口变化时发；未变时至多每 1 s 补发一次。
+    ///
+    /// 旧实现每 tick 重发 `SetWindow`：主循环 20 Hz 发、线程每步才
+    /// 消费一条，通道（容量 8）常年被 `SetWindow` 塞满，transition
+    /// 批次几乎全被挤掉，且 `Shutdown` 也排不上（见 `shutdown_inner`）。
+    /// 此后 `SetWindow` 速率 ≤ 1/s + 窗口变化次数。
+    fn send_window_if_needed(&mut self) {
+        let changed = self.last_sent_window != Some(self.current_window);
+        let due = self.last_sent_at.elapsed() >= DREAM_WINDOW_RESEND_INTERVAL;
+        if changed || due {
+            if self.try_send_msg(DreamMsg::SetWindow(self.current_window)) {
+                self.last_sent_window = Some(self.current_window);
+                self.last_sent_at = Instant::now();
+            }
+        }
+    }
+
+    /// 发一个 transition 批次（非阻塞；通道满时丢弃并计数，返回 false）。
+    pub fn send_transitions(&mut self, hero_id: u32, batch: Vec<Transition>) -> bool {
+        if self.try_send_msg(DreamMsg::TransitionBatch { hero_id, batch }) {
+            true
+        } else {
+            self.batches_dropped += 1;
+            false
+        }
+    }
+
+    /// 设当前窗口（主循环每 tick 调；只在变化时发，见
+    /// `send_window_if_needed`）。
+    pub fn set_window(&mut self, window: DreamWindow) {
+        self.current_window = window;
+        self.send_window_if_needed();
+    }
+
+    /// 更新英雄元数据（适应度 / 最近关注天）。
+    pub fn update_meta(&mut self, hero_id: u32, fitness: f32, last_attended_day: u32) {
+        let _ = self.try_send_msg(DreamMsg::UpdateMeta {
+            hero_id,
+            fitness,
+            last_attended_day,
+        });
+    }
+
+    /// 当前已发布权重（读路径：`Arc::clone` 后持有整个 tick）。
+    pub fn published_weights(&self, hero_id: u32) -> Option<Arc<PublishedHeroWeights>> {
+        self.published.get(&hero_id).map(|slot| slot.load_full())
+    }
+
+    /// 主循环侧丢掉的批次总数。
+    pub fn batches_dropped(&self) -> u64 {
+        self.batches_dropped
+    }
+
+    /// 最新指标（线程回传 + 主循环侧发送计数合并）。
+    pub fn metrics(&self) -> DreamMetrics {
+        // 线程侧指标（接收数等）由 Metrics 事件回传；主循环侧的
+        // batches_dropped（发送时通道满丢掉的）只在 tick_boundary 报告里，
+        // 不混进线程指标。
+        self.latest_metrics.clone()
+    }
+
+    /// tick 边界处理（主循环每 tick 调一次）：
+    /// - 排空做梦事件：`WeightsReady` 按英雄取最新、每英雄至多交换一次；
+    /// - `Metrics` 更新最新指标；
+    /// - 按需补发当前窗口（变化时发，未变时至多每 1 s 补发一次——
+    ///   不再每 tick 重发，见 `send_window_if_needed`）。
+    pub fn tick_boundary(&mut self) -> TickBoundaryReport {
+        // 按需补发当前窗口（上一 tick 的 `SetWindow` 若因通道满丢了，
+        // 至多 1 s 后补发；不再每 tick 重发以免塞满通道）。
+        self.send_window_if_needed();
+        let mut latest: HashMap<u32, PublishedHeroWeights> = HashMap::new();
+        loop {
+            match self.from_dream.try_recv() {
+                Ok(DreamEvent::WeightsReady { snapshot }) => {
+                    latest.insert(snapshot.hero_id, snapshot);
+                }
+                Ok(DreamEvent::Metrics(m)) => {
+                    self.latest_metrics = m;
+                }
+                Err(_) => break,
+            }
+        }
+        let mut report = TickBoundaryReport::default();
+        for (hero_id, snapshot) in latest {
+            if let Some(slot) = self.published.get(&hero_id) {
+                let version = snapshot.version;
+                let hash = snapshot.hash;
+                slot.store(Arc::new(snapshot));
+                report.swapped.push((hero_id, version, hash));
+            }
+        }
+        report.swapped.sort_by_key(|(id, _, _)| *id);
+        report.batches_dropped = self.batches_dropped as usize;
+        report
+    }
+}
+
+/// 做梦线程内部状态（只活在线程里，不与主循环共享可变状态）。
+struct DreamThreadState {
+    heroes: Vec<Hero>,
+    /// 每英雄本夜已做步数（T1 上限：H1 25、H2 100）。
+    steps_this_night: HashMap<u32, u64>,
+    /// 每英雄每夜平均 loss 历史（最旧在前；早停判定用）。
+    loss_night_history: HashMap<u32, Vec<f32>>,
+    /// 每英雄本夜累计 loss 与步数（夜结束时算平均）。
+    night_loss_acc: HashMap<u32, (f64, u64)>,
+    /// 每英雄早停剩余暂停夜数。
+    paused_nights: HashMap<u32, u32>,
+    /// 全夜总步数。
+    steps_total_night: u64,
+    /// 上次做梦的全局步号（同级按“上次做梦距今最久”排序）。
+    last_dream_at: HashMap<u32, u64>,
+    clock: u64,
+}
+
+/// 选下一个训练的英雄（蓝图 §4.5 优先级：H2 > 高适应度 H1 > 新晋升 H1
+/// > 普通 H1；同级按“上次做梦距今最久”排序；已到本夜上限的跳过）。
+/// `now` 为全局步号（只增）。返回 heroes 里的下标。
+fn pick_hero_index(state: &DreamThreadState, now: u64) -> Option<usize> {
+    let mut best: Option<(usize, (u8, u64, u64))> = None;
+    for (i, h) in state.heroes.iter().enumerate() {
+        if h.tier == HeroTier::H0 || h.replay.is_empty() {
+            continue;
+        }
+        // 本夜上限（T1：H1 25、H2 100）。
+        let (_, max_night) = h.tier.steps_per_night();
+        let done = state.steps_this_night.get(&h.id).copied().unwrap_or(0);
+        if done >= max_night {
+            continue;
+        }
+        // 早停暂停夜内跳过。
+        if state.paused_nights.get(&h.id).copied().unwrap_or(0) > 0 {
+            continue;
+        }
+        // 优先级键：档位（H2=2 > H1=1）→ 适应度（×1000 取整）→ 距今最久。
+        let tier_key: u8 = match h.tier {
+            HeroTier::H2 => 2,
+            HeroTier::H1 => 1,
+            HeroTier::H0 => 0,
+        };
+        let fitness_key = (h.fitness.max(0.0) * 1000.0) as u64;
+        let last = state.last_dream_at.get(&h.id).copied().unwrap_or(0);
+        let idle_for = now.saturating_sub(last);
+        let key = (tier_key, fitness_key, idle_for);
+        if best.as_ref().map_or(true, |(_, k)| key > *k) {
+            best = Some((i, key));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// 做梦线程主循环。
+fn dream_thread_main(
+    config: DreamConfig,
+    heroes: Vec<Hero>,
+    root: u64,
+    rx: Receiver<DreamMsg>,
+    tx: SyncSender<DreamEvent>,
+    cancel: Arc<AtomicBool>,
+) {
+    // 低优先级（失败只记指标，不阻塞）。
+    let prio = set_low_priority();
+    let mut metrics = DreamMetrics {
+        prio_outcome: match prio {
+            PrioOutcome::SchedIdle => "SCHED_IDLE",
+            PrioOutcome::Nice10 => "nice+10",
+            PrioOutcome::Default => "default",
+        },
+        prio_fallback: if prio == PrioOutcome::Default { 1 } else { 0 },
+        ..Default::default()
+    };
+    let device = Device::flex();
+    let mut rng = SimRng::from_seed(derive_seed(root, DOMAIN_DREAM, 0));
+    let mut state = DreamThreadState {
+        heroes,
+        steps_this_night: HashMap::new(),
+        loss_night_history: HashMap::new(),
+        night_loss_acc: HashMap::new(),
+        paused_nights: HashMap::new(),
+        steps_total_night: 0,
+        last_dream_at: HashMap::new(),
+        clock: 0,
+    };
+    let mut window = DreamWindow::Closed;
+    let mut budget = TokenBucket::new(config.budget_ms_per_s);
+    let mut last_metrics_send = Instant::now();
+
+    'outer: loop {
+        // 轮次结构：先收一条消息（50 ms 超时；Shutdown / 通道断开即
+        // 退出），再在窗口打开时至多训一步（令牌桶限流）。注意：收到
+        // 消息后不 `continue`——旧实现收到消息即回轮首，训练只发生在
+        // Timeout 轮；release 下消息约每 22 ms 来一批，线程几乎等不到
+        // Timeout 而饿死（2026-12-15 实测 dream_steps=0）。
+        match rx.recv_timeout(DREAM_THREAD_POLL_TIMEOUT) {
+            Ok(DreamMsg::TransitionBatch { hero_id, batch }) => {
+                if let Some(h) = state.heroes.iter_mut().find(|h| h.id == hero_id) {
+                    let n = batch.len();
+                    for t in batch {
+                        h.replay.push(t);
+                    }
+                    metrics.batches_received += 1;
+                    metrics.transitions_received += n as u64;
+                }
+                // 落到下方训练段（不 `continue`，见循环头注释）。
+            }
+            Ok(DreamMsg::SetWindow(w)) => {
+                if w != window {
+                    // 窗口切换：Night 关闭→打开计一夜结束（算早停），
+                    // 打开时重置本夜计数。
+                    if window == DreamWindow::Night && w != DreamWindow::Night {
+                        end_night(&mut state, &mut metrics);
+                    }
+                    if w == DreamWindow::Night {
+                        state.steps_this_night.clear();
+                        state.steps_total_night = 0;
+                        state.night_loss_acc.clear();
+                    }
+                    window = w;
+                    budget.set_budget(match w {
+                        DreamWindow::Paused => config.paused_budget_ms_per_s,
+                        DreamWindow::Closed => 0,
+                        _ => config.budget_ms_per_s,
+                    });
+                }
+                // 落到下方训练段（不 `continue`，见循环头注释）。
+            }
+            Ok(DreamMsg::UpdateMeta {
+                hero_id,
+                fitness,
+                last_attended_day,
+            }) => {
+                if let Some(h) = state.heroes.iter_mut().find(|h| h.id == hero_id) {
+                    h.fitness = fitness;
+                    h.last_attended_day = last_attended_day;
+                }
+                // 落到下方训练段（不 `continue`，见循环头注释）。
+            }
+            Ok(DreamMsg::Shutdown) => break 'outer,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break 'outer,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+
+        if !window.is_open() {
+            continue;
+        }
+        if state.steps_total_night >= config.max_steps_per_night {
+            continue;
+        }
+        state.clock += 1;
+        let Some(idx) = pick_hero_index(&state, state.clock) else {
+            continue;
+        };
+        let hero = &mut state.heroes[idx];
+        let hero_id = hero.id;
+        let outcome = train_step(hero, &device, &mut rng, &cancel, &mut budget);
+        metrics.cpu_ms_used = thread_cpu_ms();
+        if outcome.completed {
+            metrics.steps_done += 1;
+            state.steps_total_night += 1;
+            *state.steps_this_night.entry(hero_id).or_insert(0) += 1;
+            state.last_dream_at.insert(hero_id, state.clock);
+            let acc = state.night_loss_acc.entry(hero_id).or_insert((0.0, 0));
+            acc.0 += outcome.loss as f64;
+            acc.1 += 1;
+            // 每 10 步发布一次（蓝图 §4.5）。
+            let hero = &mut state.heroes[idx];
+            if hero.steps_since_publish >= PUBLISH_EVERY_STEPS {
+                let snapshot = hero.publish_snapshot();
+                metrics.weights_published += 1;
+                let _ = tx.try_send(DreamEvent::WeightsReady { snapshot });
+            }
+        } else {
+            if outcome.cancelled {
+                metrics.steps_cancelled += 1;
+            }
+            if outcome.budget_exhausted {
+                metrics.budget_exhausted += 1;
+            }
+            if outcome.discarded_big_td {
+                metrics.batch_discarded_big_td += 1;
+                // 回滚已在 train_step 内做；此处只计数。
+                metrics.rollbacks += 1;
+            }
+        }
+        // 指标每 50 步或每 1 s 回传一次（有界通道，丢了无妨；步数
+        // 为 0 时不按“整 50 步”发，避免 0 步 Metrics 挤占 WeightsReady）。
+        if (metrics.steps_done > 0 && metrics.steps_done % 50 == 0)
+            || last_metrics_send.elapsed() >= Duration::from_secs(1)
+        {
+            let _ = tx.try_send(DreamEvent::Metrics(metrics.clone()));
+            last_metrics_send = Instant::now();
+        }
+        // 每步后主动 yield（蓝图 §4.5）。
+        std::thread::yield_now();
+    }
+    // 退出前尽力回传一次指标。
+    metrics.cpu_ms_used = thread_cpu_ms();
+    let _ = tx.try_send(DreamEvent::Metrics(metrics));
+}
+
+/// 夜结束：算每英雄本夜平均 loss，推早停历史；连续 3 夜上升 →
+/// 暂停做梦 5 夜并 lr 减半（蓝图 §4.4）。
+fn end_night(state: &mut DreamThreadState, metrics: &mut DreamMetrics) {
+    metrics.nights_completed += 1;
+    // 先递减旧暂停夜数（每过一夜 -1），再设新暂停——避免新设的 5 夜
+    // 当场被递减成 4 夜。
+    for v in state.paused_nights.values_mut() {
+        if *v > 0 {
+            *v -= 1;
+        }
+    }
+    let mut paused: Vec<u32> = Vec::new();
+    for (hero_id, (sum, n)) in state.night_loss_acc.iter() {
+        if *n == 0 {
+            continue;
+        }
+        let mean = (*sum / *n as f64) as f32;
+        let hist = state.loss_night_history.entry(*hero_id).or_default();
+        hist.push(mean);
+        if loss_trend_up_3_nights(hist) {
+            paused.push(*hero_id);
+        }
+    }
+    for hero_id in paused {
+        *state.paused_nights.entry(hero_id).or_insert(0) = 5;
+        if let Some(h) = state.heroes.iter_mut().find(|h| h.id == hero_id) {
+            h.lr_scale *= 0.5;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::brain::SharedBrain;
+    use crate::replay::ReplayBuffer;
+    use deepsim_core::rng::DOMAIN_HERO;
+
+    /// 确定性伪 OBS（与 `brain.rs` 测试同款生成式）。
+    pub fn pseudo_obs(n: usize) -> Vec<[f32; OBS_DIM]> {
+        let mut obs = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut o = [0.0f32; OBS_DIM];
+            for (j, v) in o.iter_mut().enumerate() {
+                *v = ((i * 31 + j * 7) % 100) as f32 / 100.0;
+            }
+            obs.push(o);
+        }
+        obs
+    }
+
+    /// 给英雄灌 `n` 条合成 transition（动作 0 恒合法、奖励 0.1、
+    /// s' 为下一条伪 OBS；TD 误差初始 1.0）。
+    fn fill_replay(hero: &mut Hero, n: usize) {
+        let obs = pseudo_obs(n + 1);
+        for i in 0..n {
+            hero.replay.push(Transition::new(obs[i], 0, 0.1, obs[i + 1], false));
+        }
+    }
+
+    fn test_hero_h1() -> Hero {
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        Hero::new_h1(&device, 1, trunk, 20261214)
+    }
+
+    #[test]
+    fn window_for_matches_blueprint() {
+        assert_eq!(window_for(23.0, false, 0), DreamWindow::Night);
+        assert_eq!(window_for(3.0, false, 0), DreamWindow::Night);
+        assert_eq!(window_for(5.99, false, 0), DreamWindow::Night);
+        assert_eq!(window_for(6.0, false, 0), DreamWindow::Closed);
+        assert_eq!(window_for(21.99, false, 0), DreamWindow::Closed);
+        assert_eq!(window_for(22.0, false, 0), DreamWindow::Night);
+        assert_eq!(window_for(12.0, true, 0), DreamWindow::Paused);
+        assert_eq!(window_for(12.0, false, 3), DreamWindow::Nap);
+        assert_eq!(window_for(12.0, false, 2), DreamWindow::Closed);
+        // 暂停优先于夜间（预算不同：200 vs 16）。
+        assert_eq!(window_for(23.0, true, 0), DreamWindow::Paused);
+        assert_eq!(DreamWindow::Night.budget_ms_per_s(), 16);
+        assert_eq!(DreamWindow::Paused.budget_ms_per_s(), 200);
+        assert_eq!(DreamWindow::Nap.budget_ms_per_s(), 16);
+        assert_eq!(DreamWindow::Closed.budget_ms_per_s(), 0);
+    }
+
+    #[test]
+    fn token_bucket_refills_each_second() {
+        let mut b = TokenBucket::new(16);
+        assert!(b.has_budget());
+        b.add_used(16);
+        assert!(!b.has_budget());
+        b.add_used(100);
+        assert!(!b.has_budget());
+        // 换预算即重置窗口。
+        b.set_budget(200);
+        assert!(b.has_budget());
+        assert_eq!(b.used_ms(), 0);
+    }
+
+    #[test]
+    fn loss_trend_up_3_nights_only_on_strict_increase() {
+        assert!(!loss_trend_up_3_nights(&[1.0, 2.0]));
+        assert!(loss_trend_up_3_nights(&[1.0, 2.0, 3.0]));
+        assert!(!loss_trend_up_3_nights(&[1.0, 3.0, 2.0]));
+        assert!(!loss_trend_up_3_nights(&[1.0, 1.0, 1.0]));
+        assert!(loss_trend_up_3_nights(&[5.0, 1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn train_step_h1_completes_and_changes_weights() {
+        // H1 单步 batch 64：回放灌满 1,024 条，预算给足（测试口径，
+        // 不代表 16 ms/s 的生产预算——debug 下一步约数百 ms）。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        fill_replay(&mut hero, 1_024);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 0));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let mut losses = Vec::new();
+        for _ in 0..5 {
+            let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+            assert!(out.completed, "step must complete with full budget: {out:?}");
+            assert_eq!(out.substeps_done, 4);
+            assert!(out.loss.is_finite() && out.loss >= 0.0);
+            losses.push(out.loss);
+        }
+        assert_eq!(hero.steps_done, 5);
+        // 权重确实变了（训练不是空转）：发布快照哈希与初始不同。
+        let snap = hero.publish_snapshot();
+        let fresh = test_hero_h1();
+        assert_ne!(
+            snap.hash,
+            fresh.initial_snapshot().hash,
+            "training must change adapter weights"
+        );
+        // 目标网络 50 步才同步：5 步后目标仍等于初始。
+        let obs = pseudo_obs(4);
+        let tq = hero.target_q_values(&device, &obs);
+        let fresh_tq = fresh.target_q_values(&device, &obs);
+        for (a, b) in tq.iter().zip(fresh_tq.iter()) {
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+        }
+        println!("h1 train losses (5 steps, debug): {losses:?}");
+        let _ = DOMAIN_HERO;
+    }
+
+    #[test]
+    fn train_step_h2_completes_batch_128() {
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero = Hero::new_h2(&device, 2, trunk);
+        fill_replay(&mut hero, 2_048);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 1));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+        assert!(out.completed, "H2 step must complete: {out:?}");
+        assert_eq!(hero.steps_done, 1);
+        // H2 训的是全脑：共享主干的权重须不受影响（隔离，蓝图 §4.7）。
+        let trunk_after = hero.trunk.weight_checksum();
+        let fresh = SharedBrain::new(&device);
+        assert_eq!(
+            trunk_after,
+            fresh.weight_checksum(),
+            "H2 training must not touch the shared trunk"
+        );
+    }
+
+    #[test]
+    fn train_step_cancel_between_substeps() {
+        // 取消标志在采样前已置：一步都不跑。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        fill_replay(&mut hero, 1_024);
+        let mut rng = SimRng::from_seed(1);
+        let cancel = AtomicBool::new(true);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+        assert!(!out.completed);
+        assert!(out.cancelled);
+        assert_eq!(out.substeps_done, 0);
+        assert_eq!(hero.steps_done, 0);
+        // 预算为 0：同样一步都不跑（budget_exhausted）。
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(0);
+        let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+        assert!(!out.completed);
+        assert!(out.budget_exhausted);
+        assert_eq!(hero.steps_done, 0);
+        // 空回放：无数据可训（completed=false，但不是取消/预算问题）。
+        let mut hero2 = test_hero_h1();
+        assert!(hero2.replay.is_empty());
+        let mut budget = TokenBucket::new(u64::MAX);
+        let out = train_step(&mut hero2, &device, &mut rng, &cancel, &mut budget);
+        assert!(!out.completed);
+        assert_eq!(out.substeps_done, 0);
+    }
+
+    #[test]
+    fn train_step_big_td_discards_batch_and_rolls_back() {
+        // 奖励放大到 clip 上限且 s' 随机：人为制造大 |δ|。
+        // 更直接：先训一步存 checkpoint（10 步才存——手动存一个），
+        // 再把回放全换成奖励 ±2 的极端 transition，跑一步看是否丢弃。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        hero.save_checkpoint();
+        let before = hero.adapter.as_ref().unwrap().weight_checksum();
+        // 极端 transition：s 全 1、s' 全 0、奖励 -2（与 Q 差距大）。
+        let s = [1.0f32; OBS_DIM];
+        let s2 = [0.0f32; OBS_DIM];
+        for _ in 0..1_024 {
+            hero.replay.push(Transition::new(s, 0, -2.0, s2, false));
+        }
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 2));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+        // |δ| 是否 >10 取决于初始 Q；不断言丢弃必然发生，只断言：
+        // 若丢弃，则权重回滚到 checkpoint（哈希等于 before）且步数不增。
+        if out.discarded_big_td {
+            assert_eq!(hero.steps_done, 0);
+            assert_eq!(
+                hero.adapter.as_ref().unwrap().weight_checksum(),
+                before,
+                "discarded batch must roll back to checkpoint"
+            );
+        } else {
+            assert!(out.completed, "non-discarded step must complete: {out:?}");
+        }
+        println!(
+            "big-td probe: discarded={} mean_abs_td={:.3}",
+            out.discarded_big_td, out.mean_abs_td
+        );
+    }
+
+    #[test]
+    fn scheduler_thread_trains_and_publishes_weights() {
+        // 端到端（debug，预算给足）：线程训 H1、发 WeightsReady、
+        // 主循环 tick 边界交换 ArcSwap。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero = Hero::new_h1(&device, 1, trunk, 20261214);
+        fill_replay(&mut hero, 1_024);
+        let before = hero.initial_snapshot();
+        let config = DreamConfig {
+            budget_ms_per_s: u64::MAX,
+            paused_budget_ms_per_s: u64::MAX,
+            max_steps_per_night: MAX_STEPS_PER_NIGHT,
+        };
+        let mut sched = DreamScheduler::spawn(config, vec![hero], 20261214);
+        let handle = sched.handle();
+        handle.set_window(DreamWindow::Night);
+        // 等权重发布（每 10 步发一次；debug 下一步约数百 ms，
+        // 最多等 60 s——共享 VM 慢时仍应够）。
+        let t0 = Instant::now();
+        let mut swapped_version = 0u64;
+        while t0.elapsed() < Duration::from_secs(60) {
+            let rep = handle.tick_boundary();
+            for (id, version, _hash) in rep.swapped {
+                if id == 1 {
+                    swapped_version = swapped_version.max(version);
+                }
+            }
+            if swapped_version >= 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(
+            swapped_version >= 1,
+            "dream thread must publish weights within 60s (debug)"
+        );
+        // ArcSwap 里读到的权重与初始不同（训过），版本 ≥1。
+        let published = handle
+            .published_weights(1)
+            .expect("hero 1 must have a published slot");
+        assert!(published.version >= 1);
+        assert_ne!(published.hash, before.hash);
+        assert_eq!(published.weights.len(), 4_656);
+        // 指标回传：步数 >0。
+        let m = handle.metrics();
+        println!(
+            "dream thread metrics: steps_done={} published={} prio={} cpu_ms={}",
+            m.steps_done, m.weights_published, m.prio_outcome, m.cpu_ms_used
+        );
+        sched.shutdown();
+    }
+
+    #[test]
+    fn scheduler_bounded_channel_drops_without_blocking() {
+        // 通道容量 8：连发 20 批不阻塞，多的被丢弃并计数。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let hero = Hero::new_h1(&device, 1, trunk, 20261214);
+        let mut sched = DreamScheduler::spawn(DreamConfig::default(), vec![hero], 20261214);
+        let handle = sched.handle();
+        let mut sent = 0usize;
+        for _ in 0..20 {
+            let batch = vec![Transition::new(
+                [0.0; OBS_DIM],
+                0,
+                0.1,
+                [0.0; OBS_DIM],
+                false,
+            )];
+            if handle.send_transitions(1, batch) {
+                sent += 1;
+            }
+        }
+        // 窗口关闭时线程不消费（只收消息不训练也会消费——线程 50ms 轮询
+        // 会收走部分；不断言精确数，只断言：发送不阻塞且丢弃有计数、
+        // 或全部发出（线程消费快时 sent=20 且 dropped=0 也合法）。
+        assert!(sent <= 20);
+        assert!(handle.batches_dropped() as usize + sent == 20);
+        sched.shutdown();
+    }
+
+    #[test]
+    fn hero_isolation_training_one_does_not_touch_shared_or_others() {
+        // 蓝图 §4.7 正确性回归第 3 项（英雄隔离）：训一英雄不改变
+        // 共享权重 / 其他英雄权重（hash 对比）。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let shared_before = trunk.weight_checksum();
+        let mut h1 = Hero::new_h1(&device, 1, trunk.clone(), 20261214);
+        let h2 = Hero::new_h1(&device, 2, trunk.clone(), 20261214);
+        let h2_before = h2.adapter.as_ref().unwrap().weight_checksum();
+        fill_replay(&mut h1, 512);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 3));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        for _ in 0..3 {
+            let out = train_step(&mut h1, &device, &mut rng, &cancel, &mut budget);
+            assert!(out.completed);
+        }
+        assert_eq!(trunk.weight_checksum(), shared_before);
+        assert_eq!(
+            h2.adapter.as_ref().unwrap().weight_checksum(),
+            h2_before,
+            "training hero 1 must not touch hero 2"
+        );
+        let _ = ReplayBuffer::new(1);
+    }
+}

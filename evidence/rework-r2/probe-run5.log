@@ -1,0 +1,7 @@
+probe run5 started 2026-12-15T00:22:32+00:00, same binary as run3/run4 (direct.rs v2)
+NN_HOT20K_GEMM_BURN_REF_RELEASE entities=20000 calls=20 mean=48.375ms p50=47.974ms p95=53.000ms max=53.000ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line; module 2 baseline p95 51-59 ms)
+NN_HOT20K_GEMM_RELEASE entities=20000 calls=20 mean=28.513ms p50=28.470ms p95=29.078ms max=29.078ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+NN_HOT20K_E2E_RELEASE agents=20000-hot ticks=200 mean=44.302ms p50=44.131ms p95=48.209ms max=67.650ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MEMORY_PEAK_RSS_FULLSIM_50K peak VmHWM=88.7 MB (limit < 120 MB, profile=release)
+PROBE_VERDICT gemm_p95=29.078ms pass=true | e2e_p95=48.209ms pass=false | mem_peak=88.7MB pass=true
+exit=1

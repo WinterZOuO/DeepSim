@@ -1,0 +1,9 @@
+[package]
+name = "deepsim-snapshot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DeepSim 快照分块拉取共享纯逻辑：FNV-1a 32、确定性快照字节流、PullReader 状态机、host_pull（阶段 0 S0-3 移入，蓝图 §6.3）"
+
+[dependencies]

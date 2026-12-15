@@ -1,0 +1,5 @@
+# 工程工具链锁定（蓝图 C-8 / §2.7 / §3.4）：换工具链须重跑全部 golden test 与双跑测试。
+[toolchain]
+channel = "1.100.1"
+components = ["rustc", "cargo", "rustfmt", "clippy"]
+profile = "default"
