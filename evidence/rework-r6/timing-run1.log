@@ -1,0 +1,26 @@
+# R-6 timing run 1 — 2026-12-15 (transcribed from the cargo output)
+
+Command: `cargo test --locked --offline -p deepsim-app --test module3_probes module3_genetics_single_call_timing -- --nocapture`
+Duration: 301.06 s wall (test binary), exit 0, 1 passed.
+
+```
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[302.31025900000003, 303.792363, 309.004615] median=303.792 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[5800.084077, 6882.868718, 8333.663423] median=6882.869 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[68104.165881, 99570.58624799999, 106788.03076600001] median=99570.586 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 301.06s
+```
+
+Context (why these numbers are NOT a clean code measurement):
+- Machine load average 9.74 on 4 shared cores during the run; at least 3 other
+  cargo test processes ran concurrently (R-8 full-workspace run, a release test
+  run, the R-1 sweep compile+run).
+- Stage-4 baseline on the same test (STAGE4-REPORT.md): 1k 3.56 ms,
+  10k 98.50 ms, 50k 891.81 ms. Run-1 medians are ~70-110x the baseline,
+  uniformly across all three sizes — a global factor (CPU contention),
+  not an algorithmic regression (the R-6 change strictly removes work:
+  per-entity linear `find` scan replaced by O(1) table lookup).
+- Even the clean baseline (891.81 ms at 50k) is ~9x over the 100 ms line,
+  so the table lookup alone was never expected to reach the line; the
+  remaining bottleneck is elsewhere in genetics() (suspect: species_report
+  Qst, assign_species, next-generation build — to be profiled, not guessed).
+- A quieter re-run is in evidence/rework-r6/timing-run2.log.

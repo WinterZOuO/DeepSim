@@ -1,0 +1,13 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 45.79s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[125.04077999999998, 189.00551099999998, 195.290133] median=189.006 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[5422.837952, 6095.7190390000005, 6493.156034] median=6095.719 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing has been running for over 60 seconds
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[58214.639184, 60106.775043, 62400.645275999996] median=60106.775 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 202.20s
+

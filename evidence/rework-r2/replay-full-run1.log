@@ -1,0 +1,12 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 40.71s
+     Running tests/full_system_replay.rs (target/debug/build/deepsim-app/340760dd6bae245f/out/full_system_replay-340760dd6bae245f)
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads has been running for over 60 seconds
+test full_system_genetics_year_boundary has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash has been running for over 60 seconds
+full-system replay OK: hash=0x95e516a2e54b1b8c (10k x 250 ticks, twice)
+test full_system_replay_same_seed_same_hash ... ok
+full-system D2 OK: hash=0xe5e357cc5ea4656e (1 vs 4 threads, 4096 x 1000 ticks)
+test full_system_double_run_1_thread_vs_n_threads ... ok

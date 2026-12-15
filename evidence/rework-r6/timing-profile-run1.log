@@ -1,0 +1,67 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+GENETICS-PROFILE n=1000 assign_species=2.648184ms
+GENETICS-PROFILE n=1000 species_report raw=58 cum=76.151771ms
+GENETICS-PROFILE n=1000 pre_year_end cum=77.198532ms
+GENETICS-PROFILE n=1000 year_end cum=105.120034ms
+GENETICS-PROFILE n=1000 nextgen cum=108.261128ms
+GENETICS-PROFILE n=1000 TOTAL=108.388299ms
+GENETICS-PROFILE n=1000 assign_species=2.415355ms
+GENETICS-PROFILE n=1000 species_report raw=58 cum=91.869249ms
+GENETICS-PROFILE n=1000 pre_year_end cum=93.424153ms
+GENETICS-PROFILE n=1000 year_end cum=193.268199ms
+GENETICS-PROFILE n=1000 nextgen cum=197.238668ms
+GENETICS-PROFILE n=1000 TOTAL=197.353971ms
+GENETICS-PROFILE n=1000 assign_species=4.154394ms
+GENETICS-PROFILE n=1000 species_report raw=58 cum=93.192634ms
+GENETICS-PROFILE n=1000 pre_year_end cum=94.163491ms
+GENETICS-PROFILE n=1000 year_end cum=171.491298ms
+GENETICS-PROFILE n=1000 nextgen cum=173.697659ms
+GENETICS-PROFILE n=1000 TOTAL=173.772491ms
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[108.44290099999999, 173.814044, 197.409764] median=173.814 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+GENETICS-PROFILE n=10000 assign_species=89.615106ms
+GENETICS-PROFILE n=10000 species_report raw=230 cum=1.993029901s
+GENETICS-PROFILE n=10000 pre_year_end cum=2.001287182s
+GENETICS-PROFILE n=10000 year_end cum=3.918646914s
+GENETICS-PROFILE n=10000 nextgen cum=4.007584163s
+GENETICS-PROFILE n=10000 TOTAL=4.008171034s
+GENETICS-PROFILE n=10000 assign_species=94.133727ms
+GENETICS-PROFILE n=10000 species_report raw=230 cum=1.91417299s
+GENETICS-PROFILE n=10000 pre_year_end cum=1.922201318s
+GENETICS-PROFILE n=10000 year_end cum=4.31314507s
+GENETICS-PROFILE n=10000 nextgen cum=4.395562274s
+GENETICS-PROFILE n=10000 TOTAL=4.395971388s
+GENETICS-PROFILE n=10000 assign_species=88.177308ms
+GENETICS-PROFILE n=10000 species_report raw=230 cum=2.121543111s
+GENETICS-PROFILE n=10000 pre_year_end cum=2.12976537s
+GENETICS-PROFILE n=10000 year_end cum=4.223027219s
+GENETICS-PROFILE n=10000 nextgen cum=4.304789601s
+GENETICS-PROFILE n=10000 TOTAL=4.305180577s
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[4008.2619299999997, 4305.223642, 4396.0515080000005] median=4305.224 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+GENETICS-PROFILE n=50000 assign_species=503.038904ms
+GENETICS-PROFILE n=50000 species_report raw=491 cum=21.113568597s
+GENETICS-PROFILE n=50000 pre_year_end cum=21.206025989s
+GENETICS-PROFILE n=50000 year_end cum=42.735457143s
+GENETICS-PROFILE n=50000 nextgen cum=43.02732516s
+GENETICS-PROFILE n=50000 TOTAL=43.030682409s
+GENETICS-PROFILE n=50000 assign_species=510.878588ms
+test module3_genetics_single_call_timing has been running for over 60 seconds
+GENETICS-PROFILE n=50000 species_report raw=491 cum=21.795508678s
+GENETICS-PROFILE n=50000 pre_year_end cum=21.887819329s
+GENETICS-PROFILE n=50000 year_end cum=43.814653858s
+GENETICS-PROFILE n=50000 nextgen cum=44.295553307s
+GENETICS-PROFILE n=50000 TOTAL=44.297510223s
+GENETICS-PROFILE n=50000 assign_species=603.552795ms
+GENETICS-PROFILE n=50000 species_report raw=491 cum=21.816814301s
+GENETICS-PROFILE n=50000 pre_year_end cum=21.907993004s
+GENETICS-PROFILE n=50000 year_end cum=44.126904434s
+GENETICS-PROFILE n=50000 nextgen cum=44.516816207s
+GENETICS-PROFILE n=50000 TOTAL=44.518503429s
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[43030.739302999995, 44297.562753, 44518.560405000004] median=44297.563 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 146.84s
+
