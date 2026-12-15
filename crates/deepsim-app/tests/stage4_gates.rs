@@ -621,3 +621,57 @@ fn memory_peak_rss_report() {
         );
     }
 }
+
+#[test]
+fn stage4_50y_genetics_loop() {
+    // 阶段 4 模块 3 (a)：50 游戏年遗传年结循环（纯函数年结，蓝图 §9
+    // “50 游戏年无崩溃”拆解的一部分）。5 种子 × 50 年 × 1,000 人，
+    // 冻结 δ_t = SPECIES_DELTA_T，不接回流注入（对照臂口径，与
+    // stage4_diversity_10y_gate 的 10 年循环同款，只把年数拉到 50）。
+    // 断言只钉“无崩溃 + 记录有限 + 物种/主导在合法范围”；不设多样性
+    // gate（10 年 gate 已在模块 2 未通过，50 年只记录轨迹）。
+    // 全系统 5,000,000 tick 回放不在此测试内（见 MODULE3-REPLAY.md §4）。
+    use std::time::Instant;
+    let t_all = Instant::now();
+    for seed in 0..5u64 {
+        let t0 = Instant::now();
+        let run = diversity_run(seed, 1_000, 50, SPECIES_DELTA_T, false, false);
+        assert_eq!(run.years.len(), 50);
+        let stds: Vec<f64> = run.years.iter().map(|y| y.std).collect();
+        let merged: Vec<usize> = run.years.iter().map(|y| y.merged).collect();
+        let dominant: Vec<f64> = run.years.iter().map(|y| y.dominant).collect();
+        let mean_f: Vec<f32> = run.years.iter().map(|y| y.mean_f_year).collect();
+        assert!(stds.iter().all(|s| s.is_finite() && *s > 0.0));
+        assert!(merged.iter().all(|&m| (1..=8).contains(&m)));
+        assert!(dominant.iter().all(|&d| (0.0..=1.0).contains(&d)));
+        assert!(mean_f.iter().all(|f| f.is_finite()));
+        let max_dom = dominant.iter().cloned().fold(0.0f64, f64::max);
+        let over90 = dominant.iter().filter(|&&d| d > 0.90).count();
+        println!(
+            "MODULE3_50Y seed={seed} years=50 pop=1000 elapsed={:.2?} initial_std={:.4} final_std={:.4} (final generation, after all replacements) final_merged={} final_dominant={:.3} max_dominant={:.3} years_over90={} mean_f_year y1={:.4} y10={:.4} y25={:.4} y50={:.4} backflow_years={:?} hero_max_years_above={}",
+            t0.elapsed(),
+            stds[0],
+            run.final_std,
+            run.final_merged,
+            run.final_dominant,
+            max_dom,
+            over90,
+            mean_f[0],
+            mean_f[9],
+            mean_f[24],
+            mean_f[49],
+            run.backflow_years,
+            run.hero_max_years_above,
+        );
+        println!(
+            "MODULE3_50Y_DOMINANT seed={seed} dominant_by_year={dominant:?}"
+        );
+        println!(
+            "MODULE3_50Y_MERGED seed={seed} merged_by_year={merged:?}"
+        );
+    }
+    println!(
+        "MODULE3_50Y_ALL seeds=0..5 years=50 total_elapsed={:.2?} (no crash, all finite)",
+        t_all.elapsed()
+    );
+}

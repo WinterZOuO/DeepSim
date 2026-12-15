@@ -93,7 +93,7 @@ use deepsim_sim::{
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
-/// 做梦英雄数（阶段 3 模块 3：8 个 H1 英雄；本阶段验收活跃 ≤20）。
+/// 做梦英雄数（阶段 3 模块 3：8 个 H1 英雄；阶段 4 验收活跃 ≤50，见 deepsim-nn 的 HERO_ACTIVE_CAP）。
 /// 英雄取实体 id 0..8（热实体，决策批轮转每 10 tick 一次）。
 pub const HERO_COUNT: usize = 8;
 

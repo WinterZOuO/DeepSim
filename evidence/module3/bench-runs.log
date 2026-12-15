@@ -1,0 +1,26 @@
+===== cargo check workspace 06:54:20 =====
+    Checking deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Checking deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+    Checking deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Checking deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.34s
+----- check exit=0 -----
+===== bench rebuild 06:54:36 =====
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 8m 43s
+----- bench build exit=0 -----
+BENCH_BIN=target/release/build/deepsim-app/c2f80b8b2e40fcdb/out/bench-c2f80b8b2e40fcdb
+===== bench full run1 07:03:20 =====
+NN_HOT20K_E2E_RELEASE agents=20000-hot ticks=200 mean=43.559ms p50=43.762ms p95=46.371ms max=47.916ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+
+thread 'main' (1643750) panicked at crates/deepsim-app/benches/bench.rs:549:5:
+Hot 20k GEMM p95 must be < 30 ms/tick, got 32.978 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+----- bench run1 exit=101 -----
+===== bench full run2 07:09:29 =====
+NN_HOT20K_E2E_RELEASE agents=20000-hot ticks=200 mean=44.660ms p50=44.262ms p95=49.502ms max=81.655ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+
+thread 'main' (1644213) panicked at crates/deepsim-app/benches/bench.rs:549:5:
+Hot 20k GEMM p95 must be < 30 ms/tick, got 32.541 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+----- bench run2 exit=101 -----

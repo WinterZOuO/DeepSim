@@ -1,0 +1,18 @@
+=== BUILD module3_probes 05:41:23 ===
+   Compiling criterion v0.8.2
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 45m 13s
+=== DONE module3_probes exit=0 ===
+=== BUILD module3_replay 06:26:37 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 5m 23s
+=== DONE module3_replay exit=0 ===
+=== BUILD full_system_replay 06:32:00 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 5m 17s
+=== DONE full_system_replay exit=0 ===
+=== BUILD stage4_gates 06:37:18 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 5m 23s
+=== DONE stage4_gates exit=0 ===
+ALL_DONE

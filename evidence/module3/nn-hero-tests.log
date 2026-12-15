@@ -1,0 +1,16 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 06s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 8 tests
+test hero::tests::adapter_param_count_is_4656 ... ok
+test hero::tests::hero_epsilon_and_lr_decay_match_blueprint ... ok
+test hero::tests::roster_h2_cap_is_8_and_demote_after_30_days ... ok
+test hero::tests::roster_promotion_caps_at_50_and_evicts_lowest ... ok
+test hero::tests::h2_hero_is_full_cow_with_own_weights ... ok
+test hero::tests::soul_int8_roundtrip_error_bounded_by_half_scale ... ok
+test hero::tests::h1_hero_q_uses_trunk_hidden_plus_adapter ... ok
+test dream::tests::hero_isolation_training_one_does_not_touch_shared_or_others ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.12s
+

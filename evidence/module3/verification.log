@@ -1,0 +1,14 @@
+===== cargo check workspace full 07:15:49 =====
+check exit=0 warnings=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.20s
+===== deepsim-nn lib hero tests debug 07:15:58 =====
+nn hero exit=0
+test dream::tests::hero_isolation_training_one_does_not_touch_shared_or_others ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.12s
+
+===== stage4_gates full release 07:17:05 =====
+gates exit=101
+FAILED
+FAILED
+test result: FAILED. 8 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.37s

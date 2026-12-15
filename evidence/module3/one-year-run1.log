@@ -1,0 +1,8 @@
+
+running 1 test
+test module3_100k_one_year ... MODULE3_100K_ONE_YEAR OK: hash_mid_50000=0x577d5eeb7ef537aa hash_end_100001=0xb7ef8fc8004b8c30 genetics_runs=1 cold_scanned_total=1241750 saves_triggered=17 peak_VmHWM=100.9 MB (100k x 100001 ticks, 1 thread)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 2865.95s
+
+one-year exit=0 08:33:43

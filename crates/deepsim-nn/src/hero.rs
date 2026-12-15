@@ -3,10 +3,10 @@
 //! | 档 | 权重形式 | 活跃上限（本阶段） | 训练 |
 //! |----|----------|------------------|------|
 //! | H0 | 共享权重引用 `Arc<SharedBrain>`，无副本 | 全部凡人 | 不训练，只遗传 |
-//! | H1 | 冻结主干 + Q 适配器 CoW（4,656 参数） | 活跃 ≤64（蓝图）；**本阶段验收 ≤20** | 只训 Q 适配器，做梦时训 |
+//! | H1 | 冻结主干 + Q 适配器 CoW（4,656 参数） | 活跃 ≤64（蓝图）；**阶段 4 验收 ≤50** | 只训 Q 适配器，做梦时训 |
 //! | H2 | 全量 CoW（26,896 参数 + 自己 Adam 状态） | 活跃 ≤8 | 全量微调，做梦时训 |
 //!
-//! 本阶段验收活跃英雄 **≤20**（蓝图上限 72 不做到；见 [`HERO_ACTIVE_CAP`]）。
+//! 阶段 4 验收活跃英雄 **≤50**（蓝图上限 72 不做到；见 [`HERO_ACTIVE_CAP`]）。
 //! 晋升/降级按蓝图 §4.4：玩家关注、重大事件、遗传适应度前列 → H0→H1；
 //! H1 长期高适应度/持续关注 → H1→H2；失去关注 30 游戏天 → H2→H1、
 //! H1→H0，权重保留为灵魂（int8 量化存盘，见 [`SoulStore`]）。
@@ -37,8 +37,8 @@ use crate::brain::linear_from_data;
 pub const ADAPTER_PARAM_COUNT: usize = 4_656;
 /// H1 适配器隐藏宽（蓝图 §4.4：32）。
 pub const ADAPTER_HIDDEN: usize = 32;
-/// 本阶段验收的活跃英雄上限（蓝图上限 72；本阶段只做到 20，见任务书）。
-pub const HERO_ACTIVE_CAP: usize = 20;
+/// 阶段 4 验收的活跃英雄上限（蓝图上限 72；阶段 4 做到 50，见任务书）。
+pub const HERO_ACTIVE_CAP: usize = 50;
 /// H2 活跃上限（蓝图 §4.4：8）。
 pub const HERO_H2_CAP: usize = 8;
 /// 灵魂总数上限（蓝图 §4.4：288，存档）。
@@ -922,25 +922,25 @@ mod tests {
     }
 
     #[test]
-    fn roster_promotion_caps_at_20_and_evicts_lowest() {
+    fn roster_promotion_caps_at_50_and_evicts_lowest() {
         let mut roster = HeroRoster::new();
-        for id in 0..25 {
+        for id in 0..55 {
             roster.register(id);
             roster.update_meta(id, id as f32, id);
         }
-        // 前 20 个晋升成功（活跃 = 20）。
-        for id in 0..20 {
+        // 前 50 个晋升成功（活跃 = 50）。
+        for id in 0..50 {
             assert_eq!(roster.promote_to_h1(id).unwrap(), None);
         }
-        assert_eq!(roster.active_count(), 20);
-        // 第 21 个晋升：淘汰适应度最低的 hero 0（fitness=0）。
-        let evicted = roster.promote_to_h1(20).unwrap();
+        assert_eq!(roster.active_count(), 50);
+        // 第 51 个晋升：淘汰适应度最低的 hero 0（fitness=0）。
+        let evicted = roster.promote_to_h1(50).unwrap();
         assert_eq!(evicted, Some(0));
         assert_eq!(roster.tier(0), Some(HeroTier::H0));
-        assert_eq!(roster.tier(20), Some(HeroTier::H1));
-        assert_eq!(roster.active_count(), 20);
+        assert_eq!(roster.tier(50), Some(HeroTier::H1));
+        assert_eq!(roster.active_count(), 50);
         // 重复晋升已是 H1 者：无操作。
-        assert_eq!(roster.promote_to_h1(20).unwrap(), None);
+        assert_eq!(roster.promote_to_h1(50).unwrap(), None);
         // 未登记：报错。
         assert!(roster.promote_to_h1(99).is_err());
     }

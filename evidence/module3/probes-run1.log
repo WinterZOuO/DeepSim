@@ -1,0 +1,92 @@
+===== module3_genetics_single_call_timing 06:42:49 =====
+
+running 1 test
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[3.4143310000000002, 3.5628550000000003, 7.965056999999999] median=3.563 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[90.25426999999999, 98.494831, 104.022193] median=98.495 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[887.790389, 891.807134, 901.9722919999999] median=891.807 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 3.33s
+
+----- exit=0 -----
+===== module3_save_load_100k_benchmark 06:42:52 =====
+
+running 1 test
+test module3_save_load_100k_benchmark ... MODULE3_SAVE_LOAD rep=1 bytes=5243752 (5.001 MiB) save=112536 us (112.5 ms) load=29272 us (29.3 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=2 bytes=5243752 (5.001 MiB) save=86464 us (86.5 ms) load=13916 us (13.9 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=3 bytes=5243752 (5.001 MiB) save=106020 us (106.0 ms) load=16618 us (16.6 ms) (lines: size <= 8 MB, save/load < 2 s)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.38s
+
+----- exit=0 -----
+===== module3_memory_100k_rss 06:42:53 =====
+
+running 1 test
+test module3_memory_100k_rss ... MODULE3_MEMORY_100K peak VmHWM=87.5 MB (limit < 120 MB, profile=release)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 6.07s
+
+----- exit=0 -----
+===== module3_dream_single_step 06:42:59 =====
+
+running 1 test
+test module3_dream_single_step ... MODULE3_DREAM_H1_STEP tier=H1 batch=64 steps=50 mean=0.494 ms p50=0.490 ms p95=0.523 ms max=0.576 ms (pass line p95 < 5 ms/step, blueprint §4.7)
+MODULE3_DREAM_H2_STEP tier=H2 batch=128 steps=50 mean=1.416 ms p50=1.391 ms p95=1.557 ms max=1.719 ms (pass line p95 < 10 ms/step, blueprint §4.7)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.13s
+
+----- exit=0 -----
+===== module3_hot20k_layered 06:42:59 =====
+
+running 1 test
+test module3_hot20k_layered ... MODULE3_LAYERED_E2E agents=20000-hot ticks=200 total mean=43.900 ms p50=44.082 ms p95=46.716 ms max=47.551 ms
+MODULE3_LAYERED_PHASE L0_physics: n=200 mean=0.021 ms p50=0.021 ms p95=0.027 ms max=0.044 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE L1_decay: n=200 mean=0.028 ms p50=0.027 ms p95=0.038 ms max=0.068 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE L2_perception: n=200 mean=1.193 ms p50=1.753 ms p95=2.156 ms max=2.556 ms share_of_mean=2.7%
+MODULE3_LAYERED_PHASE L3_decide: n=200 mean=20.201 ms p50=20.458 ms p95=21.210 ms max=21.985 ms share_of_mean=46.0%
+MODULE3_LAYERED_PHASE L3b_nn_infer(assembly+GEMM): n=200 mean=22.424 ms p50=22.670 ms p95=23.437 ms max=23.955 ms share_of_mean=51.1%
+MODULE3_LAYERED_PHASE L4_pathfind: n=200 mean=0.023 ms p50=0.021 ms p95=0.029 ms max=0.044 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE outer(cheap+enqueue+clock+migrate): n=200 mean=0.000 ms p50=0.000 ms p95=0.001 ms max=0.001 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE step_total_check: n=200 mean=43.900 ms p50=44.082 ms p95=46.716 ms max=47.551 ms share_of_mean=100.0%
+MODULE3_LAYERED_RARE social_calls=3 cold_calls=2 genetics_calls=0 save_calls=0 social_total_ms=2.263 cold_total_ms=0.007
+MODULE3_LAYERED_GEMM2K entities=2000 calls=20 mean=3.086 ms p50=3.079 ms p95=3.131 ms max=3.131 ms
+MODULE3_LAYERED_SPLIT nn_infer_mean=22.424 ms - gemm2000_mean=3.086 ms = assembly_est=19.338 ms (OBS assembly + hero transition recording, per 2000-entity batch)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 9.10s
+
+----- exit=0 -----
+===== module3_hot20k_probe_twice 06:43:08 =====
+
+running 1 test
+test module3_hot20k_probe_twice ... MODULE3_HOT20K_GEMM_BURN_REF rep=1 entities=20000 calls=20 mean=48.191 ms p50=48.105 ms p95=50.597 ms max=50.597 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=1 sorted=[28.20715, 28.230515, 28.237947, 28.255032999999997, 28.267862, 28.27999, 28.303475000000002, 28.330606, 28.334191, 28.338758, 28.345919000000002, 28.349874, 28.35329, 28.35369, 28.384977, 28.395163, 28.515944, 28.600299999999997, 28.756605, 28.908322000000002]
+MODULE3_HOT20K_GEMM rep=1 entities=20000 calls=20 mean=28.387 ms p50=28.346 ms p95=28.908 ms max=28.908 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=1 agents=20000-hot ticks=200 mean=44.865 ms p50=44.264 ms p95=47.570 ms max=135.973 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=1 gemm_mean=28.387 ms gemm_p95=28.908 ms e2e_mean=44.865 ms e2e_p95=47.570 ms
+MODULE3_HOT20K_GEMM_BURN_REF rep=2 entities=20000 calls=20 mean=29.660 ms p50=29.627 ms p95=30.292 ms max=30.292 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=2 sorted=[29.465927999999998, 29.469264, 29.495333, 29.497787000000002, 29.510976000000003, 29.5336, 29.550594999999998, 29.586229, 29.587511, 29.601532, 29.602623, 29.610716, 29.622413, 29.629724, 29.63339, 29.647712, 29.664686999999997, 29.727091, 29.765608, 29.821842]
+MODULE3_HOT20K_GEMM rep=2 entities=20000 calls=20 mean=29.601 ms p50=29.603 ms p95=29.822 ms max=29.822 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=2 agents=20000-hot ticks=200 mean=44.278 ms p50=44.016 ms p95=47.466 ms max=102.853 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=2 gemm_mean=29.601 ms gemm_p95=29.822 ms e2e_mean=44.278 ms e2e_p95=47.466 ms
+MODULE3_HOT20K_SUMMARY_ALL gemm_p95s=[28.908322000000002, 29.821842] e2e_p95s=[47.569864, 47.465807999999996] (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; report-only, no assert — the bench keeps the assertions)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 21.43s
+
+----- exit=0 -----
+===== module3_dream_on_off_rerun 06:43:30 =====
+
+running 1 test
+test module3_dream_on_off_rerun ... MODULE3_DREAM_ON_OFF_REPEAT rep=1 ticks=5000 off: mean=11.505ms p50=11.459ms p95=12.155ms | on: mean=11.543ms p50=11.442ms p95=12.042ms dream_steps=200 swaps=16 | growth mean=0.33% p50=-0.15% p95=-0.93%
+MODULE3_DREAM_ON_OFF_REPEAT rep=2 ticks=5000 off: mean=11.526ms p50=11.454ms p95=12.133ms | on: mean=11.560ms p50=11.507ms p95=12.193ms dream_steps=200 swaps=16 | growth mean=0.30% p50=0.47% p95=0.50%
+MODULE3_DREAM_ON_OFF_REPEAT rep=3 ticks=5000 off: mean=11.556ms p50=11.420ms p95=12.137ms | on: mean=11.524ms p50=11.416ms p95=12.170ms dream_steps=200 swaps=16 | growth mean=-0.28% p50=-0.03% p95=0.27%
+MODULE3_DREAM_ON_OFF caliber=50k ticks=5000 repeats=3 mean_growths=[0.3322872486756684, 0.29688844082815974, -0.2770058172087049] p50_growths=[-0.1458653436422605, 0.4655990569632966, -0.030955688355108906] p95_growths=[-0.930216907736511, 0.49890013829353275, 0.2721460607825815] median growth mean=0.30% p50=-0.03% p95=0.27% (gate: median mean < 5% AND median p50 < 5%; p95 reported only, blueprint §4.7 rework R-3)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 352.29s
+
+----- exit=0 -----
