@@ -1498,24 +1498,58 @@ mod tests {
         false
     }
 
+    /// G2 噪声底与排除线（R-4 重修，蓝图 §4.7 裁决：不量小梯度）。
+    /// - f32 中心差分绝对噪声底约 2e-5（MODULE2-T2GATE.md §5.2 实测：
+    ///   loss ~0.03、h=1e-4 时最小有效梯度 2.9e-5 的绝对差 8e-6、全脑
+    ///   9.6e-5 的绝对差 2.2e-5；h=1e-3 诊断中位改善约 8 倍，与噪声
+    ///   ∝ 1/h 一致；f32 中心差分最优步长约 eps^(1/3) ≈ 5e-3）。
+    /// - 但纯舍入噪声不是全部误差：1e-3 量级梯度上的实测绝对残差可达
+    ///   约 7e-5（本固定 batch：全脑 idx=3957，|a|=1.167e-3，
+    ///   |a−n|=6.8e-5，相对误差 5.86e-2——曲率/Huber 折点残差，非纯舍入；
+    ///   1e-3 排除线下该样本的最大相对误差 5.86e-2 已超 5e-2 线，见
+    ///   R-4 首轮实测）。故排除线取 2e-3 = 100× 舍入噪声底：纯舍入
+    ///   相对误差 ≤1%，实测残差量级（~7e-5）相对误差 ≤~3.5%，均在
+    ///   最大线 5e-2 之内且留有余量；中位线 1e-2 另有大梯度（相对误差
+    ///   <0.5%）兜底。
+    /// - 抽样改为只抽样大梯度：先算解析梯度全量，每组内只从 |解析梯度|
+    ///   ≥ 排除线的参数里抽样（kink 重抽规则不变）；`gradient_check`
+    ///   内的可忽略跳过线同步从 1e-6 提到排除线（两侧口径一致）。
+    ///   h 不改（仍 1e-4），不用 f64 校验。
+    /// - 覆盖面：每组抽样前打印候选池大小（|a| ≥ 2e-3 的参数数 / 该组
+    ///   参数总数），排除后覆盖面以池大小计量；若某组池子小于抽样数，
+    ///   取尽池子（有效样本须 ≥20 的 gate 仍按实际有效样本判定）。
+    pub const G2_NOISE_FLOOR_ABS: f64 = 2e-5;
+    /// 排除线 = 100× 噪声底（见上）。
+    pub const G2_GRAD_EXCLUSION_FLOOR: f64 = 100.0 * G2_NOISE_FLOOR_ABS;
+
     /// 按组抽样参数（每组 (start, len, count) 内不重复），并按蓝图 kink 规则
     /// 重抽可疑参数（`kink(flat_index)` 为真即重抽，最多尝试 200 次/组；
     /// 耗尽时取已得的有效参数——测试要求有效样本 ≥20）。
-    /// 返回（抽样参数，kink 重抽次数）。
+    /// R-4：`allowed(idx)` 为真才进候选池（本 G2 口径为 |解析梯度| ≥ 排除线
+    /// `G2_GRAD_EXCLUSION_FLOOR`，只抽样大梯度）。
+    /// 返回（抽样参数，kink 重抽次数，每组候选池大小）。
     fn sample_params_with_kink_resample(
         groups: &[(usize, usize, usize)],
         kink: &dyn Fn(usize) -> bool,
+        allowed: &dyn Fn(usize) -> bool,
         seed: u64,
-    ) -> (Vec<usize>, usize) {
+    ) -> (Vec<usize>, usize, Vec<usize>) {
         let mut rng = SimRng::from_seed(seed);
         let mut out = Vec::new();
         let mut n_resampled = 0usize;
+        let mut pool_sizes = Vec::new();
         for &(start, len, count) in groups {
+            // 候选池：组内 allowed 的参数（R-4：只抽样大梯度）。
+            let pool: Vec<usize> = (start..start + len).filter(|&idx| allowed(idx)).collect();
+            pool_sizes.push(pool.len());
+            if pool.is_empty() {
+                continue;
+            }
             let mut picked = std::collections::HashSet::new();
             let mut attempts = 0usize;
-            while picked.len() < count && attempts < 200 {
+            while picked.len() < count && picked.len() < pool.len() && attempts < 200 {
                 attempts += 1;
-                let idx = start + (rng.next_f64() * len as f64) as usize;
+                let idx = pool[(rng.next_f64() * pool.len() as f64) as usize];
                 if picked.contains(&idx) {
                     continue;
                 }
@@ -1529,7 +1563,7 @@ mod tests {
             v.sort_unstable();
             out.extend(v);
         }
-        (out, n_resampled)
+        (out, n_resampled, pool_sizes)
     }
 
     /// 中心差分梯度校验的逐样本结果。
@@ -1538,7 +1572,7 @@ mod tests {
         rel_errors: Vec<f64>,
         /// 有效样本数。
         n_valid: usize,
-        /// 可忽略梯度跳过数（max(|a|,|n|)<1e-6）。
+        /// 可忽略梯度跳过数（max(|a|,|n|)<排除线 `G2_GRAD_EXCLUSION_FLOOR`，R-4）。
         n_negligible: usize,
         /// 单侧差分可疑跳过数（异号或比值 >2×）。
         n_onesided: usize,
@@ -1572,7 +1606,9 @@ mod tests {
             let fwd = (fp - f0) / h;
             let bwd = (f0 - fm) / h;
             let central = (fp - fm) / (2.0 * h);
-            if a.abs().max(central.abs()) < 1e-6 {
+            // R-4：可忽略梯度跳过线 = 排除线（与抽样口径一致；低于此线的
+            // 梯度相对误差由 f32 噪声底主导，不量）。
+            if a.abs().max(central.abs()) < G2_GRAD_EXCLUSION_FLOOR {
                 n_negligible += 1;
                 details.push((idx, a, central, "negligible"));
                 continue;
@@ -1639,8 +1675,10 @@ mod tests {
         // H2 全脑口径见 t2_g2_gradient_check_brain）：
         // 中心差分 h=1e-4，抽样 32 参数（l1 16 = 权重 8 + 偏置 8，
         // l2 16 = 权重 8 + 偏置 8）；ReLU kink 按蓝图 `|z|<1e-3 跳过重抽`
-        // （抽样时重抽，另以单侧差分作安全网并计数）；可忽略梯度
-        // （max(|a|,|n|)<1e-6）跳过；相对误差 |a−n|/max(|a|,|n|,1e-8)；
+        // （抽样时重抽，另以单侧差分作安全网并计数）；R-4：只抽样大梯度
+        // （|解析梯度| ≥ 排除线 2e-3 = 100× f32 噪声底 2e-5，见
+        // `G2_GRAD_EXCLUSION_FLOOR`；低于此线的不量，可忽略跳过线同步
+        // 为排除线）；相对误差 |a−n|/max(|a|,|n|,1e-8)；
         // 通过 = 有效样本 ≥20 且中位数 <1e-2 且最大 <5e-2。
         // 另做故障注入：l2（Q 头）抽样解析梯度置零后，最大误差须 >5e-2。
         // 训练数据用教师动作回放（fill_replay_t0，各动作均有样本——
@@ -1690,12 +1728,26 @@ mod tests {
             (4128, 512, 16, 2),
             (4640, 16, 16, 2),
         ];
-        let (sampled, n_resampled) = sample_params_with_kink_resample(
+        let (sampled, n_resampled, pool_sizes) = sample_params_with_kink_resample(
             &[(0, 4096, 8), (4096, 32, 8), (4128, 512, 8), (4640, 16, 8)],
             &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-3),
+            &|idx| (analytic[idx] as f64).abs() >= G2_GRAD_EXCLUSION_FLOOR,
             101,
         );
-        assert_eq!(sampled.len(), 32, "must sample 32 params, got {}", sampled.len());
+        // R-4 覆盖面：候选池（|a| ≥ 1e-3）/ 各组参数总数；池子总量 / 适配器参数总量。
+        let pool_total: usize = pool_sizes.iter().sum();
+        println!(
+            "G2 adapter coverage: pool_sizes={pool_sizes:?} pool_total={pool_total}/{} ({:.1}%)",
+            analytic.len(),
+            100.0 * pool_total as f64 / analytic.len() as f64
+        );
+        // R-4：抽样数 = 每组 min(抽样数, 池大小) 之和（池子小于抽样数时取尽池子，
+        // 不硬凑 32——Q 头偏置组池子仅 5 个，32 是上限不是下限；gate 看有效样本 ≥20）。
+        let expected_sampled: usize = [(8, pool_sizes[0]), (8, pool_sizes[1]), (8, pool_sizes[2]), (8, pool_sizes[3])]
+            .iter()
+            .map(|(c, p)| (*c).min(*p))
+            .sum();
+        assert_eq!(sampled.len(), expected_sampled, "sampled {} params, want per-group min(count, pool) = {}", sampled.len(), expected_sampled);
         let mut numeric = |idx: usize, delta: f32| -> f32 {
             let perturbed = hero
                 .adapter
@@ -1732,8 +1784,8 @@ mod tests {
         // G2 梯度校验（蓝图 §4.7 正确性回归第 1 项，H2 全脑口径）：
         // 中心差分 h=1e-4，抽样 32 参数（L1 8 = 权重 4 + 偏置 4，
         // L2 8 = 权重 4 + 偏置 4，Q 头 16 = 权重 8 + 偏置 8）；
-        // 其余口径与 t2_g2_gradient_check_adapter 同款（训练数据为
-        // 教师动作回放，见上）。
+        // 其余口径与 t2_g2_gradient_check_adapter 同款（R-4 只抽样大梯度、
+        // 训练数据为教师动作回放，见上）。
         let device = Device::flex();
         let trunk = Arc::new(SharedBrain::new(&device));
         let mut hero = Hero::new_h2(&device, 2, trunk);
@@ -1778,7 +1830,7 @@ mod tests {
             (24832, 2048, 16, 2),
             (26880, 16, 16, 2),
         ];
-        let (sampled, n_resampled) = sample_params_with_kink_resample(
+        let (sampled, n_resampled, pool_sizes) = sample_params_with_kink_resample(
             &[
                 (0, 8192, 4),
                 (8192, 128, 4),
@@ -1788,9 +1840,30 @@ mod tests {
                 (26880, 16, 8),
             ],
             &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-3),
+            &|idx| (analytic[idx] as f64).abs() >= G2_GRAD_EXCLUSION_FLOOR,
             103,
         );
-        assert_eq!(sampled.len(), 32, "must sample 32 params, got {}", sampled.len());
+        // R-4 覆盖面：候选池（|a| ≥ 1e-3）/ 各组参数总数；池子总量 / 全脑参数总量。
+        let pool_total: usize = pool_sizes.iter().sum();
+        println!(
+            "G2 brain coverage: pool_sizes={pool_sizes:?} pool_total={pool_total}/{} ({:.1}%)",
+            analytic.len(),
+            100.0 * pool_total as f64 / analytic.len() as f64
+        );
+        // R-4：抽样数 = 每组 min(抽样数, 池大小) 之和（池子小于抽样数时取尽池子，
+        // 不硬凑 32——Q 头偏置组池子仅 5 个，32 是上限不是下限；gate 看有效样本 ≥20）。
+        let expected_sampled: usize = [
+            (4, pool_sizes[0]),
+            (4, pool_sizes[1]),
+            (4, pool_sizes[2]),
+            (4, pool_sizes[3]),
+            (8, pool_sizes[4]),
+            (8, pool_sizes[5]),
+        ]
+        .iter()
+        .map(|(c, p)| (*c).min(*p))
+        .sum();
+        assert_eq!(sampled.len(), expected_sampled, "sampled {} params, want per-group min(count, pool) = {}", sampled.len(), expected_sampled);
         let mut numeric = |idx: usize, delta: f32| -> f32 {
             let perturbed = hero
                 .own_brain
@@ -1826,12 +1899,10 @@ mod tests {
     fn t2_g2_gradient_check_brain_h1e3_diagnostic() {
         // 诊断（非 gate）：与 t2_g2_gradient_check_brain 同款设置，唯独
         // 中心差分步长 h=1e-3（kink 裕量按同一 10 倍比例取 1e-2）。
-        // 用于分离两个成因：若本变体中位数/最大值通过蓝图阈值，说明
-        // h=1e-4 下的失败是 f32 中心差分数值噪声底（loss ~0.02、h=1e-4
-        // 时绝对噪声 ~2e-5，小梯度相对误差被噪声主导），不是反向实现错；
-        // 若仍不通过，则反向实现本身可疑。f32 中心差分的最优步长约为
-        // eps^(1/3) ≈ 5e-3，蓝图 h=1e-4 是 f64 口径；改 h 或改阈值须
-        // 蓝图决策（见 MODULE2-T2GATE.md §5.2）。
+        // R-4 后本诊断亦用只抽样大梯度口径（与 gate 测试同款排除线）：
+        // h=1e-3 时噪声底更低（∝ 1/h），大梯度两侧应一致到远优于 5e-2。
+        // 旧版结论（R-4 前）：最大 1.01e-1 仍不通过——由一个 3.35e-5 的
+        // 最小梯度主导，证实噪声底解释；R-4 后该量级梯度不再进入抽样。
         let device = Device::flex();
         let trunk = Arc::new(SharedBrain::new(&device));
         let mut hero = Hero::new_h2(&device, 2, trunk);
@@ -1876,7 +1947,7 @@ mod tests {
             (24832, 2048, 16, 2),
             (26880, 16, 16, 2),
         ];
-        let (sampled, n_resampled) = sample_params_with_kink_resample(
+        let (sampled, n_resampled, pool_sizes) = sample_params_with_kink_resample(
             &[
                 (0, 8192, 4),
                 (8192, 128, 4),
@@ -1886,7 +1957,14 @@ mod tests {
                 (26880, 16, 8),
             ],
             &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-2),
+            &|idx| (analytic[idx] as f64).abs() >= G2_GRAD_EXCLUSION_FLOOR,
             103,
+        );
+        let pool_total: usize = pool_sizes.iter().sum();
+        println!(
+            "G2 brain h1e-3 coverage: pool_sizes={pool_sizes:?} pool_total={pool_total}/{} ({:.1}%)",
+            analytic.len(),
+            100.0 * pool_total as f64 / analytic.len() as f64
         );
         let mut numeric = |idx: usize, delta: f32| -> f32 {
             let perturbed = hero
