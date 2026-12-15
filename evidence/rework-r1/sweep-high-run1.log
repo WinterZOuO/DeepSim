@@ -1,0 +1,12 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.20s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+R1-SWEEP-HIGH w_novelty=0.80 weights=(0.090,0.075,0.045,0.045,0.045,0.800) per_seed=[0.1083, 0.1350, 0.2230, 0.0974, -0.0270] 10年性格标准差提升: mean=0.1073 95% CI=[-0.0042, 0.2189] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP-HIGH w_novelty=1.00 weights=(0.030,0.025,0.015,0.015,0.015,1.000) per_seed=[0.1120, 0.0771, 0.2515, 0.1186, -0.0802] 10年性格标准差提升: mean=0.0958 95% CI=[-0.0515, 0.2431] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP-HIGH w_novelty=1.10 weights=(0.000,0.000,0.000,0.000,0.000,1.100) per_seed=[0.0121, 0.0674, 0.2216, 0.1122, -0.0256] 10年性格标准差提升: mean=0.0775 95% CI=[-0.0419, 0.1969] n=5 gate下界>0.1500 （未通过）
+test rework_r1_novelty_weight_sweep_high ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 19.90s
+

@@ -1,0 +1,18 @@
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 00s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+R1-SWEEP w_novelty=0.20 weights=(0.270,0.225,0.135,0.135,0.135,0.200) per_seed=[0.0531, 0.0409, 0.2126, 0.0660, -0.0048] 10年性格标准差提升: mean=0.0736 95% CI=[-0.0284, 0.1756] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP w_novelty=0.30 weights=(0.240,0.200,0.120,0.120,0.120,0.300) per_seed=[0.0063, 0.0257, 0.1698, 0.0523, -0.0402] 10年性格标准差提升: mean=0.0428 95% CI=[-0.0549, 0.1404] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP w_novelty=0.40 weights=(0.210,0.175,0.105,0.105,0.105,0.400) per_seed=[0.0525, 0.0203, 0.2019, 0.0027, -0.0105] 10年性格标准差提升: mean=0.0534 95% CI=[-0.0538, 0.1606] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP w_novelty=0.50 weights=(0.180,0.150,0.090,0.090,0.090,0.500) per_seed=[0.0953, 0.0321, 0.2256, 0.0836, -0.0504] 10年性格标准差提升: mean=0.0772 95% CI=[-0.0480, 0.2025] n=5 gate下界>0.1500 （未通过）
+R1-SWEEP w_novelty=0.60 weights=(0.150,0.125,0.075,0.075,0.075,0.600) per_seed=[0.1184, 0.1116, 0.1844, 0.1138, 0.0001] 10年性格标准差提升: mean=0.1056 95% CI=[0.0233, 0.1880] n=5 gate下界>0.1500 （未通过）
+test rework_r1_novelty_weight_sweep ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 27.51s
+
