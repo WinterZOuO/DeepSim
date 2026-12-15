@@ -1,0 +1,36 @@
+=== build demo_50k (thin-LTO, no-run) start 2026-12-15T03:11:46+00:00 ===
+build demo_50k exit=0 2026-12-15T03:16:42+00:00
+binary=target/release/build/deepsim-app/80e70a71bfdf4709/out/demo_50k-80e70a71bfdf4709
+=== run demo_50k start 2026-12-15T03:16:42+00:00 ===
+
+running 2 tests
+test demo_50k_4_threads ... DEMO_50K threads=4 ticks=250 total=50000 (hot 5000 + cold 20000 + cheap 25000)
+DEMO_50K tick mean=12.733ms p50=12.746ms p95=15.036ms max=17.587ms
+DEMO_50K sim mean=12.264ms p50=12.237ms p95=14.594ms max=16.901ms (sim part only)
+DEMO_50K extract p95=808.433µs script p95=60.030µs (headless, no GPU frame)
+DEMO_50K end state: hot=5000 cold=20000 visible=12000 (hot 5000 / cold 7000) overflow_dropped=38000 dirty=143 draws main=12/total=13 max_write_calls=1
+DEMO_50K events_fired=252 tasks_completed=1 physics_total=1250000 perception_total=157500 decision_total=125000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=40000
+DEMO_50K tick0 sim=12.134ms tick=13.542ms | tick200 (L7) sim=13.075ms tick=13.503ms
+DEMO_50K slowest tick 246: sim=16.901ms tick=17.587ms
+DEMO_50K slowest tick 137: sim=16.875ms tick=17.428ms
+DEMO_50K slowest tick 249: sim=16.711ms tick=17.366ms
+DEMO_50K slowest tick 191: sim=16.492ms tick=16.923ms
+DEMO_50K slowest tick 248: sim=16.015ms tick=16.648ms
+ok
+test demo_50k_single_thread ... DEMO_50K threads=1 ticks=250 total=50000 (hot 5000 + cold 20000 + cheap 25000)
+DEMO_50K tick mean=11.072ms p50=11.014ms p95=13.006ms max=19.898ms
+DEMO_50K sim mean=10.660ms p50=10.570ms p95=12.587ms max=19.255ms (sim part only)
+DEMO_50K extract p95=497.266µs script p95=56.936µs (headless, no GPU frame)
+DEMO_50K end state: hot=5000 cold=20000 visible=12000 (hot 5000 / cold 7000) overflow_dropped=38000 dirty=143 draws main=12/total=13 max_write_calls=1
+DEMO_50K events_fired=252 tasks_completed=1 physics_total=1250000 perception_total=157500 decision_total=125000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=40000
+DEMO_50K tick0 sim=11.540ms tick=12.881ms | tick200 (L7) sim=11.774ms tick=12.172ms
+DEMO_50K slowest tick 39: sim=19.255ms tick=19.898ms
+DEMO_50K slowest tick 233: sim=15.939ms tick=16.397ms
+DEMO_50K slowest tick 40: sim=15.813ms tick=16.493ms
+DEMO_50K slowest tick 43: sim=14.155ms tick=14.616ms
+DEMO_50K slowest tick 42: sim=13.933ms tick=14.608ms
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.04s
+
+run demo_50k exit=0 2026-12-15T03:16:48+00:00

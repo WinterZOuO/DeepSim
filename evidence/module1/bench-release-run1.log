@@ -1,0 +1,41 @@
+=== run bench (full) start 2026-12-15T02:58:31+00:00 ===
+Gnuplot not found, using plotters backend
+DREAM_H1_STEP_RELEASE tier=H1 batch=64 steps=50 mean=503.409µs p50=491.337µs p95=599.830µs max=689.264µs (pass line p95 < 5 ms/step, blueprint §4.7)
+DREAM_H2_STEP_RELEASE tier=H2 batch=128 steps=50 mean=1.422ms p50=1.396ms p95=1.633ms max=1.785ms (pass line p95 < 10 ms/step, blueprint §4.7)
+DREAM_ON_OFF_REPEAT rep=1 ticks=5000 off: mean=11.506ms p50=11.442ms p95=12.010ms | on: mean=11.502ms p50=11.416ms p95=12.061ms dream_steps=200 swaps=16 | growth mean=-0.04% p50=-0.23% p95=0.43%
+DREAM_ON_OFF_REPEAT rep=2 ticks=5000 off: mean=11.503ms p50=11.434ms p95=12.096ms | on: mean=11.511ms p50=11.431ms p95=12.039ms dream_steps=200 swaps=16 | growth mean=0.07% p50=-0.03% p95=-0.47%
+DREAM_ON_OFF_REPEAT rep=3 ticks=5000 off: mean=11.507ms p50=11.410ms p95=12.033ms | on: mean=11.482ms p50=11.419ms p95=12.007ms dream_steps=200 swaps=16 | growth mean=-0.21% p50=0.07% p95=-0.22%
+DREAM_ON_OFF_RELEASE caliber=50k ticks=5000 repeats=3 median growth mean=-0.04% p50=-0.03% p95=-0.22% (gate: median mean < 5% AND median p50 < 5%; p95 reported only, blueprint §4.7 rework R-3)
+Testing bench_iter_1k
+Success
+
+Testing bench_iter_100k
+Success
+
+Testing bench_spawn_despawn_1k
+Success
+
+Testing bench_migrate_1k_hecs
+Success
+
+Testing bench_wake_burst_dawn_10k
+Success
+
+Testing bench_flow_field_region
+Success
+
+Testing bench_flow_field_fullmap
+Success
+
+ASTAR_P95_RELEASE n=20000 mean=2121 ns p50=2163 ns p95=2874 ns p99=3715 ns max=146950 ns (pass line p95 <= 30 us)
+SIM_TICK_RELEASE caliber=10k ticks=200 mean=19.340ms p50=19.209ms p95=20.487ms max=33.827ms (pass line p95 <= 25 ms, sim part only)
+SIM_TICK_RELEASE caliber=50k ticks=200 mean=10.273ms p50=10.199ms p95=10.850ms max=17.558ms (pass line p95 <= 35 ms, sim part only)
+NN_BATCH_RELEASE entities=1000 calls=100 mean=1.481ms p50=1.465ms p95=1.529ms max=2.013ms backend="burn-shared-mlp (flex, no autodiff)" (pass line p95 <= 2.6 ms)
+NN_HOT20K_GEMM_BURN_REF_RELEASE entities=20000 calls=20 mean=29.220ms p50=29.174ms p95=30.114ms max=30.114ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line; module 2 baseline p95 51-59 ms)
+NN_HOT20K_GEMM_RELEASE entities=20000 calls=20 mean=29.470ms p50=29.388ms p95=29.865ms max=29.865ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+NN_HOT20K_E2E_RELEASE agents=20000-hot ticks=200 mean=44.690ms p50=44.415ms p95=47.660ms max=75.543ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+
+thread 'main' (3274556) panicked at crates/deepsim-app/benches/bench.rs:553:5:
+Hot 20k end-to-end p95 must be < 45 ms/tick, got 47.660 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+run bench exit=101 2026-12-15T03:04:39+00:00

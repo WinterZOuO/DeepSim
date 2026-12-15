@@ -1,0 +1,12 @@
+    Checking deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+    Checking deepsim-script v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-script)
+    Checking deepsim-render v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-render)
+    Checking deepsim-snapshot v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-snapshot)
+    Checking deepsim-wasm v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-wasm)
+    Checking deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Checking deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+    Checking deepsim-wasm-guest v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-wasm-guest)
+    Checking deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Checking deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Checking deepsim-wasm-guest-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-wasm-guest-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.93s
