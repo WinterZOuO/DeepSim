@@ -1,0 +1,51 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 7m 14s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/6551388484b12058/out/module3_probes-6551388484b12058)
+
+running 7 tests
+test module3_dream_on_off_rerun ... MODULE3_DREAM_ON_OFF_REPEAT rep=1 ticks=5000 off: mean=7.434ms p50=7.032ms p95=9.544ms | on: mean=6.929ms p50=6.877ms p95=7.420ms dream_steps=200 swaps=16 | growth mean=-6.79% p50=-2.20% p95=-22.26%
+MODULE3_DREAM_ON_OFF_REPEAT rep=2 ticks=5000 off: mean=6.947ms p50=6.907ms p95=7.459ms | on: mean=6.913ms p50=6.874ms p95=7.334ms dream_steps=200 swaps=16 | growth mean=-0.49% p50=-0.48% p95=-1.67%
+MODULE3_DREAM_ON_OFF_REPEAT rep=3 ticks=5000 off: mean=6.946ms p50=6.896ms p95=7.482ms | on: mean=6.941ms p50=6.913ms p95=7.359ms dream_steps=200 swaps=16 | growth mean=-0.07% p50=0.24% p95=-1.64%
+MODULE3_DREAM_ON_OFF caliber=50k ticks=5000 repeats=3 mean_growths=[-6.789808487062185, -0.4896409050526111, -0.07424422274993803] p50_growths=[-2.2005081913754228, -0.48077236284944, 0.2431023479156658] p95_growths=[-22.261804901732944, -1.6709183964192433, -1.6426214095349885] median growth mean=-0.49% p50=-0.48% p95=-1.67% (gate: median mean < 5% AND median p50 < 5%; p95 reported only, blueprint §4.7 rework R-3)
+ok
+test module3_dream_single_step ... MODULE3_DREAM_H1_STEP tier=H1 batch=64 steps=50 mean=0.487 ms p50=0.485 ms p95=0.535 ms max=0.591 ms (pass line p95 < 5 ms/step, blueprint §4.7)
+MODULE3_DREAM_H2_STEP tier=H2 batch=128 steps=50 mean=1.400 ms p50=1.385 ms p95=1.475 ms max=1.700 ms (pass line p95 < 10 ms/step, blueprint §4.7)
+ok
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[3.0797429999999997, 3.164761, 3.1780799999999996] median=3.165 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[85.147424, 85.33721800000001, 85.998288] median=85.337 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[861.261707, 879.2800589999999, 892.6865630000001] median=879.280 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+ok
+test module3_hot20k_layered ... MODULE3_LAYERED_E2E agents=20000-hot ticks=200 total mean=25.273 ms p50=25.280 ms p95=27.538 ms max=29.903 ms
+MODULE3_LAYERED_PHASE L0_physics: n=200 mean=0.021 ms p50=0.020 ms p95=0.029 ms max=0.036 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE L1_decay: n=200 mean=0.028 ms p50=0.027 ms p95=0.035 ms max=0.081 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE L2_perception: n=200 mean=1.146 ms p50=1.616 ms p95=2.068 ms max=2.334 ms share_of_mean=4.5%
+MODULE3_LAYERED_PHASE L3_decide: n=200 mean=20.895 ms p50=20.813 ms p95=22.463 ms max=26.079 ms share_of_mean=82.7%
+MODULE3_LAYERED_PHASE L3b_nn_infer(assembly+GEMM): n=200 mean=3.151 ms p50=3.129 ms p95=3.283 ms max=3.769 ms share_of_mean=12.5%
+MODULE3_LAYERED_PHASE L4_pathfind: n=200 mean=0.023 ms p50=0.021 ms p95=0.028 ms max=0.062 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE outer(cheap+enqueue+clock+migrate): n=200 mean=0.001 ms p50=0.000 ms p95=0.001 ms max=0.012 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE step_total_check: n=200 mean=25.273 ms p50=25.280 ms p95=27.538 ms max=29.903 ms share_of_mean=100.0%
+MODULE3_LAYERED_RARE social_calls=3 cold_calls=2 genetics_calls=0 save_calls=0 social_total_ms=2.119 cold_total_ms=0.005
+MODULE3_LAYERED_GEMM2K entities=2000 calls=20 mean=2.995 ms p50=2.988 ms p95=3.228 ms max=3.228 ms
+MODULE3_LAYERED_SPLIT nn_infer_mean=3.151 ms - gemm2000_mean=2.995 ms = assembly_est=0.156 ms (OBS assembly + hero transition recording, per 2000-entity batch)
+ok
+test module3_hot20k_probe_twice ... MODULE3_HOT20K_GEMM_BURN_REF rep=1 entities=20000 calls=20 mean=31.151 ms p50=29.701 ms p95=55.924 ms max=55.924 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=1 sorted=[29.652860999999998, 29.716697, 29.718189, 29.718359, 29.720522, 29.741163, 29.797127, 29.819531, 29.828895000000003, 29.852911, 29.89257, 30.007763, 30.010918, 30.025669, 30.140392, 30.260671, 36.638935999999994, 36.9351, 40.663946, 40.812557999999996]
+MODULE3_HOT20K_GEMM rep=1 entities=20000 calls=20 mean=31.648 ms p50=29.893 ms p95=40.813 ms max=40.813 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=1 agents=20000-hot ticks=200 mean=25.359 ms p50=25.090 ms p95=27.544 ms max=41.019 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=1 gemm_mean=31.648 ms gemm_p95=40.813 ms e2e_mean=25.359 ms e2e_p95=27.544 ms
+MODULE3_HOT20K_GEMM_BURN_REF rep=2 entities=20000 calls=20 mean=29.348 ms p50=29.326 ms p95=29.678 ms max=29.678 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=2 sorted=[29.565, 29.593481, 29.594954, 29.613612, 29.637819, 29.639291, 29.647372, 29.674633, 29.695775, 29.739981, 29.750687000000003, 29.751649, 29.753582, 29.770607000000002, 29.772059, 29.774854, 29.777547000000002, 29.810316, 29.957637, 29.980582]
+MODULE3_HOT20K_GEMM rep=2 entities=20000 calls=20 mean=29.725 ms p50=29.751 ms p95=29.981 ms max=29.981 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=2 agents=20000-hot ticks=200 mean=25.360 ms p50=25.188 ms p95=28.132 ms max=40.262 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=2 gemm_mean=29.725 ms gemm_p95=29.981 ms e2e_mean=25.360 ms e2e_p95=28.132 ms
+MODULE3_HOT20K_SUMMARY_ALL gemm_p95s=[40.812557999999996, 29.980582] e2e_p95s=[27.543521000000002, 28.131662000000002] (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; report-only, no assert — the bench keeps the assertions)
+ok
+test module3_memory_100k_rss ... MODULE3_MEMORY_100K peak VmHWM=112.9 MB (limit < 120 MB, profile=release)
+ok
+test module3_save_load_100k_benchmark ... MODULE3_SAVE_LOAD rep=1 bytes=5243752 (5.001 MiB) save=91196 us (91.2 ms) load=16876 us (16.9 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=2 bytes=5243752 (5.001 MiB) save=86854 us (86.9 ms) load=14206 us (14.2 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=3 bytes=5243752 (5.001 MiB) save=87625 us (87.6 ms) load=14643 us (14.6 ms) (lines: size <= 8 MB, save/load < 2 s)
+ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 240.28s
+

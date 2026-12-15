@@ -287,6 +287,24 @@ pub struct FullSim {
     /// 与 8 m 网格同款“每 tick 最多重建一次”的 harness 口径（生产按
     /// AI tick 重建，见报告；快照语义相同——都是当前位置的重建）。
     pub neighbour_grid_cache: Option<(u64, NeighbourGrid)>,
+    /// R-3（阶段 4 重修）：L3 与 L3b 共享的邻居查询缓存。
+    /// `neighbour_cache_key = Some((tick, batch))` 时，`neighbour_cache[id]`
+    /// 是该 tick 该批实体 id 的 `query_nearest_6` 结果（由 L3 的 `decide`
+    /// 填，L3b 的 `nn_infer` 复用，不再各查一次）。内容只由 (tick,
+    /// batch, 实体 id, 当 tick 的 20 m 网格) 决定——网格每 tick 重建一次，
+    /// 同 tick 内 L3 与 L3b 看到同一网格；多线程时每实体槽只由拥有该分片
+    /// 的线程写一次，与线程调度无关，故确定性不受影响。缓冲复用：Vec
+    /// 只在首次（或 n 变大时）分配，之后复用容量；key 不命中时槽内容
+    /// 不读（`nn_infer` 回退到直接查询）。
+    pub neighbour_cache_key: Option<(u64, u32)>,
+    /// 按实体 id 下标的邻居缓存槽（仅 `neighbour_cache_key` 命中时有效）。
+    pub neighbour_cache: Vec<NeighbourCacheEntry>,
+    /// R-3：L3b 的 OBS 组装缓冲（`nn_infer` 复用，`clear()` 后重填，
+    /// 不再每 tick 新建 `Vec`）。容量在 `FullSim::new` 时按一批
+    /// （n/10）预留，之后只增不减。
+    pub obs_buf: Vec<[f32; OBS_DIM]>,
+    /// R-3：L3b 的英雄 transition 收集缓冲（与 `obs_buf` 同款复用口径）。
+    pub hero_obs_buf: Vec<(usize, [f32; OBS_DIM], [f32; 8], [f32; 16])>,
     /// L3b 工作区：预分配缓冲复用（4,096 分块）。
     pub nn_workspace: NnBatchWorkspace,
     /// 遗传流（年结重组/变异用；两侧单线程、顺序写死，故与线程数无关）。
@@ -392,6 +410,10 @@ impl FullSim {
             cheap_vel: Vec::new(),
             grid_cache: None,
             neighbour_grid_cache: None,
+            neighbour_cache_key: None,
+            neighbour_cache: Vec::new(),
+            obs_buf: Vec::with_capacity(n.div_ceil(10)),
+            hero_obs_buf: Vec::with_capacity(HERO_COUNT),
             nn_workspace: NnBatchWorkspace::new(),
             genetics_rng: SimRng::from_seed(derive_seed(root, DOMAIN_GENETICS, u64::MAX)),
             imitation_events: 0,
@@ -689,6 +711,18 @@ fn decay_slice(needs: &mut [[f32; 4]], hot: &[bool]) {
     }
 }
 
+/// R-3（阶段 4 重修）：L3 与 L3b 共享的单实体邻居查询结果。
+/// `ids` 的前 `found` 项是 20 m 内最近的邻居 id（按距离升序、id 平局），
+/// `truncated` 是本次查询被 128 候选上限截掉的候选数（与
+/// `NeighbourQuery` 同款口径）。内容只由 (tick, batch, 实体 id,
+/// 当 tick 的 20 m 网格) 决定，与线程调度无关。
+#[derive(Clone, Copy, Default)]
+pub struct NeighbourCacheEntry {
+    pub ids: [u32; NEIGHBOUR_SLOTS],
+    pub found: usize,
+    pub truncated: usize,
+}
+
 /// 为 FullSim 的一个实体组装 OBS_V1（与 `tick::obs_for_entity` 同款口径，
 /// 但邻居关系值取社交配对计数的代理：`clamp(social_count[nb]/10, 0, 1)`；
 /// 健康 0.9、财富 0、无业、野外均为阶段 2 占位，见文件头注释）。
@@ -708,8 +742,40 @@ fn assemble_fullsim_obs(
     let p = pos[id];
     let mut nb_ids = [u32::MAX; NEIGHBOUR_SLOTS];
     let q = query_nearest_6(grid20, id as u32, p[0], p[1], &mut nb_ids);
+    assemble_fullsim_obs_with_nb(
+        pos,
+        needs,
+        genomes,
+        social_count,
+        perceived,
+        id,
+        tick,
+        &nb_ids,
+        q.found,
+        q.truncated,
+    )
+}
+
+/// 与 `assemble_fullsim_obs` 同款 OBS 组装，但邻居 id 由调用方给出
+/// （R-3：L3 查过一次的结果经 `NeighbourCacheEntry` 传给 L3b，不再
+/// 各调一次 `query_nearest_6`）。`found` 是 `nb_ids` 前 `found` 项
+/// 有效；`truncated` 原样返回，供调用方按原口径累计。
+#[allow(clippy::too_many_arguments)]
+fn assemble_fullsim_obs_with_nb(
+    pos: &[[f32; 2]],
+    needs: &[[f32; 4]],
+    genomes: &[Genome],
+    social_count: &[u32],
+    perceived: &[u16],
+    id: usize,
+    tick: u64,
+    nb_ids: &[u32; NEIGHBOUR_SLOTS],
+    found: usize,
+    truncated: usize,
+) -> ([f32; OBS_DIM], [f32; 8], [f32; 16], usize) {
+    let p = pos[id];
     let mut nb_obs = [[0.0f32; 4]; 6];
-    for (i, &nb) in nb_ids[..q.found].iter().enumerate() {
+    for (i, &nb) in nb_ids[..found].iter().enumerate() {
         let qp = pos[nb as usize];
         let dx = qp[0] - p[0];
         let dy = qp[1] - p[1];
@@ -723,7 +789,7 @@ fn assemble_fullsim_obs(
     // 邻居槽占用率：20 m 网格返回的邻居数 / 6 个 OBS 邻居槽
     // （阶段 2 口径是 8 m 感知数 / 16，网格换口径后分母随之改——
     // 社会段是调用方归一化口径，分子分母须与邻居段同源）。
-    social[3] = q.found as f32 / NEIGHBOUR_SLOTS as f32;
+    social[3] = found as f32 / NEIGHBOUR_SLOTS as f32;
     let sim_seconds = tick as f32 / 20.0;
     let input = ObsInput {
         hunger_need: (100.0 - needs[id][0]) / 100.0,
@@ -754,7 +820,7 @@ fn assemble_fullsim_obs(
         assemble_obs(&input),
         genomes[id].p,
         genomes[id].r,
-        q.truncated,
+        truncated,
     )
 }
 
@@ -867,14 +933,35 @@ fn decide_slice(
     root: u64,
     batch: u32,
     truncated: &mut usize,
+    // R-3：与本切片对齐的邻居缓存槽（按 `base_id + j` 下标）。L3 在此
+    // 写入本次查询结果，供同 tick 同批的 L3b 复用（`nn_infer` 不再重查）。
+    nb_cache: &mut [NeighbourCacheEntry],
 ) {
     for (j, ((v, a), h)) in vel.iter_mut().zip(ai.iter_mut()).zip(hot.iter()).enumerate() {
         let id = base_id + j;
         if !*h || !in_batch(id as u32, batch, 10) {
             continue;
         }
-        let (obs, traits, rules, trunc) =
-            assemble_fullsim_obs(pos, needs, genomes, social_count, perceived, grid20, id, tick);
+        // R-3：同一批实体的 20 m 邻居查询只做一次——结果写入缓存槽，
+        // OBS 组装直接用缓存里的邻居 id（与直接查询逐值相同）。
+        let p = pos[id];
+        let mut entry = NeighbourCacheEntry::default();
+        let q = query_nearest_6(grid20, id as u32, p[0], p[1], &mut entry.ids);
+        entry.found = q.found;
+        entry.truncated = q.truncated;
+        nb_cache[j] = entry;
+        let (obs, traits, rules, trunc) = assemble_fullsim_obs_with_nb(
+            pos,
+            needs,
+            genomes,
+            social_count,
+            perceived,
+            id,
+            tick,
+            &entry.ids,
+            entry.found,
+            entry.truncated,
+        );
         *truncated += trunc;
         let (mut action, _, mask) = t0_decide(&obs, &traits, &rules);
         // ε-greedy（凡人 ε=0.05）：同一 draw 的高 53 位作 ε 掷币、低位作探索下标。
@@ -1171,11 +1258,22 @@ impl TickHooks for FullSim {
             &self.perceived,
         );
         let mut truncated = 0usize;
+        // R-3：本 tick 本批的邻居缓存——L3 在此填，L3b 在 `nn_infer` 里复用。
+        // 缓冲复用：`neighbour_cache` 只在首次（或 n 变大时）分配，之后复用
+        // 容量；key 失效时槽内容不读。`take` 出来是为了与 vel/ai/hot 同款
+        // 分片进线程，跑完放回。
+        self.neighbour_cache_key = Some((tick, batch));
+        if self.neighbour_cache.len() < self.n {
+            self.neighbour_cache
+                .resize(self.n, NeighbourCacheEntry::default());
+        }
+        let mut nb_cache = std::mem::take(&mut self.neighbour_cache);
         if threads <= 1 {
-            for (ci, ((vc, ac), hc)) in vel
+            for (ci, (((vc, ac), hc), nc)) in vel
                 .chunks_mut(CHUNK)
                 .zip(ai.chunks_mut(CHUNK))
                 .zip(hot.chunks(CHUNK))
+                .zip(nb_cache.chunks_mut(CHUNK))
                 .enumerate()
             {
                 decide_slice(
@@ -1193,6 +1291,7 @@ impl TickHooks for FullSim {
                     root,
                     batch,
                     &mut truncated,
+                    nc,
                 );
             }
         } else {
@@ -1201,33 +1300,44 @@ impl TickHooks for FullSim {
             let mut vp: Vec<&mut [[f32; 2]]> = Vec::new();
             let mut ap: Vec<&mut [u64]> = Vec::new();
             let mut hp: Vec<&[bool]> = Vec::new();
+            let mut np: Vec<&mut [NeighbourCacheEntry]> = Vec::new();
             let mut bases: Vec<usize> = Vec::new();
-            let (mut vr, mut ar, mut hr) =
-                (vel.as_mut_slice(), ai.as_mut_slice(), hot.as_slice());
+            let (mut vr, mut ar, mut hr, mut nr) = (
+                vel.as_mut_slice(),
+                ai.as_mut_slice(),
+                hot.as_slice(),
+                nb_cache.as_mut_slice(),
+            );
             let mut base = 0usize;
             while !vr.is_empty() {
                 let take = part.min(vr.len());
                 let (a, r) = std::mem::take(&mut vr).split_at_mut(take);
                 let (c, ra) = std::mem::take(&mut ar).split_at_mut(take);
                 let (d, rh) = hr.split_at(take);
+                let (nc, rn) = std::mem::take(&mut nr).split_at_mut(take);
                 vp.push(a);
                 ap.push(c);
                 hp.push(d);
+                np.push(nc);
                 bases.push(base);
                 base += take;
                 vr = r;
                 ar = ra;
                 hr = rh;
+                nr = rn;
             }
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
-                for (((v, a), h), b) in vp.into_iter().zip(ap).zip(hp).zip(bases) {
+                for ((((v, a), h), nc), b) in
+                    vp.into_iter().zip(ap).zip(hp).zip(np).zip(bases)
+                {
                     handles.push(scope.spawn(move || {
                         let mut trunc = 0usize;
-                        for (ci, ((vc, ac), hc)) in v
+                        for (ci, (((vc, ac), hc), ncc)) in v
                             .chunks_mut(CHUNK)
                             .zip(a.chunks_mut(CHUNK))
                             .zip(h.chunks(CHUNK))
+                            .zip(nc.chunks_mut(CHUNK))
                             .enumerate()
                         {
                             decide_slice(
@@ -1245,6 +1355,7 @@ impl TickHooks for FullSim {
                                 root,
                                 batch,
                                 &mut trunc,
+                                ncc,
                             );
                         }
                         trunc
@@ -1255,6 +1366,7 @@ impl TickHooks for FullSim {
                 }
             });
         }
+        self.neighbour_cache = nb_cache;
         self.vel = vel;
         self.ai = ai;
         self.hot = hot;
@@ -1265,30 +1377,57 @@ impl TickHooks for FullSim {
     fn nn_infer(&mut self, batch: u32) -> deepsim_sim::tick::NnBatchReport {
         // L3b 真实 Burn 前向：收集本批 OBS → 4,096 分块 → SharedBrain 前向。
         // DQN 只吃 OBS，不再为 L3b 收集性格/规则权重（规则占位后端才需要它们）。
+        // R-3：(a) OBS 组装复用 `obs_buf` / `hero_obs_buf`（`clear()` 后重填，
+        // 不再每 tick 新建 `Vec`）；(b) 邻居结果复用 L3 在 `decide` 里填好
+        // 的 `neighbour_cache`（同 tick 同批），不再各调一次 `query_nearest_6`。
+        // 缓存的 `truncated` 仍按原口径累计（每消费方一次），使
+        // `neighbour_truncated_total` 与 `hash()` 与改动前完全一致。
         let tick = self.tick();
         self.ensure_neighbour_grid(tick);
-        let mut obs = Vec::new();
+        let mut obs = std::mem::take(&mut self.obs_buf);
+        obs.clear();
         // 英雄 transition 记录（阶段 3 模块 3）：先在网格借用域内收集，
         // 再在域外调 `record_hero_transition`（它要 `&mut self`，与
         // `neighbour_grid_cache` 的借用冲突，故分两段）。
-        let mut hero_obs: Vec<(usize, [f32; OBS_DIM], [f32; 8], [f32; 16])> = Vec::new();
+        let mut hero_obs = std::mem::take(&mut self.hero_obs_buf);
+        hero_obs.clear();
         let mut truncated = 0usize;
+        // 调度器保证同 tick 内 `decide(batch)` 先于 `nn_infer(batch)` 跑；
+        // key 不命中（例如直接调 `nn_infer` 的单测）时回退到直接查询，
+        // 行为与改动前一致。
+        let cache_hit = self.neighbour_cache_key == Some((tick, batch));
         {
             let grid20: &NeighbourGrid = &self.neighbour_grid_cache.as_ref().unwrap().1;
             for i in 0..self.n {
                 if !self.hot[i] || !in_batch(i as u32, batch, 10) {
                     continue;
                 }
-                let (o, traits, rules, trunc) = assemble_fullsim_obs(
-                    &self.pos,
-                    &self.needs,
-                    &self.genomes,
-                    &self.social_count,
-                    &self.perceived,
-                    grid20,
-                    i,
-                    tick,
-                );
+                let (o, traits, rules, trunc) = if cache_hit {
+                    let e = &self.neighbour_cache[i];
+                    assemble_fullsim_obs_with_nb(
+                        &self.pos,
+                        &self.needs,
+                        &self.genomes,
+                        &self.social_count,
+                        &self.perceived,
+                        i,
+                        tick,
+                        &e.ids,
+                        e.found,
+                        e.truncated,
+                    )
+                } else {
+                    assemble_fullsim_obs(
+                        &self.pos,
+                        &self.needs,
+                        &self.genomes,
+                        &self.social_count,
+                        &self.perceived,
+                        grid20,
+                        i,
+                        tick,
+                    )
+                };
                 truncated += trunc;
                 if i < HERO_COUNT {
                     hero_obs.push((i, o, traits, rules));
@@ -1297,10 +1436,15 @@ impl TickHooks for FullSim {
             }
         }
         self.neighbour_truncated_total += truncated;
-        for (i, o, traits, rules) in hero_obs {
-            self.record_hero_transition(i, o, traits, rules, tick);
+        for (i, o, traits, rules) in hero_obs.iter() {
+            self.record_hero_transition(*i, *o, *traits, *rules, tick);
         }
-        nn_batch_burn(&mut self.nn_workspace, batch, &obs)
+        hero_obs.clear();
+        let rep = nn_batch_burn(&mut self.nn_workspace, batch, &obs);
+        // 缓冲放回（容量保留，供下一 tick 复用）。
+        self.obs_buf = obs;
+        self.hero_obs_buf = hero_obs;
+        rep
     }
 
 
