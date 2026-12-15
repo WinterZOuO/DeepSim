@@ -14,7 +14,56 @@
 mod common;
 
 use common::{FullSim, HERO_COUNT, ROOT};
+use deepsim_core::genetics::Genome;
 use deepsim_sim::tick::TickHooks;
+
+#[test]
+fn backflow_injection_replaces_weakest_children_with_hero_offspring() {
+    // R-2 注入接线验证（合成触发）：自然触发在 5 种子 × 10 年里为 0
+    // （见 STAGE4-REWORK-R1246 R-2 节），注入路径须另行验证。
+    // 把英雄 0 的基因组换成全 0（与 DF 人群距离约 2.45 > δ_t=1.08，
+    // 自成物种、规模 1），并给它 10 年、每年 5.0 的 F_life 历史，
+    // 使 f_adj ≈ 40，远高于种群均值 +1σ；跑 3 年后 years_above=3，
+    // 第 3 年回流计划非空，注入须把最弱父母的孩子换成英雄 0 的后代。
+    let mut sim = FullSim::new(128, ROOT, 1);
+    sim.genomes[0] = Genome::from_array([0.0; 24]);
+    sim.f_life_history[0] = vec![5.0; 10];
+    for _ in 0..3 {
+        sim.world.advance_ticks(100_000);
+        sim.genetics();
+    }
+    assert_eq!(sim.hero_years_above[0], 3, "rigged hero 0 must be above mean+sigma for 3 years");
+    assert!(
+        sim.hero_years_above[1..].iter().all(|&y| y < 3),
+        "no other hero may trigger: {:?}",
+        sim.hero_years_above
+    );
+    let r3 = &sim.year_reports[2];
+    assert_eq!(r3.births, 120, "births = 128 - 8 persisting heroes (R-2)");
+    assert!(!r3.backflow.is_empty(), "year 3 backflow plan must be non-empty after 3 years above");
+    assert_eq!(r3.backflow.len(), 1, "only the rigged hero may be in the plan");
+    let (hero_id, n_offspring, _boosted) = r3.backflow[0];
+    assert_eq!(hero_id, 0);
+    // 5% 出生数上限：floor(120 × 0.05) = 6（单英雄上限 10 不生效）。
+    assert_eq!(n_offspring, 6, "backflow n must be the 5%-of-births cap, got {n_offspring}");
+    // 注入的孩子：parents 里父本之一为英雄 0（注入改写 next_parents）。
+    // 锦标赛也可能偶然选到英雄 0，故断言“至少计划数”，不是“恰好”。
+    let injected = sim
+        .parents
+        .iter()
+        .filter(|p| p[0] == Some(0) || p[1] == Some(0))
+        .count();
+    assert!(
+        injected >= n_offspring,
+        "at least {n_offspring} children must have hero 0 as a parent after injection, got {injected}"
+    );
+    // 注入不改变人口：英雄槽仍 8 个持续个体，其余 120 槽为新生儿。
+    assert_eq!(sim.parents.len(), 128);
+    println!(
+        "backflow injection: hero_years_above={:?} year3 backflow={:?} children_with_hero0_parent={injected}",
+        sim.hero_years_above, r3.backflow,
+    );
+}
 
 #[test]
 fn year_end_uses_real_inputs_and_kinship_checked_births() {
@@ -37,7 +86,7 @@ fn year_end_uses_real_inputs_and_kinship_checked_births() {
     let r1 = &sim.year_reports[0];
     assert_eq!(r1.year, 1);
     assert_eq!(r1.population, 128);
-    assert_eq!(r1.births, 128, "births = regenerated genomes (full replacement)");
+    assert_eq!(r1.births, 120, "births = newborn genomes (128 - 8 persisting heroes, R-2)");
     assert!((0.299..=0.40).contains(&r1.mean_f_year), "year-1 mean F_year {}", r1.mean_f_year);
     // R-1 验收：原始物种数大幅回落（旧阈值 0.45 下为 124），合并后 3–8、
     // 主导 <90%（三年逐项在文末统一断言）。
@@ -65,7 +114,7 @@ fn year_end_uses_real_inputs_and_kinship_checked_births() {
     // 每条须是 years_above ≥ 3 的英雄。
     let r3 = &sim.year_reports[2];
     assert_eq!(r3.year, 3);
-    assert_eq!(r3.births, 128);
+    assert_eq!(r3.births, 120, "births = newborn genomes (128 - 8 persisting heroes, R-2)");
     for (hero_id, n_offspring, _boosted) in &r3.backflow {
         // backflow_plan 只收 years_above ≥ 3 的英雄（见 genetics.rs），
         // 故计划非空即满足触发条件；这里只验元组口径（id 有效、每人 ≤10）。

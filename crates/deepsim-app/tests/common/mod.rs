@@ -57,7 +57,8 @@ use deepsim_core::genetics::{
     assign_species, f_adj, f_life, f_year, imitation_allowed, imitation_drift,
     imitation_probability, recombine, sample_genome_df,
     species_report, tournament_select, year_end, FitnessInput, Genome,
-    HeroBackflowCandidate, Parents, YearEndReport,
+    HeroBackflowCandidate, Parents, YearEndReport, HERO_FOUNDING_AGE_YEARS,
+    HERO_MAX_AGE_YEARS,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
 use deepsim_core::neighbour_grid::{
@@ -274,6 +275,16 @@ pub struct FullSim {
     /// 每位英雄连续高于种群均值 +1σ 的年数（`f_adj` 口径；≥3 年才
     /// 触发回流，§5.4）。下标 = hero_id（0..8）。
     pub hero_years_above: [u32; HERO_COUNT],
+    /// R-2：英雄年龄（游戏年；奠基 20 岁，每年 +1，70 岁退役——
+    /// `genetics::HERO_FOUNDING_AGE_YEARS` / `HERO_MAX_AGE_YEARS`）。
+    /// 下标 = hero_id（0..8），跟英雄个体走（继承者年龄 0）。
+    pub hero_age: [u32; HERO_COUNT],
+    /// R-2：英雄身份序号（永不复用，§5.4 血统掩码口径）；奠基英雄
+    /// 0..7，继承者取 `next_hero_seq` 后递增。
+    pub hero_seq: [u64; HERO_COUNT],
+    pub next_hero_seq: u64,
+    /// R-2：累计英雄退役（死亡/继承）次数。
+    pub hero_deaths: usize,
     /// 三代内近亲配对被拒绝的累计次数（年结选父本重试时计；进 `hash()`）。
     pub kinship_rejections: usize,
     /// 20 m 邻居网格截断累计（`neighbor_truncated` 之和；进 `hash()`）。
@@ -432,6 +443,10 @@ impl FullSim {
             relations_year: vec![0; n],
             f_life_history: vec![Vec::new(); n],
             hero_years_above: [0; HERO_COUNT],
+            hero_age: [HERO_FOUNDING_AGE_YEARS; HERO_COUNT],
+            hero_seq: std::array::from_fn(|i| i as u64),
+            next_hero_seq: HERO_COUNT as u64,
+            hero_deaths: 0,
             kinship_rejections: 0,
             neighbour_truncated_total: 0,
             cheap_pos: Vec::new(),
@@ -1733,8 +1748,9 @@ impl TickHooks for FullSim {
         // - 关系数：本年社交配对次数（`relations_year`，年内增量）。
         // - 声望：0——**无声望系统**，P′ 恒为 0（不是真实声望）。
         // - 新颖度：与物种代表的基因距离（真实）。
-        // - 出生数：本年新生成基因组数 = 全人口 n（年度批量替换口径；
-        //   无人口系统，出生/死亡为年结时整批换代，不是逐个体出生）。
+        // - 出生数：本年实际新生的基因组数 = 非英雄槽（n−8）+ 当年继承者
+        //   （R-2 前为全人口 n 的整批替换口径；英雄跨年保留后，持续的
+        //   英雄不是新生儿，不计入出生数——回流上限 5% 由此算）。
         self.genetics_runs += 1;
         let tick = self.tick();
         let year = (tick / 100_000) as u32;
@@ -1746,14 +1762,24 @@ impl TickHooks for FullSim {
         let ticks_per_day = 100_000.0f32 / 365.0;
         let year_start_tick = (year.saturating_sub(1) as u64) * 100_000;
         let survival_days = (tick.saturating_sub(year_start_tick) as f32) / ticks_per_day;
+        // R-6：物种代表查表化——年结时先按物种预计算代表数组（每物种第一
+        // 个成员），再按 `reps[assignment[i]]` 查表；不再每实体线性扫描
+        // `genomes.iter().find(...)`（50k 口径下该扫描是年结单次调用的
+        // 主要成本之一，见 STAGE4-REWORK-R6 报告）。代表口径不变（每物种
+        // 第一个/最小 id 成员，蓝图 §5.1）。
+        let mut reps: Vec<Genome> = vec![Genome::default(); species.species_raw.max(1)];
+        {
+            let mut filled = vec![false; species.species_raw.max(1)];
+            for (i, &a) in assignment.iter().enumerate() {
+                if !filled[a] {
+                    reps[a] = self.genomes[i];
+                    filled[a] = true;
+                }
+            }
+        }
         let mut inputs = Vec::with_capacity(self.n);
         for i in 0..self.n {
-            let rep = self.genomes
-                .iter()
-                .enumerate()
-                .find(|(j, _)| assignment[*j] == assignment[i])
-                .map(|(_, g)| *g)
-                .unwrap_or(self.genomes[i]);
+            let rep = reps[assignment[i]];
             inputs.push(FitnessInput {
                 survival_days,
                 children: self.children_count[i] as f32,
@@ -1801,6 +1827,12 @@ impl TickHooks for FullSim {
             });
         }
         self.dominant_history.push(species.dominant_share);
+        // R-2：本年实际新生儿数（回流上限 5% 的基数）= 非英雄槽 +
+        // 当年退役英雄的继承者；持续的英雄不是新生儿。
+        let successors_this_year = (0..HERO_COUNT.min(self.n))
+            .filter(|&h| self.hero_age[h] + 1 >= HERO_MAX_AGE_YEARS)
+            .count();
+        let births_this_year = self.n - HERO_COUNT.min(self.n) + successors_this_year;
         let report = year_end(
             year,
             &self.genomes,
@@ -1808,7 +1840,7 @@ impl TickHooks for FullSim {
             &self.f_life_history,
             &self.dominant_history,
             &heroes,
-            self.n, // 本年出生数 = 新生成基因组数（全人口替换口径）
+            births_this_year,
         );
         // F_life 历史追加本年值（供下一年用）；年内累计量清零。
         for i in 0..self.n {
@@ -1819,6 +1851,10 @@ impl TickHooks for FullSim {
         // 上一代谱系快照（供事后验证本年选父本无近亲；选父本循环
         // 读 `self.lineage`，本年内不覆盖，故快照与循环所见一致）。
         self.prev_lineage = self.lineage.clone();
+        // R-2：年结前保存英雄基因组（英雄个体跨年保留，下一代生成时
+        // 不能拿已被替换的槽位基因组当英雄基因）。
+        let hero_genomes: [Genome; HERO_COUNT] =
+            std::array::from_fn(|h| self.genomes[h.min(self.n.saturating_sub(1))]);
         // 下一代：每人锦标赛选两个父本（按 F_year）→ 近亲检查 →
         // 重组 + 变异。三代内近亲配对拒绝后重试（最多 8 次），重试
         // 仍失败时退化为父本自交（`recombine(a, a)`，无近亲、无新血缘），
@@ -1827,12 +1863,85 @@ impl TickHooks for FullSim {
         // （槽位每代复用，跨代追会串线——第 3 年起失真，见 `Lineage`）。
         // 拒绝发生在重组之前，故不消耗 RNG（与 `recombine_checked`
         // 同款语义；本循环直接用 `recombine` + 先行检查）。
+        // R-2 英雄持续（蓝图 §5.4 裁决）：英雄槽不参与整批替换——
+        // - 未满 70 岁：英雄基因组与谱系、出生 id 原样保留在槽位
+        //   （个体持续；该槽本年无新生，`born=false`，不进子女 tally；
+        //   `parents` 记自对 `(h, h)` = “本年无新生”，与自交退化路径
+        //   同款记法，事后近亲检查跳过 m==f 的对）；
+        // - 年满 70 岁：英雄退役，继承者 = recombine(退役英雄基因,
+        //   锦标赛父本)，占同一槽（新 hero_seq、新出生 id、年龄 0、
+        //   F_life 历史清空、years_above 清零；继承者须过近亲检查，
+        //   与普通孩子同款重试 8 次、失败则英雄自交）。
+        // 子女 tally 在回流注入之后统一按最终 `pairs` 做（只 tally
+        // `born` 的槽），不在循环内逐个计——回流替换会改写父母对。
         let mut next = Vec::with_capacity(self.n);
         let mut next_parents: Vec<Parents> = Vec::with_capacity(self.n);
         let mut next_birth: Vec<u64> = Vec::with_capacity(self.n);
         let mut next_lineage: Vec<Lineage> = Vec::with_capacity(self.n);
+        let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(self.n);
+        let mut born = vec![false; self.n];
         let birth_base = self.next_birth_id;
+        let mut fresh_birth = birth_base + self.n as u64;
         for i in 0..self.n {
+            if i < HERO_COUNT {
+                let h = i;
+                if self.hero_age[h] + 1 >= HERO_MAX_AGE_YEARS {
+                    // 退役 + 继承。
+                    let mut partner = tournament_select(&f_years, &mut self.genetics_rng);
+                    let mut successor: Option<Genome> = None;
+                    for _ in 0..8 {
+                        if partner == h {
+                            partner = tournament_select(&f_years, &mut self.genetics_rng);
+                            continue;
+                        }
+                        if self.lineage[h].shares_within_3(&self.lineage[partner]) {
+                            self.kinship_rejections += 1;
+                            partner = tournament_select(&f_years, &mut self.genetics_rng);
+                            continue;
+                        }
+                        successor = Some(recombine(
+                            &hero_genomes[h],
+                            &self.genomes[partner],
+                            &mut self.genetics_rng,
+                        ));
+                        break;
+                    }
+                    let (child, pa) = match successor {
+                        Some(c) => (c, partner),
+                        None => (
+                            recombine(&hero_genomes[h], &hero_genomes[h], &mut self.genetics_rng),
+                            h,
+                        ),
+                    };
+                    let child_birth = fresh_birth;
+                    fresh_birth += 1;
+                    next.push(child);
+                    next_parents.push([Some(h as u32), Some(pa as u32)]);
+                    next_birth.push(child_birth);
+                    next_lineage.push(Lineage::child_of(
+                        child_birth,
+                        &self.lineage[h],
+                        &self.lineage[pa],
+                    ));
+                    pairs.push((h, pa));
+                    born[i] = true;
+                    self.f_life_history[h].clear();
+                    self.hero_years_above[h] = 0;
+                    self.hero_age[h] = 0;
+                    self.hero_seq[h] = self.next_hero_seq;
+                    self.next_hero_seq += 1;
+                    self.hero_deaths += 1;
+                } else {
+                    // 持续：基因组、谱系、出生 id 原样保留，年龄 +1。
+                    next.push(hero_genomes[h]);
+                    next_parents.push([Some(h as u32), Some(h as u32)]);
+                    next_birth.push(self.birth_id[h]);
+                    next_lineage.push(self.lineage[h].clone());
+                    pairs.push((h, h));
+                    self.hero_age[h] += 1;
+                }
+                continue;
+            }
             let mut child: Option<Genome> = None;
             let mut pair = (0usize, 0usize);
             for _ in 0..8 {
@@ -1857,21 +1966,67 @@ impl TickHooks for FullSim {
                     (recombine(&self.genomes[pa], &self.genomes[pa], &mut self.genetics_rng), (pa, pa))
                 }
             };
-            self.children_count[pa] += 1;
-            if pb != pa {
-                self.children_count[pb] += 1;
-            }
             next.push(c);
             next_parents.push([Some(pa as u32), Some(pb as u32)]);
             let child_birth = birth_base + i as u64;
             next_birth.push(child_birth);
             next_lineage.push(Lineage::child_of(child_birth, &self.lineage[pa], &self.lineage[pb]));
+            pairs.push((pa, pb));
+            born[i] = true;
+        }
+        // R-2：回流注入接进 FullSim 年结（阶段 4 已知缺口：此前只算出
+        // 回流计划、下一代仍纯由锦标赛选父生成）。按 `report.backflow`
+        // 把相应数量的孩子换成英雄后代：每位英雄的 `n` 个后代 =
+        // recombine(持续英雄基因, 锦标赛父本)，替换非英雄槽中父母平均
+        // F_year 最低的 `n` 个孩子（人口不变；英雄槽不参与替换）。
+        // 注入用 `genetics_rng`（在下一代生成之后、顺序写死，确定性
+        // 不变）；注入改写 `pairs`/`next_parents`/`next_lineage`，故子
+        // 女 tally 在注入之后统一做。
+        if !report.backflow.is_empty() {
+            let mut order: Vec<usize> = (HERO_COUNT.min(self.n)..self.n).collect();
+            order.sort_by(|&a, &b| {
+                let fa = (f_years[pairs[a].0] + f_years[pairs[a].1]) / 2.0;
+                let fb = (f_years[pairs[b].0] + f_years[pairs[b].1]) / 2.0;
+                fa.partial_cmp(&fb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.cmp(&b))
+            });
+            let mut slot = 0usize;
+            for (hero_id, n, _boosted) in &report.backflow {
+                let h = *hero_id as usize;
+                if h >= HERO_COUNT || h >= self.n {
+                    continue;
+                }
+                for _ in 0..*n {
+                    if slot >= order.len() {
+                        break;
+                    }
+                    let idx = order[slot];
+                    slot += 1;
+                    let partner = tournament_select(&f_years, &mut self.genetics_rng);
+                    next[idx] = recombine(&hero_genomes[h], &self.genomes[partner], &mut self.genetics_rng);
+                    pairs[idx] = (h, partner);
+                    next_parents[idx] = [Some(h as u32), Some(partner as u32)];
+                    next_lineage[idx] =
+                        Lineage::child_of(next_birth[idx], &self.lineage[h], &self.lineage[partner]);
+                }
+            }
+        }
+        // 子女数按最终父母 tally（供下年 R′ 用）：只 tally 本年新生的孩子
+        // （跨年保留的英雄槽本年无新生，不 tally）。
+        for (i, (m, f)) in pairs.iter().enumerate() {
+            if born[i] {
+                self.children_count[*m] += 1;
+                if *f != *m {
+                    self.children_count[*f] += 1;
+                }
+            }
         }
         self.genomes = next;
         self.parents = next_parents;
         self.birth_id = next_birth;
         self.lineage = next_lineage;
-        self.next_birth_id = birth_base + self.n as u64;
+        self.next_birth_id = fresh_birth;
         self.year_reports.push(report);
     }
 

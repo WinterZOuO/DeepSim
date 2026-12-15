@@ -94,6 +94,17 @@ pub const BACKFLOW_FRACTION_OF_BIRTHS: f32 = 0.05;
 pub const BACKFLOW_PER_HERO_MAX: usize = 10;
 /// 回流基因的 `F_adj ×1.5`（适应度加成，§5.4）。
 pub const BACKFLOW_FITNESS_BOOST: f32 = 1.5;
+/// 英雄生命周期（R-2 重修，蓝图 §5.4 裁决补充）：英雄身份按个体持续，
+/// 不随年度整批换代清掉。
+/// - 奠基年龄 20 岁（成年；§5.3 繁殖年龄 18–35 岁，英雄须为成年人）；
+/// - 每年年龄 +1；年满 70 岁时在年结末退役（确定性年龄上限——蓝图 §5.3
+///   只定“死亡有年龄因”，未给数值曲线；本值是阶段 4 的操作化口径，
+///   10 年 gate 窗口内（20→30 岁）无死亡，继承路径由测试覆盖）；
+/// - 继承：继承者 = recombine(退役英雄基因, 锦标赛父本)，占同一英雄槽，
+///   新英雄身份序号（永不复用，§5.4 血统掩码口径）、新出生 id、年龄 0、
+///   F_life 历史清空、years_above 清零。
+pub const HERO_FOUNDING_AGE_YEARS: u32 = 20;
+pub const HERO_MAX_AGE_YEARS: u32 = 70;
 /// 模仿基础率 base_rate = 0.1（初始值，U-2 未验证，§5.5）。
 pub const IMITATION_BASE_RATE: f32 = 0.1;
 /// 模仿范围：≤2 跳（社交网络距离，§5.5）。
@@ -258,13 +269,73 @@ pub struct FitnessInput {
 /// `F_year = 0.30·S′ + 0.25·R′ + 0.15·W′ + 0.15·So′ + 0.15·P′ + 0.10·Novelty′`。
 /// 各分量归一化到 [0,1]（超上限截断为 1）。
 pub fn f_year(input: &FitnessInput) -> f32 {
+    f_year_weighted(input, FYearWeights::FROZEN)
+}
+
+/// `F_year` 权重向量（§5.2）。冻结默认见 `FROZEN`；R-1 重修时新颖度
+/// 权重可标定（其余五项按比例缩放、总和保持 1.10，见 `with_novelty`）。
+/// 新颖度定义本身（与本物种代表的距离，`Novelty′ = min(δ/δ_t, 1)`）不随
+/// 权重改变——不要改回阶段 3 的全员共用 `genomes[0]` 口径。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FYearWeights {
+    /// 生存权重（冻结 0.30）。
+    pub survival: f32,
+    /// 子女权重（冻结 0.25）。
+    pub children: f32,
+    /// 财富权重（冻结 0.15）。
+    pub wealth: f32,
+    /// 关系权重（冻结 0.15）。
+    pub relations: f32,
+    /// 声望权重（冻结 0.15）。
+    pub prestige: f32,
+    /// 新颖度权重（冻结 0.10；R-1 标定对象）。
+    pub novelty: f32,
+}
+
+impl FYearWeights {
+    /// 冻结默认权重（§5.2）：0.30/0.25/0.15/0.15/0.15/0.10，总和 1.10。
+    pub const FROZEN: Self = Self {
+        survival: 0.30,
+        children: 0.25,
+        wealth: 0.15,
+        relations: 0.15,
+        prestige: 0.15,
+        novelty: 0.10,
+    };
+
+    /// 给定新颖度权重 `w_n`，其余五项按比例缩放、总和保持 1.10。
+    /// 非新颖度五项原和为 1.00，缩放因子 = (1.10 − w_n) / 1.00；
+    /// 各分量间相对比例不变（生存:子女:财富:关系:声望 = 0.30:0.25:
+    /// 0.15:0.15:0.15），只改变“新颖度 vs 其余五项之和”的相对权重。
+    /// 要求 0 ≤ w_n ≤ 1.10（超出时钳制）。
+    pub fn with_novelty(novelty: f32) -> Self {
+        let w_n = novelty.clamp(0.0, 1.10);
+        let scale = (1.10 - w_n) / 1.00;
+        Self {
+            survival: 0.30 * scale,
+            children: 0.25 * scale,
+            wealth: 0.15 * scale,
+            relations: 0.15 * scale,
+            prestige: 0.15 * scale,
+            novelty: w_n,
+        }
+    }
+}
+
+/// 带权重向量的 `F_year`（R-1 标定扫描用；`f_year` = 本函数 + `FROZEN`）。
+pub fn f_year_weighted(input: &FitnessInput, w: FYearWeights) -> f32 {
     let s = (input.survival_days / 365.0).clamp(0.0, 1.0);
     let r = (input.children / 2.0).clamp(0.0, 1.0);
-    let w = ((input.wealth.max(0.0) + 1.0).log10() / 6.0).clamp(0.0, 1.0);
+    let w_wealth = ((input.wealth.max(0.0) + 1.0).log10() / 6.0).clamp(0.0, 1.0);
     let so = (input.relations / 10.0).clamp(0.0, 1.0);
     let p = (input.prestige / 100.0).clamp(0.0, 1.0);
     let novelty = (input.novelty_distance / SPECIES_DELTA_T).clamp(0.0, 1.0);
-    0.30 * s + 0.25 * r + 0.15 * w + 0.15 * so + 0.15 * p + 0.10 * novelty
+    w.survival * s
+        + w.children * r
+        + w.wealth * w_wealth
+        + w.relations * so
+        + w.prestige * p
+        + w.novelty * novelty
 }
 
 /// 终身适应度 `F_life = Σ_y γ^(age−y) · F_year(y)`（§5.2）。
