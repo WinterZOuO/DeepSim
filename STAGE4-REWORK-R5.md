@@ -3,7 +3,7 @@
 - 重修条目：R-5（STAGE4-REVIEW.md §6 / R-5）
 - 日期：2026-12-15
 - 基线提交：`52ba8a4`（R-3：共享邻居缓存 + OBS 复用缓冲；未回退）
-- 本重修提交：`dda784a`
+- 本重修提交：`bdc427e`
 - 结论：**R-5 通过。** 5 种子配对做梦对照：均值提升 +21.33pp（>10%），95% CI [0.0898, 0.3369]，下界 >0。两项验收同时通过。
 - 诚实说明：通过的是**预注册的混合成功率口径**；分任务口径显示训练后策略坍缩为单一动作（几乎只 SOCIALIZE，EAT 反而变差）。机制与局限见 §6，本报告不掩盖这一点。
 
@@ -189,7 +189,7 @@ CARGO_BUILD_JOBS=1 cargo test --locked --offline --release -p deepsim-app --test
 
 ## 9. 提交
 
-- 本重修提交：`dda784a`（`git log --oneline -1`）
+- 本重修提交：`bdc427e`（`git log --oneline -1`）
 - 改动：`crates/deepsim-app/tests/common/mod.rs`、`crates/deepsim-nn/src/brain.rs`、`crates/deepsim-nn/src/hero.rs`、`crates/deepsim-nn/src/lib.rs`；新增 `crates/deepsim-app/tests/rework_r5_dream.rs`、本报告、`stage4/evidence/rework-r5/` 日志。
 - 未提交：`STAGE4-REVIEW.md`（评审文件，不属本次重修，仍为 untracked）。
 - 无 tag。
