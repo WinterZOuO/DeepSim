@@ -1,0 +1,8 @@
+
+running 1 test
+G1 H1 batch64: mean=496.582µs p50=489.855µs p95=544.297µs max=632.339µs (T2 <2ms, profile=release)
+G1 H2 batch128: mean=1.406ms p50=1.386ms p95=1.549ms max=1.742ms (T2 <5ms, profile=release)
+test t2_g1_single_step_p95_release ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+

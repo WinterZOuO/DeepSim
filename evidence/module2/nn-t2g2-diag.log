@@ -1,0 +1,92 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.06s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 2 tests
+test dream::tests::t2_g2_gradient_check_adapter ... G2 adapter fixed batch: loss=0.004961 mean_abs_td=0.098812
+G2 adapter: n_valid=5 n_kink_resampled=3 n_negligible=27 n_onesided=0 median_rel=1.79e-3 max_rel=2.00e-2
+G2 adapter sample idx=530 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=1597 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=1960 analytic=2.738e-5 numeric=2.794e-5 ok
+G2 adapter sample idx=2269 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=2938 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3180 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3461 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=3631 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4096 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4099 analytic=1.945e-3 numeric=1.937e-3 ok
+G2 adapter sample idx=4102 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4105 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4110 analytic=-1.033e-2 numeric=-1.033e-2 ok
+G2 adapter sample idx=4112 analytic=3.753e-3 numeric=3.760e-3 ok
+G2 adapter sample idx=4115 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4118 analytic=9.242e-3 numeric=9.241e-3 ok
+G2 adapter sample idx=4147 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4165 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4187 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4197 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4246 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4257 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4518 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4549 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4641 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4642 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4644 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4645 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4647 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4649 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4651 analytic=0.000e0 numeric=0.000e0 negligible
+G2 adapter sample idx=4652 analytic=0.000e0 numeric=0.000e0 negligible
+
+thread 'dream::tests::t2_g2_gradient_check_adapter' (3295664) panicked at crates/deepsim-nn/src/dream.rs:1714:9:
+need >=20 valid samples, got 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test dream::tests::t2_g2_gradient_check_brain ... G2 brain fixed batch: loss=0.022888 mean_abs_td=0.209695
+G2 brain: n_valid=13 n_kink_resampled=2 n_negligible=19 n_onesided=0 median_rel=2.06e-2 max_rel=8.10e-2
+G2 brain sample idx=2206 analytic=-2.416e-3 numeric=-2.366e-3 ok
+G2 brain sample idx=3941 analytic=4.836e-4 numeric=4.657e-4 ok
+G2 brain sample idx=5179 analytic=-9.765e-4 numeric=-9.965e-4 ok
+G2 brain sample idx=6703 analytic=3.400e-4 numeric=3.446e-4 ok
+G2 brain sample idx=8206 analytic=-8.974e-4 numeric=-9.220e-4 ok
+G2 brain sample idx=8219 analytic=6.657e-4 numeric=6.519e-4 ok
+G2 brain sample idx=8247 analytic=2.230e-4 numeric=2.049e-4 ok
+G2 brain sample idx=8274 analytic=1.224e-3 numeric=1.248e-3 ok
+G2 brain sample idx=9135 analytic=-1.468e-3 numeric=-1.444e-3 ok
+G2 brain sample idx=16540 analytic=5.521e-4 numeric=5.681e-4 ok
+G2 brain sample idx=19343 analytic=1.850e-3 numeric=1.928e-3 ok
+G2 brain sample idx=20812 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24754 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24757 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=24791 analytic=-1.052e-2 numeric=-1.055e-2 ok
+G2 brain sample idx=24805 analytic=-5.103e-3 numeric=-5.076e-3 ok
+G2 brain sample idx=25052 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25266 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25281 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25377 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25405 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25632 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=25887 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26195 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26881 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26882 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26883 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26885 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26887 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26889 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26891 analytic=0.000e0 numeric=0.000e0 negligible
+G2 brain sample idx=26895 analytic=0.000e0 numeric=0.000e0 negligible
+
+thread 'dream::tests::t2_g2_gradient_check_brain' (3295670) panicked at crates/deepsim-nn/src/dream.rs:1806:9:
+need >=20 valid samples, got 13
+FAILED
+
+failures:
+
+failures:
+    dream::tests::t2_g2_gradient_check_adapter
+    dream::tests::t2_g2_gradient_check_brain
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 36 filtered out; finished in 11.11s
+
+error: test failed, to rerun pass `-p deepsim-nn --lib`

@@ -7,5 +7,6 @@ pub mod grid;
 pub mod neighbour_grid;
 pub mod obs;
 pub mod perception;
+pub mod reward;
 pub mod rng;
 pub mod world {}

@@ -1,0 +1,39 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.31s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 6 tests
+test dream::tests::t2_g1_single_step_p95 ... G1 H1 batch64: mean=35.174ms p50=35.086ms p95=35.733ms max=35.892ms (T2 <2ms, profile=debug)
+G1 H2 batch128: mean=128.803ms p50=124.399ms p95=132.514ms max=310.251ms (T2 <5ms, profile=debug)
+ok
+test dream::tests::t2_g2_gradient_check_adapter ... G2 adapter: n_valid=5 n_kink_resampled=3 n_negligible=27 n_onesided=0 median_rel=1.79e-3 max_rel=2.00e-2
+
+thread 'dream::tests::t2_g2_gradient_check_adapter' (3295328) panicked at crates/deepsim-nn/src/dream.rs:1698:9:
+need >=20 valid samples, got 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test dream::tests::t2_g2_gradient_check_brain ... G2 brain: n_valid=13 n_kink_resampled=2 n_negligible=19 n_onesided=0 median_rel=2.06e-2 max_rel=8.10e-2
+
+thread 'dream::tests::t2_g2_gradient_check_brain' (3295329) panicked at crates/deepsim-nn/src/dream.rs:1782:9:
+need >=20 valid samples, got 13
+FAILED
+test dream::tests::t2_g3_l1_replay_determinism ... G3 L1 replay: 10 steps bit-equal (loss, weights, checksum, greedy actions)
+ok
+test dream::tests::t2_g4_dream_control_proxy ... dream-control proxy seed=0: off=0.005 on=0.005 diff=+0.000
+dream-control proxy seed=1: off=0.290 on=0.290 diff=+0.000
+dream-control proxy seed=2: off=0.055 on=0.155 diff=+0.100
+dream-control proxy seed=3: off=0.360 on=0.400 diff=+0.040
+dream-control proxy seed=4: off=0.380 on=0.375 diff=-0.005
+做梦对照成功率提升（NN级代理）: mean=0.0270 95% CI=[-0.0285, 0.0825] n=5 gate下界>0.0000 （未通过）
+ok
+test dream::tests::t2_g4_loss_drop_h1 ... G4 loss drop: first10=0.003293 last10=0.000110 drop=0.9667 (gate >0.20)
+ok
+
+failures:
+
+failures:
+    dream::tests::t2_g2_gradient_check_adapter
+    dream::tests::t2_g2_gradient_check_brain
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 29.66s
+
+error: test failed, to rerun pass `-p deepsim-nn --lib`

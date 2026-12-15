@@ -25,6 +25,12 @@ use burn::tensor::{Device, Tensor, TensorData};
 use deepsim_core::obs::{ACTION_COUNT, OBS_DIM};
 use deepsim_core::rng::{derive_seed, SimRng, DOMAIN_HERO};
 use std::sync::Arc;
+#[cfg(test)]
+use burn::optim::GradientsParams;
+#[cfg(test)]
+use burn::tensor::activation::relu;
+#[cfg(test)]
+use crate::brain::linear_from_data;
 
 /// H1 Q 适配器参数量（蓝图 §4.4）：
 /// `128→32`（4,096+32）+ `32→16`（512+16）= **4,656**。
@@ -193,6 +199,62 @@ impl QAdapter {
         }
         debug_assert_eq!(out.len(), ADAPTER_PARAM_COUNT);
         out
+    }
+
+    /// 【测试专用】L1/L2 的 ReLU 前预激活（`z1 = L1(h)`、`z2 = L2(relu(z1))`，
+    /// 各 `[B,32]`；G2 梯度校验的蓝图 kink 规则 `|z|<1e-3 跳过重抽`用）。
+    #[cfg(test)]
+    pub fn pre_activations(&self, h: Tensor<2>) -> (Tensor<2>, Tensor<2>) {
+        let z1 = self.l1.forward(h);
+        let z2 = self.l2.forward(relu(z1.clone()));
+        (z1, z2)
+    }
+
+    /// 【测试专用】把展平权重中 `flat_index` 处加 `delta` 后的新适配器
+    /// （G2 中心差分用；新参数取新 `ParamId`，只做前向）。
+    #[cfg(test)]
+    pub fn with_perturbed(&self, flat_index: usize, delta: f32, device: &Device) -> Self {
+        let mut flat = self.flat_weights();
+        flat[flat_index] += delta;
+        Self::from_flat(&flat, device)
+    }
+
+    /// 【测试专用】从展平权重重建（与 `flat_weights` 互逆：
+    /// L1 权重 → L1 偏置 → L2 权重 → L2 偏置）。
+    #[cfg(test)]
+    pub fn from_flat(flat: &[f32], device: &Device) -> Self {
+        assert_eq!(flat.len(), ADAPTER_PARAM_COUNT);
+        let mut off = 0usize;
+        let take = |flat: &[f32], off: &mut usize, n: usize| -> Vec<f32> {
+            let v = flat[*off..*off + n].to_vec();
+            *off += n;
+            v
+        };
+        let l1_w = take(flat, &mut off, 128 * ADAPTER_HIDDEN);
+        let l1_b = take(flat, &mut off, ADAPTER_HIDDEN);
+        let l2_w = take(flat, &mut off, ADAPTER_HIDDEN * ACTION_COUNT);
+        let l2_b = take(flat, &mut off, ACTION_COUNT);
+        Self {
+            l1: linear_from_data(l1_w, [128, ADAPTER_HIDDEN], l1_b, device),
+            l2: linear_from_data(l2_w, [ADAPTER_HIDDEN, ACTION_COUNT], l2_b, device),
+        }
+    }
+
+    /// 【测试专用】把 `GradientsParams` 里的梯度按 `flat_weights` 顺序展平；
+    /// 任一参数缺梯度时返回 `None`。`Param::clone` 保留同一 `id`，故
+    /// `forward_loss` 内 train 态克隆算出的梯度可用本适配器的 id 查到。
+    #[cfg(test)]
+    pub fn flat_grads(&self, grads: &GradientsParams) -> Option<Vec<f32>> {
+        let mut out = Vec::with_capacity(ADAPTER_PARAM_COUNT);
+        for l in [&self.l1, &self.l2] {
+            let w = grads.get::<2>(l.weight.id)?;
+            out.extend_from_slice(w.to_data().as_slice::<f32>().expect("grad must be f32"));
+            if let Some(b) = &l.bias {
+                let g = grads.get::<1>(b.id)?;
+                out.extend_from_slice(g.to_data().as_slice::<f32>().expect("grad must be f32"));
+            }
+        }
+        Some(out)
     }
 }
 

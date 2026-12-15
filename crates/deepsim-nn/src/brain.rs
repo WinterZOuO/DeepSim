@@ -30,6 +30,8 @@ use burn::tensor::activation::relu;
 use burn::tensor::{Device, Tensor, TensorData};
 use deepsim_core::obs::{ACTION_COUNT, OBS_DIM};
 use deepsim_core::rng::SimRng;
+#[cfg(test)]
+use burn::optim::GradientsParams;
 
 /// 权重种子：`derive_seed(20261214, DOMAIN_NN_WEIGHTS, 0)`。
 /// Python 独立重算值（见 `weight_seed_matches_python_derivation` 测试）。
@@ -108,6 +110,29 @@ pub(crate) fn init_linear(rng: &mut SimRng, d_input: usize, d_output: usize, dev
         bias: Some(Param::initialized(
             ParamId::new(),
             Tensor::<1>::from_data(TensorData::new(b, [d_output]), device),
+        )),
+    }
+    .set_require_grad(true)
+}
+
+/// 【测试专用】从展平权重/偏置重建一层 `Linear`（与 `init_linear` 同一
+/// `Param::initialized` + `set_require_grad(true)` 口径；G2 梯度校验
+/// 的扰动重建用）。
+#[cfg(test)]
+pub(crate) fn linear_from_data(
+    w: Vec<f32>,
+    w_shape: [usize; 2],
+    b: Vec<f32>,
+    device: &Device,
+) -> Linear {
+    Linear {
+        weight: Param::initialized(
+            ParamId::new(),
+            Tensor::<2>::from_data(TensorData::new(w, w_shape), device),
+        ),
+        bias: Some(Param::initialized(
+            ParamId::new(),
+            Tensor::<1>::from_data(TensorData::new(b, [w_shape[1]]), device),
         )),
     }
     .set_require_grad(true)
@@ -239,6 +264,66 @@ impl SharedBrain {
         layer_checksum(&self.l1)
             .wrapping_add(layer_checksum(&self.l2))
             .wrapping_add(layer_checksum(&self.q_head))
+    }
+
+    /// 【测试专用】L1/L2 的 ReLU 前预激活（`z1 = L1(x)`、`z2 = L2(relu(z1))`，
+    /// 各 `[B,128]`；G2 梯度校验的蓝图 kink 规则 `|z|<1e-3 跳过重抽`用——
+    /// Q 头后无 ReLU，其参数永不因此规则跳过）。
+    #[cfg(test)]
+    pub fn pre_activations(&self, input: Tensor<2>) -> (Tensor<2>, Tensor<2>) {
+        let z1 = self.l1.forward(input);
+        let z2 = self.l2.forward(relu(z1.clone()));
+        (z1, z2)
+    }
+
+    /// 【测试专用】把展平权重中 `flat_index` 处加 `delta` 后的新脑
+    /// （G2 中心差分用；新参数取新 `ParamId`，只做前向）。
+    #[cfg(test)]
+    pub fn with_perturbed(&self, flat_index: usize, delta: f32, device: &Device) -> Self {
+        let mut flat = self.flat_weights();
+        flat[flat_index] += delta;
+        Self::from_flat(&flat, device)
+    }
+
+    /// 【测试专用】从展平权重重建（与 `flat_weights` 互逆：
+    /// L1 权重 → L1 偏置 → L2 权重 → L2 偏置 → Q 头权重 → Q 头偏置）。
+    #[cfg(test)]
+    pub fn from_flat(flat: &[f32], device: &Device) -> Self {
+        assert_eq!(flat.len(), BRAIN_PARAM_COUNT);
+        let mut off = 0usize;
+        let take = |flat: &[f32], off: &mut usize, n: usize| -> Vec<f32> {
+            let v = flat[*off..*off + n].to_vec();
+            *off += n;
+            v
+        };
+        let l1_w = take(flat, &mut off, OBS_DIM * BRAIN_HIDDEN);
+        let l1_b = take(flat, &mut off, BRAIN_HIDDEN);
+        let l2_w = take(flat, &mut off, BRAIN_HIDDEN * BRAIN_HIDDEN);
+        let l2_b = take(flat, &mut off, BRAIN_HIDDEN);
+        let q_w = take(flat, &mut off, BRAIN_HIDDEN * ACTION_COUNT);
+        let q_b = take(flat, &mut off, ACTION_COUNT);
+        Self {
+            l1: linear_from_data(l1_w, [OBS_DIM, BRAIN_HIDDEN], l1_b, device),
+            l2: linear_from_data(l2_w, [BRAIN_HIDDEN, BRAIN_HIDDEN], l2_b, device),
+            q_head: linear_from_data(q_w, [BRAIN_HIDDEN, ACTION_COUNT], q_b, device),
+        }
+    }
+
+    /// 【测试专用】把 `GradientsParams` 里的梯度按 `flat_weights` 顺序展平；
+    /// 任一参数缺梯度时返回 `None`。`Param::clone` 保留同一 `id`，故
+    /// `forward_loss` 内 train 态克隆算出的梯度可用本脑的 id 查到。
+    #[cfg(test)]
+    pub fn flat_grads(&self, grads: &GradientsParams) -> Option<Vec<f32>> {
+        let mut out = Vec::with_capacity(BRAIN_PARAM_COUNT);
+        for l in [&self.l1, &self.l2, &self.q_head] {
+            let w = grads.get::<2>(l.weight.id)?;
+            out.extend_from_slice(w.to_data().as_slice::<f32>().expect("grad must be f32"));
+            if let Some(b) = &l.bias {
+                let g = grads.get::<1>(b.id)?;
+                out.extend_from_slice(g.to_data().as_slice::<f32>().expect("grad must be f32"));
+            }
+        }
+        Some(out)
     }
 }
 

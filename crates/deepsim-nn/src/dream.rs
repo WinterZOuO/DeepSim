@@ -1426,4 +1426,756 @@ mod tests {
         );
         let _ = ReplayBuffer::new(1);
     }
+
+    // ===== T2 gate 测试（阶段 4 模块 2）=====
+    //
+    // G1 单步速度、G2 梯度校验、G3 L1 重放、G4 行为对照（loss 下降 +
+    // 做梦对照代理），口径见各测试注释与 MODULE2-T2GATE.md §5。
+    // G1 只在 release 下断言 T2 线（debug 单步约数百 ms，与 gate 口径
+    // 无关）；G4 做梦对照的仿真内口径本阶段无法真实跑通（英雄动作仍由
+    // T0 规则驱动、权重不驱动动作、无任务系统），此处只给 NN 级代理
+    // （支撑证据，不是 gate 本身），gate 结论见 MODULE2-T2GATE.md §4。
+
+    /// 固定 batch：PER 采样一次（固定 SimRng 种子），供 G2/G3 共用同一批
+    /// transition（解析梯度与全部数值评估用同一批数据）。
+    fn fixed_batch(hero: &mut Hero, seed: u64) -> Vec<Transition> {
+        let batch_size = hero.tier.batch_size();
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, seed));
+        let indices = hero.replay.sample_indices(batch_size, &mut rng);
+        indices
+            .iter()
+            .map(|&i| hero.replay.get(i).expect("sampled index must exist").clone())
+            .collect()
+    }
+
+    /// forward_loss 的 host 侧 loss（Σ Huber(|δ|)/B，与张量 loss 同一口径，
+    /// 见 train_step 的注释）：数值 loss 只用 td_errors 复算，不碰 autodiff 张量。
+    fn host_loss(td_errors: &[f32]) -> f32 {
+        td_errors.iter().map(|d| huber_scalar(*d)).sum::<f32>() / td_errors.len().max(1) as f32
+    }
+
+    /// legal_mask 内 argmax（平局取最小编号，与 `t0_argmax` 同一规则）。
+    fn greedy_action(q: &[f32; ACTION_COUNT], mask: &[bool; ACTION_COUNT]) -> u8 {
+        let mut best: Option<usize> = None;
+        for a in 0..ACTION_COUNT {
+            if !mask[a] {
+                continue;
+            }
+            if best.is_none_or(|b| q[a] > q[b]) {
+                best = Some(a);
+            }
+        }
+        best.expect("legal mask must never be all-false") as u8
+    }
+
+    /// 蓝图 kink 规则 `|z|<margin`：参数所在的（层，输出单元）在 batch 内
+    /// 任一样本的预激活绝对值 < margin 即判可疑。`ranges` 为
+    /// (start, len, out_width, kind)，kind=0 查 z1、=1 查 z2、=2 表示
+    /// 该层后无 ReLU（永不因此规则可疑）。z 行宽恒等于该层输出宽。
+    /// 蓝图口径 margin=1e-3（对应 h=1e-4 的 10 倍裕量）；诊断用大 h 时
+    /// margin 按同一 10 倍比例放大。
+    fn kink_suspect(
+        flat_index: usize,
+        ranges: &[(usize, usize, usize, u8)],
+        z1: &[f32],
+        z2: &[f32],
+        batch: usize,
+        margin: f32,
+    ) -> bool {
+        for &(start, len, width, kind) in ranges {
+            if flat_index >= start && flat_index < start + len {
+                if kind == 2 {
+                    return false;
+                }
+                let unit = (flat_index - start) % width;
+                let zvals = if kind == 0 { z1 } else { z2 };
+                let min_abs = (0..batch)
+                    .map(|b| zvals[b * width + unit].abs())
+                    .fold(f32::INFINITY, f32::min);
+                return min_abs < margin;
+            }
+        }
+        false
+    }
+
+    /// 按组抽样参数（每组 (start, len, count) 内不重复），并按蓝图 kink 规则
+    /// 重抽可疑参数（`kink(flat_index)` 为真即重抽，最多尝试 200 次/组；
+    /// 耗尽时取已得的有效参数——测试要求有效样本 ≥20）。
+    /// 返回（抽样参数，kink 重抽次数）。
+    fn sample_params_with_kink_resample(
+        groups: &[(usize, usize, usize)],
+        kink: &dyn Fn(usize) -> bool,
+        seed: u64,
+    ) -> (Vec<usize>, usize) {
+        let mut rng = SimRng::from_seed(seed);
+        let mut out = Vec::new();
+        let mut n_resampled = 0usize;
+        for &(start, len, count) in groups {
+            let mut picked = std::collections::HashSet::new();
+            let mut attempts = 0usize;
+            while picked.len() < count && attempts < 200 {
+                attempts += 1;
+                let idx = start + (rng.next_f64() * len as f64) as usize;
+                if picked.contains(&idx) {
+                    continue;
+                }
+                if kink(idx) {
+                    n_resampled += 1;
+                    continue;
+                }
+                picked.insert(idx);
+            }
+            let mut v: Vec<usize> = picked.into_iter().collect();
+            v.sort_unstable();
+            out.extend(v);
+        }
+        (out, n_resampled)
+    }
+
+    /// 中心差分梯度校验的逐样本结果。
+    struct GradCheckResult {
+        /// 有效样本的相对误差。
+        rel_errors: Vec<f64>,
+        /// 有效样本数。
+        n_valid: usize,
+        /// 可忽略梯度跳过数（max(|a|,|n|)<1e-6）。
+        n_negligible: usize,
+        /// 单侧差分可疑跳过数（异号或比值 >2×）。
+        n_onesided: usize,
+        /// （抽样参数，解析梯度，中心差分数值梯度）——故障注入用。
+        valid_pairs: Vec<(usize, f64, f64)>,
+        /// 全部抽样参数的逐样本明细（参数，解析梯度，数值梯度，状态：
+        /// ok/negligible/onesided），供诊断打印。
+        details: Vec<(usize, f64, f64, &'static str)>,
+    }
+
+    /// 对一组抽样参数做中心差分梯度校验（G2 共用核心）：
+    /// 每参数算 f0、f(+h)、f(−h)，单侧差分作 kink 安全网，
+    /// 相对误差 = |a−n| / max(|a|, |n|, 1e-8)。
+    fn gradient_check(
+        analytic: &[f32],
+        sampled: &[usize],
+        numeric: &mut dyn FnMut(usize, f32) -> f32,
+        h_step: f32,
+    ) -> GradCheckResult {
+        let h = h_step as f64;
+        let mut rel_errors = Vec::new();
+        let mut valid_pairs = Vec::new();
+        let mut details = Vec::new();
+        let mut n_negligible = 0usize;
+        let mut n_onesided = 0usize;
+        for &idx in sampled {
+            let a = analytic[idx] as f64;
+            let f0 = numeric(idx, 0.0) as f64;
+            let fp = numeric(idx, h_step) as f64;
+            let fm = numeric(idx, -h_step) as f64;
+            let fwd = (fp - f0) / h;
+            let bwd = (f0 - fm) / h;
+            let central = (fp - fm) / (2.0 * h);
+            if a.abs().max(central.abs()) < 1e-6 {
+                n_negligible += 1;
+                details.push((idx, a, central, "negligible"));
+                continue;
+            }
+            // 单侧差分安全网（ReLU 拐点或 Huber 折点附近）：异号或比值 >2× 即跳过。
+            if fwd * bwd < 0.0 || fwd.abs() > 2.0 * bwd.abs() || bwd.abs() > 2.0 * fwd.abs() {
+                n_onesided += 1;
+                details.push((idx, a, central, "onesided"));
+                continue;
+            }
+            let denom = a.abs().max(central.abs()).max(1e-8);
+            let rel = (a - central).abs() / denom;
+            rel_errors.push(rel);
+            valid_pairs.push((idx, a, central));
+            details.push((idx, a, central, "ok"));
+        }
+        GradCheckResult {
+            n_valid: rel_errors.len(),
+            n_negligible,
+            n_onesided,
+            rel_errors,
+            valid_pairs,
+            details,
+        }
+    }
+
+    /// 中位数与最大值（相对误差列表）。
+    fn median_max(values: &[f64]) -> (f64, f64) {
+        let mut v = values.to_vec();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let n = v.len();
+        let median = if n == 0 {
+            0.0
+        } else if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        };
+        (median, v.last().copied().unwrap_or(0.0))
+    }
+
+    /// 故障注入检测：把 Q 头组（flat_index >= `q_head_start`）的解析梯度置零
+    /// 后重算最大相对误差；须 >5e-2，否则测试无检测能力。
+    /// 要求有效 Q 头样本 ≥2，否则注入检查本身无意义（单动作数据下
+    /// Q 头参数多为结构性零梯度，见 G2 测试注释）。
+    fn fault_injection_max(valid_pairs: &[(usize, f64, f64)], q_head_start: usize) -> f64 {
+        let mut max = 0.0f64;
+        let mut n_q = 0usize;
+        for &(idx, a, n) in valid_pairs {
+            let a_inj = if idx >= q_head_start { 0.0 } else { a };
+            if idx >= q_head_start {
+                n_q += 1;
+            }
+            let denom = a_inj.abs().max(n.abs()).max(1e-8);
+            max = max.max((a_inj - n).abs() / denom);
+        }
+        assert!(n_q >= 2, "need >=2 valid Q-head samples for fault injection, got {n_q}");
+        max
+    }
+
+    #[test]
+    fn t2_g2_gradient_check_adapter() {
+        // G2 梯度校验（蓝图 §4.7 正确性回归第 1 项，H1 适配器口径；
+        // H2 全脑口径见 t2_g2_gradient_check_brain）：
+        // 中心差分 h=1e-4，抽样 32 参数（l1 16 = 权重 8 + 偏置 8，
+        // l2 16 = 权重 8 + 偏置 8）；ReLU kink 按蓝图 `|z|<1e-3 跳过重抽`
+        // （抽样时重抽，另以单侧差分作安全网并计数）；可忽略梯度
+        // （max(|a|,|n|)<1e-6）跳过；相对误差 |a−n|/max(|a|,|n|,1e-8)；
+        // 通过 = 有效样本 ≥20 且中位数 <1e-2 且最大 <5e-2。
+        // 另做故障注入：l2（Q 头）抽样解析梯度置零后，最大误差须 >5e-2。
+        // 训练数据用教师动作回放（fill_replay_t0，各动作均有样本——
+        // 单动作回放会使 15/16 的 Q 头参数结构性零梯度，抽样设计失效）。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        fill_replay_t0(&mut hero, 1_024);
+        let transitions = fixed_batch(&mut hero, 100);
+        let batch = transitions.len();
+        // 解析梯度：一次 forward_loss + backward（与 train_step 子步 2–3 同款）。
+        let (loss, mean_abs_td, td_errors, model) = forward_loss(&mut hero, &transitions, &device)
+            .expect("forward_loss must succeed on fixed batch");
+        println!(
+            "G2 adapter fixed batch: loss={:.6} mean_abs_td={:.6}",
+            host_loss(&td_errors),
+            mean_abs_td
+        );
+        let grads = loss.backward();
+        let grads_params = match &model {
+            TrainModel::Adapter(m) => GradientsParams::from_grads(grads, m),
+            TrainModel::Brain(_) => panic!("H1 hero must use adapter model"),
+        };
+        let analytic = hero
+            .adapter
+            .as_ref()
+            .expect("H1 adapter")
+            .flat_grads(&grads_params)
+            .expect("adapter grads must be complete");
+        // 蓝图 kink 规则用的预激活（固定 batch、未扰动权重；适配器只有
+        // L1 后有 ReLU，L2 后无——L2 参数永不因此规则可疑）。
+        let mut s_flat = Vec::with_capacity(batch * OBS_DIM);
+        for t in &transitions {
+            s_flat.extend_from_slice(&t.s);
+        }
+        let s_t = Tensor::<2>::from_data(TensorData::new(s_flat, [batch, OBS_DIM]), &device);
+        let h = hero.trunk.hidden(s_t).detach();
+        let (z1_t, _z2_t) = hero
+            .adapter
+            .as_ref()
+            .expect("H1 adapter")
+            .pre_activations(h);
+        let z1: Vec<f32> = z1_t.to_data().as_slice::<f32>().expect("z1 must be f32").to_vec();
+        let z2: Vec<f32> = Vec::new();
+        const RANGES: &[(usize, usize, usize, u8)] = &[
+            (0, 4096, 32, 0),
+            (4096, 32, 32, 0),
+            (4128, 512, 16, 2),
+            (4640, 16, 16, 2),
+        ];
+        let (sampled, n_resampled) = sample_params_with_kink_resample(
+            &[(0, 4096, 8), (4096, 32, 8), (4128, 512, 8), (4640, 16, 8)],
+            &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-3),
+            101,
+        );
+        assert_eq!(sampled.len(), 32, "must sample 32 params, got {}", sampled.len());
+        let mut numeric = |idx: usize, delta: f32| -> f32 {
+            let perturbed = hero
+                .adapter
+                .as_ref()
+                .expect("H1 adapter")
+                .with_perturbed(idx, delta, &device);
+            let saved = hero.adapter.replace(perturbed);
+            let (_, _, td, _) = forward_loss(&mut hero, &transitions, &device)
+                .expect("forward_loss must succeed");
+            hero.adapter = saved;
+            host_loss(&td)
+        };
+        let result = gradient_check(&analytic, &sampled, &mut numeric, 1e-4);
+        let (median_rel, max_rel) = median_max(&result.rel_errors);
+        println!(
+            "G2 adapter: n_valid={} n_kink_resampled={} n_negligible={} n_onesided={} median_rel={:.2e} max_rel={:.2e}",
+            result.n_valid, n_resampled, result.n_negligible, result.n_onesided, median_rel, max_rel
+        );
+        for (idx, a, n, status) in &result.details {
+            println!("G2 adapter sample idx={idx} analytic={a:.3e} numeric={n:.3e} {status}");
+        }
+        // 故障注入先行（与阈值判定独立）：l2（Q 头）抽样解析梯度置零后，
+        // 最大误差须 >5e-2——即使阈值未过，注入检出与否也须有实测记录。
+        let injected_max = fault_injection_max(&result.valid_pairs, 4128);
+        println!("G2 adapter fault injection (l2 grads zeroed): max_rel={injected_max:.2e} (must be >5e-2)");
+        assert!(injected_max > 5e-2, "fault injection must be detected, got max_rel {injected_max:.2e}");
+        assert!(result.n_valid >= 20, "need >=20 valid samples, got {}", result.n_valid);
+        assert!(median_rel < 1e-2, "median relative error must be <1e-2, got {median_rel:.2e}");
+        assert!(max_rel < 5e-2, "max relative error must be <5e-2, got {max_rel:.2e}");
+    }
+
+    #[test]
+    fn t2_g2_gradient_check_brain() {
+        // G2 梯度校验（蓝图 §4.7 正确性回归第 1 项，H2 全脑口径）：
+        // 中心差分 h=1e-4，抽样 32 参数（L1 8 = 权重 4 + 偏置 4，
+        // L2 8 = 权重 4 + 偏置 4，Q 头 16 = 权重 8 + 偏置 8）；
+        // 其余口径与 t2_g2_gradient_check_adapter 同款（训练数据为
+        // 教师动作回放，见上）。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero = Hero::new_h2(&device, 2, trunk);
+        fill_replay_t0(&mut hero, 2_048);
+        let transitions = fixed_batch(&mut hero, 102);
+        let batch = transitions.len();
+        let (loss, mean_abs_td, td_errors, model) = forward_loss(&mut hero, &transitions, &device)
+            .expect("forward_loss must succeed on fixed batch");
+        println!(
+            "G2 brain fixed batch: loss={:.6} mean_abs_td={:.6}",
+            host_loss(&td_errors),
+            mean_abs_td
+        );
+        let grads = loss.backward();
+        let grads_params = match &model {
+            TrainModel::Brain(m) => GradientsParams::from_grads(grads, m),
+            TrainModel::Adapter(_) => panic!("H2 hero must use brain model"),
+        };
+        let analytic = hero
+            .own_brain
+            .as_ref()
+            .expect("H2 brain")
+            .flat_grads(&grads_params)
+            .expect("brain grads must be complete");
+        let mut s_flat = Vec::with_capacity(batch * OBS_DIM);
+        for t in &transitions {
+            s_flat.extend_from_slice(&t.s);
+        }
+        let s_t = Tensor::<2>::from_data(TensorData::new(s_flat, [batch, OBS_DIM]), &device);
+        let (z1_t, z2_t) = hero
+            .own_brain
+            .as_ref()
+            .expect("H2 brain")
+            .pre_activations(s_t);
+        let z1: Vec<f32> = z1_t.to_data().as_slice::<f32>().expect("z1 must be f32").to_vec();
+        let z2: Vec<f32> = z2_t.to_data().as_slice::<f32>().expect("z2 must be f32").to_vec();
+        const RANGES: &[(usize, usize, usize, u8)] = &[
+            (0, 8192, 128, 0),
+            (8192, 128, 128, 0),
+            (8320, 16384, 128, 1),
+            (24704, 128, 128, 1),
+            (24832, 2048, 16, 2),
+            (26880, 16, 16, 2),
+        ];
+        let (sampled, n_resampled) = sample_params_with_kink_resample(
+            &[
+                (0, 8192, 4),
+                (8192, 128, 4),
+                (8320, 16384, 4),
+                (24704, 128, 4),
+                (24832, 2048, 8),
+                (26880, 16, 8),
+            ],
+            &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-3),
+            103,
+        );
+        assert_eq!(sampled.len(), 32, "must sample 32 params, got {}", sampled.len());
+        let mut numeric = |idx: usize, delta: f32| -> f32 {
+            let perturbed = hero
+                .own_brain
+                .as_ref()
+                .expect("H2 brain")
+                .with_perturbed(idx, delta, &device);
+            let saved = hero.own_brain.replace(perturbed);
+            let (_, _, td, _) = forward_loss(&mut hero, &transitions, &device)
+                .expect("forward_loss must succeed");
+            hero.own_brain = saved;
+            host_loss(&td)
+        };
+        let result = gradient_check(&analytic, &sampled, &mut numeric, 1e-4);
+        let (median_rel, max_rel) = median_max(&result.rel_errors);
+        println!(
+            "G2 brain: n_valid={} n_kink_resampled={} n_negligible={} n_onesided={} median_rel={:.2e} max_rel={:.2e}",
+            result.n_valid, n_resampled, result.n_negligible, result.n_onesided, median_rel, max_rel
+        );
+        for (idx, a, n, status) in &result.details {
+            println!("G2 brain sample idx={idx} analytic={a:.3e} numeric={n:.3e} {status}");
+        }
+        // 故障注入先行（与阈值判定独立）：Q 头抽样解析梯度置零后，
+        // 最大误差须 >5e-2——即使阈值未过，注入检出与否也须有实测记录。
+        let injected_max = fault_injection_max(&result.valid_pairs, 24832);
+        println!("G2 brain fault injection (q-head grads zeroed): max_rel={injected_max:.2e} (must be >5e-2)");
+        assert!(injected_max > 5e-2, "fault injection must be detected, got max_rel {injected_max:.2e}");
+        assert!(result.n_valid >= 20, "need >=20 valid samples, got {}", result.n_valid);
+        assert!(median_rel < 1e-2, "median relative error must be <1e-2, got {median_rel:.2e}");
+        assert!(max_rel < 5e-2, "max relative error must be <5e-2, got {max_rel:.2e}");
+    }
+
+    #[test]
+    fn t2_g2_gradient_check_brain_h1e3_diagnostic() {
+        // 诊断（非 gate）：与 t2_g2_gradient_check_brain 同款设置，唯独
+        // 中心差分步长 h=1e-3（kink 裕量按同一 10 倍比例取 1e-2）。
+        // 用于分离两个成因：若本变体中位数/最大值通过蓝图阈值，说明
+        // h=1e-4 下的失败是 f32 中心差分数值噪声底（loss ~0.02、h=1e-4
+        // 时绝对噪声 ~2e-5，小梯度相对误差被噪声主导），不是反向实现错；
+        // 若仍不通过，则反向实现本身可疑。f32 中心差分的最优步长约为
+        // eps^(1/3) ≈ 5e-3，蓝图 h=1e-4 是 f64 口径；改 h 或改阈值须
+        // 蓝图决策（见 MODULE2-T2GATE.md §5.2）。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero = Hero::new_h2(&device, 2, trunk);
+        fill_replay_t0(&mut hero, 2_048);
+        let transitions = fixed_batch(&mut hero, 102);
+        let batch = transitions.len();
+        let (loss, mean_abs_td, td_errors, model) = forward_loss(&mut hero, &transitions, &device)
+            .expect("forward_loss must succeed on fixed batch");
+        println!(
+            "G2 brain h1e-3 diagnostic fixed batch: loss={:.6} mean_abs_td={:.6}",
+            host_loss(&td_errors),
+            mean_abs_td
+        );
+        let grads = loss.backward();
+        let grads_params = match &model {
+            TrainModel::Brain(m) => GradientsParams::from_grads(grads, m),
+            TrainModel::Adapter(_) => panic!("H2 hero must use brain model"),
+        };
+        let analytic = hero
+            .own_brain
+            .as_ref()
+            .expect("H2 brain")
+            .flat_grads(&grads_params)
+            .expect("brain grads must be complete");
+        let mut s_flat = Vec::with_capacity(batch * OBS_DIM);
+        for t in &transitions {
+            s_flat.extend_from_slice(&t.s);
+        }
+        let s_t = Tensor::<2>::from_data(TensorData::new(s_flat, [batch, OBS_DIM]), &device);
+        let (z1_t, z2_t) = hero
+            .own_brain
+            .as_ref()
+            .expect("H2 brain")
+            .pre_activations(s_t);
+        let z1: Vec<f32> = z1_t.to_data().as_slice::<f32>().expect("z1 must be f32").to_vec();
+        let z2: Vec<f32> = z2_t.to_data().as_slice::<f32>().expect("z2 must be f32").to_vec();
+        const RANGES: &[(usize, usize, usize, u8)] = &[
+            (0, 8192, 128, 0),
+            (8192, 128, 128, 0),
+            (8320, 16384, 128, 1),
+            (24704, 128, 128, 1),
+            (24832, 2048, 16, 2),
+            (26880, 16, 16, 2),
+        ];
+        let (sampled, n_resampled) = sample_params_with_kink_resample(
+            &[
+                (0, 8192, 4),
+                (8192, 128, 4),
+                (8320, 16384, 4),
+                (24704, 128, 4),
+                (24832, 2048, 8),
+                (26880, 16, 8),
+            ],
+            &|idx| kink_suspect(idx, RANGES, &z1, &z2, batch, 1e-2),
+            103,
+        );
+        let mut numeric = |idx: usize, delta: f32| -> f32 {
+            let perturbed = hero
+                .own_brain
+                .as_ref()
+                .expect("H2 brain")
+                .with_perturbed(idx, delta, &device);
+            let saved = hero.own_brain.replace(perturbed);
+            let (_, _, td, _) = forward_loss(&mut hero, &transitions, &device)
+                .expect("forward_loss must succeed");
+            hero.own_brain = saved;
+            host_loss(&td)
+        };
+        let result = gradient_check(&analytic, &sampled, &mut numeric, 1e-3);
+        let (median_rel, max_rel) = median_max(&result.rel_errors);
+        println!(
+            "G2 brain h1e-3 diagnostic: n_sampled={} n_valid={} n_kink_resampled={} n_negligible={} n_onesided={} median_rel={:.2e} max_rel={:.2e}",
+            sampled.len(),
+            result.n_valid,
+            n_resampled,
+            result.n_negligible,
+            result.n_onesided,
+            median_rel,
+            max_rel
+        );
+        for (idx, a, n, status) in &result.details {
+            println!("G2 brain h1e-3 sample idx={idx} analytic={a:.3e} numeric={n:.3e} {status}");
+        }
+        // 诊断口径：有效样本 ≥10 且中位数 <1e-2 且最大 <5e-2。
+        assert!(result.n_valid >= 10, "need >=10 valid samples, got {}", result.n_valid);
+        assert!(median_rel < 1e-2, "median relative error must be <1e-2, got {median_rel:.2e}");
+        assert!(max_rel < 5e-2, "max relative error must be <5e-2, got {max_rel:.2e}");
+    }
+
+    #[test]
+    fn t2_g3_l1_replay_determinism() {
+        // G3 L1 重放（蓝图 §4.7 正确性回归第 4 项，训练确定性口径）：
+        // 两个同种子同初始化的 H1 英雄、同一回放、同一采样种子，
+        // 各跑 10 步 train_step；逐级比较每步 loss（bit-equal）、
+        // flat_weights（bit-equal）与 weight_checksum、以及
+        // pseudo_obs(16) 上的贪心动作序列（legal_mask 内 argmax）。
+        // 注：蓝图原文“两次 100-tick 重放”是 sim 级口径；做梦训练不反
+        // 馈进 sim 动作（本阶段），故有意义的检查是训练确定性；
+        // sim 级哈希稳定另由 deepsim-app 的 full_system_replay 与
+        // dream_isolation 覆盖。
+        let device = Device::flex();
+        let mut rng_a = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 200));
+        let mut rng_b = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 200));
+        let mut hero_a = test_hero_h1();
+        let mut hero_b = test_hero_h1();
+        fill_replay(&mut hero_a, 1_024);
+        fill_replay(&mut hero_b, 1_024);
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let eval = pseudo_obs(16);
+        for step in 0..10 {
+            let out_a = train_step(&mut hero_a, &device, &mut rng_a, &cancel, &mut budget);
+            let out_b = train_step(&mut hero_b, &device, &mut rng_b, &cancel, &mut budget);
+            assert!(out_a.completed && out_b.completed, "step {step} must complete");
+            assert_eq!(
+                out_a.loss.to_bits(),
+                out_b.loss.to_bits(),
+                "step {step}: loss must be bit-equal"
+            );
+            let wa = hero_a.adapter.as_ref().unwrap().flat_weights();
+            let wb = hero_b.adapter.as_ref().unwrap().flat_weights();
+            assert_eq!(
+                wa.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                wb.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "step {step}: weights must be bit-equal"
+            );
+            assert_eq!(
+                hero_a.adapter.as_ref().unwrap().weight_checksum(),
+                hero_b.adapter.as_ref().unwrap().weight_checksum(),
+                "step {step}: checksum must match"
+            );
+            let qa = hero_a.q_values(&device, &eval);
+            let qb = hero_b.q_values(&device, &eval);
+            for (i, obs) in eval.iter().enumerate() {
+                let mask = deepsim_core::obs::legal_mask(obs);
+                assert_eq!(
+                    greedy_action(&qa[i], &mask),
+                    greedy_action(&qb[i], &mask),
+                    "step {step} obs {i}: greedy action must match"
+                );
+            }
+        }
+        println!("G3 L1 replay: 10 steps bit-equal (loss, weights, checksum, greedy actions)");
+    }
+
+    #[test]
+    fn t2_g4_loss_drop_h1() {
+        // G4 行为对照之 loss 下降（蓝图 §4.7 正确性回归第 2 项）：
+        // H1 英雄、固定回放、batch 64、100 步；前 10 步与后 10 步的
+        // 平均 loss 比较，下降 >20% 即通过。蓝图未指定步数口径；
+        // 100 步是本测试的选择（约为每夜 H1 步数 10–25 的 4–10 倍）。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        fill_replay(&mut hero, 1_024);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 300));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let mut losses = Vec::with_capacity(100);
+        for _ in 0..100 {
+            let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+            assert!(out.completed, "step must complete: {out:?}");
+            losses.push(out.loss);
+        }
+        let first: f32 = losses[..10].iter().sum::<f32>() / 10.0;
+        let last: f32 = losses[90..].iter().sum::<f32>() / 10.0;
+        let drop = (first - last) / first;
+        println!("G4 loss drop: first10={first:.6} last10={last:.6} drop={drop:.4} (gate >0.20)");
+        assert!(
+            drop > 0.20,
+            "loss must drop >20% over 100 steps, got {drop:.4} (first={first:.6} last={last:.6})"
+        );
+    }
+
+    /// 固定种子均匀随机 OBS（与训练用的确定性 pseudo_obs 不重叠的评估集）。
+    fn random_obs(n: usize, seed: u64) -> Vec<[f32; OBS_DIM]> {
+        let mut rng = SimRng::from_seed(seed);
+        (0..n)
+            .map(|_| {
+                let mut o = [0.0f32; OBS_DIM];
+                for v in o.iter_mut() {
+                    *v = rng.next_f64() as f32;
+                }
+                o
+            })
+            .collect()
+    }
+
+    /// 给英雄灌 `n` 条教师动作 transition（动作 = T0 规则动作，
+    /// traits=obs[16..24]，rules=[0.5;16]，奖励 0.1）：做梦对照代理的
+    /// 训练数据——做梦训练应把英雄 Q 向教师策略蒸馏。
+    fn fill_replay_t0(hero: &mut Hero, n: usize) {
+        let obs = pseudo_obs(n + 1);
+        for i in 0..n {
+            let mut traits = [0.0f32; 8];
+            traits.copy_from_slice(&obs[i][16..24]);
+            let (action, _, _) =
+                deepsim_core::obs::t0_decide(&obs[i], &traits, &[0.5f32; 16]);
+            hero.replay.push(Transition::new(obs[i], action, 0.1, obs[i + 1], false));
+        }
+    }
+
+    #[test]
+    fn t2_g4_dream_control_proxy() {
+        // G4 做梦对照的 NN 级代理（支撑证据，不是 gate 本身）：
+        // 任务 = 200 条随机 OBS（固定 SimRng 种子，与训练 OBS 不重叠）；
+        // 成功 = ε=0 贪心 Q 动作（legal_mask 内 argmax）等于 T0 规则动作
+        // （t0_decide，traits=obs[16..24]，rules=[0.5;16]）。
+        // 每种子同一英雄初值：做梦开（25 步 train_step，每夜 H1 步数上限）
+        // vs 关（0 步）；训练数据为教师动作合成回放（fill_replay_t0）。
+        // 配对成功率差分进 GateReport（均值目标 >10%，gate 下界 >0%）。
+        // 局限：合成固定评估集（非留出真实 transition）、合成训练数据、
+        // “与规则一致 ≠ 仿真内任务成功”、权重仍不驱动仿真内动作。
+        // 本测试只打印 GateReport 口径的均值/CI、不断言 gate（gate 本身是
+        // 仿真内对照，见 MODULE2-T2GATE.md §4）。
+        let device = Device::flex();
+        let eval = random_obs(200, derive_seed(20261214, DOMAIN_DREAM, 500));
+        let mut rates_on = Vec::with_capacity(5);
+        let mut rates_off = Vec::with_capacity(5);
+        for seed in 0..5u64 {
+            let trunk = Arc::new(SharedBrain::new(&device));
+            let mut hero_on = Hero::new_h1(&device, 1, trunk.clone(), 20261214 + seed);
+            let hero_off = Hero::new_h1(&device, 1, trunk, 20261214 + seed);
+            fill_replay_t0(&mut hero_on, 1_024);
+            let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 400 + seed));
+            let cancel = AtomicBool::new(false);
+            let mut budget = TokenBucket::new(u64::MAX);
+            for _ in 0..25 {
+                let out = train_step(&mut hero_on, &device, &mut rng, &cancel, &mut budget);
+                assert!(out.completed, "seed {seed}: dream-on step must complete: {out:?}");
+            }
+            let rate = |hero: &Hero| -> f64 {
+                let qs = hero.q_values(&device, &eval);
+                let mut ok = 0usize;
+                for (i, obs) in eval.iter().enumerate() {
+                    let mut traits = [0.0f32; 8];
+                    traits.copy_from_slice(&obs[16..24]);
+                    let (t0_action, _, _) =
+                        deepsim_core::obs::t0_decide(obs, &traits, &[0.5f32; 16]);
+                    let mask = deepsim_core::obs::legal_mask(obs);
+                    if greedy_action(&qs[i], &mask) == t0_action {
+                        ok += 1;
+                    }
+                }
+                ok as f64 / eval.len() as f64
+            };
+            let r_on = rate(&hero_on);
+            let r_off = rate(&hero_off);
+            rates_on.push(r_on);
+            rates_off.push(r_off);
+            println!(
+                "dream-control proxy seed={seed}: off={r_off:.3} on={r_on:.3} diff={:+.3}",
+                r_on - r_off
+            );
+        }
+        let diffs: Vec<f64> = rates_on
+            .iter()
+            .zip(rates_off.iter())
+            .map(|(a, b)| a - b)
+            .collect();
+        let rep = deepsim_core::gate_stats::GateReport::from_runs(&diffs, 0.0).unwrap();
+        println!("{}", rep.to_line("做梦对照成功率提升（NN级代理）", 0.10, 0.0));
+    }
+
+    /// 单步计时统计（mean/p50/p95/max；p95 口径与 benches/bench.rs 同款：
+    /// 排序后取 durs[(n×0.95) as usize]，n=50 → 第 48 小）。
+    fn step_stats(durs: &[Duration]) -> (Duration, Duration, Duration, Duration) {
+        let mut v = durs.to_vec();
+        v.sort_unstable();
+        let n = v.len();
+        let mean = v.iter().sum::<Duration>() / n as u32;
+        (mean, v[n / 2], v[(n as f64 * 0.95) as usize], v[n - 1])
+    }
+
+    fn profile_name() -> &'static str {
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    }
+
+    #[test]
+    fn t2_g1_single_step_p95() {
+        // G1 单步速度（蓝图 §4.7 T2 gate G1，目标机口径）：
+        // H1 batch 64 p95 <2 ms、H2 batch 128 p95 <5 ms（Flex 单线程后端，
+        // 目标机 32 核 Xeon + RTX PRO 5000）。本测试在 release 下断言 T2 线；
+        // debug 下单步约数百 ms（与 gate 口径无关），只打印、不作断言。
+        // 50 步逐计时（3 步热身），与 benches/bench.rs 的
+        // bench_dream_h1_step / bench_dream_h2_step 同款度量（完整 train_step：
+        // 采样 + 前向 + 反向 + 优化器）。
+        let device = Device::flex();
+        let cancel = AtomicBool::new(false);
+        // H1 batch 64。
+        let mut hero = test_hero_h1();
+        fill_replay(&mut hero, 1_024);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 0));
+        let mut budget = TokenBucket::new(u64::MAX);
+        for _ in 0..3 {
+            let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+            assert!(out.completed, "H1 warmup must complete: {out:?}");
+        }
+        let mut durs: Vec<Duration> = Vec::with_capacity(50);
+        for _ in 0..50 {
+            let t0 = Instant::now();
+            let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+            durs.push(t0.elapsed());
+            assert!(out.completed, "H1 step must complete: {out:?}");
+        }
+        let (mean1, p50_1, p95_1, max1) = step_stats(&durs);
+        println!(
+            "G1 H1 batch64: mean={mean1:.3?} p50={p50_1:.3?} p95={p95_1:.3?} max={max1:.3?} (T2 <2ms, profile={})",
+            profile_name()
+        );
+        #[cfg(not(debug_assertions))]
+        assert!(
+            p95_1.as_secs_f64() * 1000.0 < 2.0,
+            "H1 step p95 must be <2 ms, got {p95_1:.3?}"
+        );
+        // H2 batch 128。
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero2 = Hero::new_h2(&device, 2, trunk);
+        fill_replay(&mut hero2, 2_048);
+        let mut rng2 = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 1));
+        let mut budget2 = TokenBucket::new(u64::MAX);
+        for _ in 0..3 {
+            let out = train_step(&mut hero2, &device, &mut rng2, &cancel, &mut budget2);
+            assert!(out.completed, "H2 warmup must complete: {out:?}");
+        }
+        let mut durs2: Vec<Duration> = Vec::with_capacity(50);
+        for _ in 0..50 {
+            let t0 = Instant::now();
+            let out = train_step(&mut hero2, &device, &mut rng2, &cancel, &mut budget2);
+            durs2.push(t0.elapsed());
+            assert!(out.completed, "H2 step must complete: {out:?}");
+        }
+        let (mean2, p50_2, p95_2, max2) = step_stats(&durs2);
+        println!(
+            "G1 H2 batch128: mean={mean2:.3?} p50={p50_2:.3?} p95={p95_2:.3?} max={max2:.3?} (T2 <5ms, profile={})",
+            profile_name()
+        );
+        #[cfg(not(debug_assertions))]
+        assert!(
+            p95_2.as_secs_f64() * 1000.0 < 5.0,
+            "H2 step p95 must be <5 ms, got {p95_2:.3?}"
+        );
+    }
 }

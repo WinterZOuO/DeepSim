@@ -868,6 +868,28 @@ mod tests {
     }
 
     #[test]
+    fn year_end_propagates_diversity_emergency() {
+        // 触发路径核对（阶段 4 模块 2，主导占比持续监控）：主导占比连续 3 年
+        // >90% 时 `year_end` 的报告必须置 `diversity_emergency`（蓝图 §5.6
+        // U-1）；单年冲高或不足 3 年时不置。`diversity_emergency` 本身的
+        // 边界由 `diversity_emergency_needs_three_consecutive_years_over_90_percent`
+        // 覆盖，本测试只验 `year_end` 的传播。
+        let genomes = vec![Genome::default(); 4];
+        let inputs = vec![example_fitness_input(); 4];
+        let history: Vec<Vec<f32>> = vec![vec![]; 4];
+        let triggered = year_end(4, &genomes, &inputs, &history, &[0.85, 0.91, 0.92, 0.95], &[], 100);
+        assert!(
+            triggered.diversity_emergency,
+            "3 consecutive years >90% must propagate to the year-end report"
+        );
+        let single_spike = year_end(3, &genomes, &inputs, &history, &[0.5, 0.91, 0.5], &[], 100);
+        assert!(
+            !single_spike.diversity_emergency,
+            "a single year >90% must not trigger the emergency"
+        );
+    }
+
+    #[test]
     fn df_distribution_matches_blueprint_section_5_1() {
         // 100,000 次抽取：40–60 分段占 78%±2%（蓝图验收口径），
         // 四个子段 11/29/26/12 各 ±1.5%，其余 22% 在 0–40 与 60–100。

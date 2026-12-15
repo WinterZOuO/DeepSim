@@ -67,6 +67,7 @@ use deepsim_core::obs::{
     action as action_id, assemble_obs, t0_decide, ObsInput, ACTION_COUNT, OBS_DIM,
 };
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
+use deepsim_core::reward::{production_reward, RewardInput};
 use deepsim_core::rng::{
     derive_seed, entity_draw, SimRng, DOMAIN_GENETICS, DRAW_AI_ACTION, DRAW_AI_DIRECTION,
     DRAW_SOCIAL_IMITATE,
@@ -97,7 +98,7 @@ use std::sync::Arc;
 pub const HERO_COUNT: usize = 8;
 
 /// 英雄待完成 transition（上次决策 tick 的快照；下次决策 tick 到时
-/// 用新 obs 补 `s'` 并算奖励代理，见 `record_hero_transition`）。
+/// 用新 obs 补 `s'` 并算生产奖励，见 `record_hero_transition`）。
 #[derive(Clone, Debug)]
 pub struct HeroPending {
     pub obs: [f32; OBS_DIM],
@@ -105,11 +106,8 @@ pub struct HeroPending {
     pub traits: [f32; 8],
     /// 上次决策的规则 R（同上）。
     pub rules: [f32; 16],
-    /// 上次决策后 `ai` 低 8 位（动作状态，奖励代理用）。
-    pub ai_kind: u8,
-    /// 上次决策时 needs[0]（饥饿 0–100）与 needs[2]（精力 0–100）。
+    /// 上次决策时 needs[0]（饱食度 0–100；生产奖励的生存分量用）。
     pub hunger: f32,
-    pub energy: f32,
     /// 上次决策的 tick（重算 ε-greedy 抽取时用）。
     pub tick: u64,
 }
@@ -486,8 +484,8 @@ impl FullSim {
     /// 一条 `(s, a, r, s')`——`s` 是上次决策的 obs，`a` 是上次决策的
     /// 动作（`t0_decide` + ε-greedy，用同一 `entity_draw` 抽取点确定性
     /// 复现，与 `decide_slice` 同款），`s'` 是本 tick 的 obs，
-    /// `r` 是需求代理（见 `hero_reward_proxy`）。英雄每 10 tick 决策
-    /// 一次，故每英雄每 0.5 s 产生一条（蓝图 §4.4 口径）。
+    /// `r` 是生产奖励（蓝图 §4.4 六项公式，`deepsim_core::reward`）。
+    /// 英雄每 10 tick 决策一次，故每英雄每 0.5 s 产生一条（蓝图 §4.4 口径）。
     fn record_hero_transition(
         &mut self,
         id: usize,
@@ -499,9 +497,7 @@ impl FullSim {
         if self.dream.is_none() {
             return;
         }
-        let ai_kind = (self.ai[id] & 0xFF) as u8;
         let hunger = self.needs[id][0];
-        let energy = self.needs[id][2];
         if let Some(prev) = self.hero_pending[id].take() {
             let (mut action, _, mask) = t0_decide(&prev.obs, &prev.traits, &prev.rules);
             let draw = entity_draw(self.root, id as u64, prev.tick, DRAW_AI_ACTION);
@@ -515,7 +511,27 @@ impl FullSim {
                     action = legal[pick];
                 }
             }
-            let r = hero_reward_proxy(prev.ai_kind, prev.hunger, hunger, prev.energy);
+            // 生产奖励（蓝图 §4.4，`deepsim_core::reward::production_reward`）：
+            // 生存取真实饱食度变化（上次/本次 `needs[0]`）与动作 EAT；
+            // 社交/工作取本步动作（HELP/SOCIALIZE/ATTACK/WORK）；
+            // 健康恒 0.9、财富恒 0、终结恒 false——harness 无健康/经济/
+            // 死亡系统，三项分量恒为 0（见 `RewardInput` 注释，不是真实值）。
+            let reward_input = RewardInput {
+                satiety_before: prev.hunger,
+                satiety_after: hunger,
+                ate: action == action_id::EAT,
+                health_before: 0.9,
+                health_after: 0.9,
+                wealth_before: 0.0,
+                wealth_after: 0.0,
+                helped: action == action_id::HELP,
+                positive_interaction: action == action_id::SOCIALIZE,
+                attacked_as_instigator: action == action_id::ATTACK,
+                worked: action == action_id::WORK,
+                died: false,
+                traits: prev.traits,
+            };
+            let r = production_reward(&reward_input).total;
             let t = Transition::new(prev.obs, action, r, obs, false);
             self.hero_outbox.push((id as u32, t));
         }
@@ -523,9 +539,7 @@ impl FullSim {
             obs,
             traits,
             rules,
-            ai_kind,
             hunger,
-            energy,
             tick,
         });
     }
@@ -793,15 +807,22 @@ fn apply_action_slice(v: &mut [f32; 2], a: &mut u64, action: u8, root: u64, id: 
     }
 }
 
-/// 英雄奖励代理（harness 口径，**非生产奖励**，报告中明示）：
+/// 英雄奖励代理（harness 口径，**非生产奖励**，只作对照保留）：
 /// 吃到（`ai_kind == Eating`）/ 工作（`Working`）+0.10；累了睡觉
 /// （`Sleeping` 且精力 <50）+0.05；打架（`Fighting`）−0.10；
 /// 逃跑（`Fleeing`）−0.05；饥饿需求 >0.8 时 −0.20；饥饿值回升
 /// （进食恢复需求）+0.10；其余 0。clip [−2,2] 由 `Transition::new` 做。
-/// 生产奖励是蓝图 §4.4 的六项公式（生存/健康/财富/社交/工作/终结），
-/// 本 harness 无死亡/出生/经济系统，故用需求 + 动作状态代理；
-/// 蒸馏导出用的 TD 误差口径与此代理一致（同一条 transition）。
-fn hero_reward_proxy(
+/// 生产奖励是蓝图 §4.4 的六项公式（`deepsim_core::reward`），调用点
+/// 已于阶段 4 模块 2 替换为生产奖励；本函数只保留作对照
+/// （`stage4_gates.rs` 的 `production_reward_vs_proxy_control` 在同一
+/// 输入上并跑两者并打印差值）。与生产奖励的差别：代理多计“睡觉 +0.05”
+/// 与“逃跑 −0.05”（蓝图六项里没有），“吃到 + 饥饿回升”双计 +0.20
+/// （生产只计一次 +0.10），且无健康/财富/终结分量。
+/// `#[allow(dead_code)]`：本函数只在 stage4_gates 测试目标里被调用，
+/// 其他共用 `common` 的测试目标不调它——保留作对照是刻意的，
+/// 不得因告警而删（删了对照测试即失去参照）。
+#[allow(dead_code)]
+pub fn hero_reward_proxy(
     ai_kind: u8,
     hunger_before: f32,
     hunger_after: f32,
