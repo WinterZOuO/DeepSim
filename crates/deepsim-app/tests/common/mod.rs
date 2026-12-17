@@ -54,14 +54,15 @@
 //!   不再取 L2 的 8 m 感知结果。
 
 use deepsim_core::genetics::{
-    assign_species, backflow_brake, backflow_trigger_rank_above, backflow_trigger_ranks,
-    diversity_brake_response, diversity_emergency, f_adj, f_life, founder_centroid, f_year, imitation_allowed,
-    imitation_drift, imitation_probability, lineage_shares, merge_species_assignment,
-    novelty_distance_founder_centroid, recombine_with_mutation, sample_genome_df,
-    select_hero_sire_pool, select_heroes_by_species, species_counts, tournament_select,
-    year_end_with_report, BackflowBrake, FitnessInput, Genome, HeroBackflowCandidate, Parents,
-    QstLag, YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS,
-    HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
+    assign_species, backflow_brake, backflow_trigger_rank_above, backflow_trigger_ranks_for,
+    diversity_brake_response, diversity_emergency, f_adj, f_life_with_current, founder_centroid,
+    f_year, imitation_allowed, imitation_drift, imitation_probability, lineage_shares,
+    merge_species_assignment, novelty_distance_founder_centroid, recombine_with_mutation,
+    sample_genome_df, select_hero_sire_pool, select_heroes_by_species,
+    sort_injection_order_prefix, species_counts, tournament_select,
+    year_end_with_report_and_lifes, BackflowBrake, FitnessInput, Genome, HeroBackflowCandidate,
+    Parents, QstLag, YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX,
+    HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
 use deepsim_core::neighbour_grid::{
@@ -1934,11 +1935,10 @@ impl TickHooks for FullSim {
         // 物种规模 ≥10；旧口径“f_adj 高于种群均值 +1σ”已废止——结构上
         // 不可达，见 R-2 研究 §4。`f_adj` 只作记录，不作触发）。
         // R-6 ①层：每人 F_life 独立，并行（`par_map_chunks`，按人分块）——
-        // 每人仍 clone 自身历史 + 追加本年值再 `f_life`，与串行逐位相同。
+        // 每人用 `f_life_with_current`（栈上小数组，不 clone 历史 Vec），
+        // 与串行逐位相同（golden 测试把关）。
         let f_lifes_all: Vec<f32> = par_map_chunks(self.n, |i| {
-            let mut hist = self.f_life_history[i].clone();
-            hist.push(f_years[i]);
-            f_life(&hist)
+            f_life_with_current(&self.f_life_history[i], f_years[i])
         });
         // 原始物种规模（按 assignment 计数；`species.sizes` 是合并后
         // 的过滤列表，下标与 assignment 不对应，不能直接取）。
@@ -1952,7 +1952,11 @@ impl TickHooks for FullSim {
             f_adj(f_lifes_all[i], size)
         });
         let merged = merge_species_assignment(&self.genomes, &assignment);
-        let ranks = backflow_trigger_ranks(&f_lifes_all, &merged);
+        // R-6B ①层：只算前 8 位英雄的种内排名（计数法），不再为全部
+        // 50k 人排序——两个调用点都只读英雄的 (rank, size)，与旧
+        // `backflow_trigger_ranks` 逐位相同（golden 测试把关）。
+        let hero_indices: Vec<usize> = (0..HERO_COUNT.min(self.n)).collect();
+        let ranks = backflow_trigger_ranks_for(&f_lifes_all, &merged, &hero_indices);
         let mut heroes: Vec<HeroBackflowCandidate> = Vec::with_capacity(HERO_COUNT);
         for h in 0..HERO_COUNT.min(self.n) {
             let (rank, size) = ranks[h];
@@ -1998,21 +2002,18 @@ impl TickHooks for FullSim {
         if brake == BackflowBrake::Paused {
             cap_total = 0;
         }
-        // R-6 C-1b/C-1d 去重：`assignment`、`species`、`f_years` 已在本函数
-        // 算好（同一批基因组、同一输入，两次调用之间 `genomes` 未被写），
-        // 直接传给 `year_end_with_report`，不再让 `year_end` 重算一次
-        // `assign_species` + `species_counts` + `f_year`。
-        let report = year_end_with_report(
+        // R-6B ①层 D-1a：`f_lifes_all` 直接传给年结，不再让 `year_end`
+        // 重算一次 `f_life`（同一批历史、同一批 `f_years`，逐位相同）。
+        let report = year_end_with_report_and_lifes(
             year,
             &self.genomes,
             &f_years,
-            &self.f_life_history,
             &self.dominant_history,
             &heroes,
             births_this_year,
-            &assignment,
             species,
             Some(cap_total),
+            &f_lifes_all,
         );
         // R-2 D2 父本池：本年 F_life 前 20（每合并物种至少一席），
         // F_life 降序为轮换顺序；预留出生配额 = 总量上限 − 触发计划数，
@@ -2045,9 +2046,10 @@ impl TickHooks for FullSim {
         }
         self.children_count.fill(0);
         self.relations_year.fill(0);
-        // 上一代谱系快照（供事后验证本年选父本无近亲；选父本循环
-        // 读 `self.lineage`，本年内不覆盖，故快照与循环所见一致）。
-        self.prev_lineage = self.lineage.clone();
+        // R-6B ①层：删上一代谱系快照（12.4 MB clone，约 −6.9 ms）——
+        // `prev_lineage` 不进模拟逻辑、不进哈希（`FullSim::hash` 不混
+        // 它）；唯一调用方是 `genetics_year_inputs` 的事后验证测试，
+        // 由调用方在年结前自己快照（见该测试）。
         // R-2：年结前保存英雄基因组（英雄个体跨年保留，下一代生成时
         // 不能拿已被替换的槽位基因组当英雄基因）。
         let hero_genomes: [Genome; HERO_COUNT] =
@@ -2072,7 +2074,10 @@ impl TickHooks for FullSim {
         // 子女 tally 在回流注入之后统一按最终 `pairs` 做（只 tally
         // `born` 的槽），不在循环内逐个计——回流替换会改写父母对。
         let mut next = Vec::with_capacity(self.n);
-        let mut next_masks = self.lineage_masks.clone();
+        // R-6B ①层：`next_masks` 初值由 clone 改为零初始化——循环内每个
+        // 槽位都被赋值（英雄持续分支亦显式赋值，见下），故逐位相同；
+        // 省 200 KB clone。
+        let mut next_masks = vec![0u32; self.n];
         let mut next_parents: Vec<Parents> = Vec::with_capacity(self.n);
         let mut next_birth: Vec<u64> = Vec::with_capacity(self.n);
         let mut next_lineage: Vec<Lineage> = Vec::with_capacity(self.n);
@@ -2138,7 +2143,10 @@ impl TickHooks for FullSim {
                     self.hero_deaths += 1;
                 } else {
                     // 持续：基因组、谱系、出生 id 原样保留，年龄 +1。
+                    // 血统掩码亦原样保留（与 clone 初值逐位相同；R-6B ①层
+                    // `next_masks` 改零初始化后须显式赋值，见上）。
                     next.push(hero_genomes[h]);
+                    next_masks[i] = self.lineage_masks[h];
                     next_parents.push([Some(h as u32), Some(h as u32)]);
                     next_birth.push(self.birth_id[h]);
                     next_lineage.push(self.lineage[h].clone());
@@ -2207,15 +2215,17 @@ impl TickHooks for FullSim {
         // 自交），注入的孩子父母必非三代内近亲（3 年近亲测试护航）。
         let mut injected = 0usize;
         let mut pool_injected = 0usize;
+        // U-1 外来移民数（紧急年才有，`immigrant_frac` 平时为 0）——
+        // 提前算出，供注入目标槽排序取前 k 个用（见下）。
+        let immigrant_count = ((immigrant_frac * births_this_year as f32).floor()) as usize;
         if !report.backflow.is_empty() || pool_quota > 0 || immigrant_frac > 0.0 {
             let mut order: Vec<usize> = (HERO_COUNT.min(self.n)..self.n).collect();
-            order.sort_by(|&a, &b| {
-                let fa = (f_years[pairs[a].0] + f_years[pairs[a].1]) / 2.0;
-                let fb = (f_years[pairs[b].0] + f_years[pairs[b].1]) / 2.0;
-                fa.partial_cmp(&fb)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(a.cmp(&b))
-            });
+            // R-6B ①层：只排实际消费的前 k 个槽（触发总数 + 池配额 +
+            // 移民数），不再全人口排序——与全排序的前 k 个逐位相同
+            // （全序比较器，golden 测试把关）。
+            let inject_slots = trigger_total + pool_quota + immigrant_count;
+            let inject_k = inject_slots.min(order.len());
+            sort_injection_order_prefix(&mut order, &pairs, &f_years, inject_k);
             let mut slot = 0usize;
             for (hero_id, n, _boosted) in &report.backflow {
                 let h = *hero_id as usize;
@@ -2280,8 +2290,8 @@ impl TickHooks for FullSim {
                 next_masks[idx] = self.lineage_masks[father] | self.lineage_masks[partner];
                 pool_injected += 1;
             }
-            // U-1 外来移民（紧急年才有，`immigrant_frac` 平时为 0）。
-            let immigrant_count = ((immigrant_frac * births_this_year as f32).floor()) as usize;
+            // U-1 外来移民（紧急年才有，`immigrant_frac` 平时为 0；
+            // `immigrant_count` 已在注入块前算出，供排序取前 k 个用）。
             for _ in 0..immigrant_count {
                 if slot >= order.len() {
                     break;

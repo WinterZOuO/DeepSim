@@ -1,0 +1,13 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 3m 58s
+     Running tests/r6b_timing.rs (target/release/build/deepsim-app/663046558bc76830/out/r6b_timing-663046558bc76830)
+
+running 1 test
+test r6b_timing_5x ... R6B_TIMING agents=1000 times_ms=[1.711656, 1.5682109999999998, 1.277806, 1.218907, 1.401881] median=1.402 ms
+R6B_TIMING agents=10000 times_ms=[19.52813, 18.113469, 18.035242, 18.680358000000002, 18.560449] median=18.560 ms
+R6B_TIMING agents=50000 times_ms=[104.754676, 96.785537, 88.095338, 89.91159999999999, 95.647922] median=95.648 ms
+R6B_TIMING agents=100000 times_ms=[189.67992, 186.78736400000003, 188.457988, 189.453009, 187.56703199999998] median=188.458 ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.16s
+

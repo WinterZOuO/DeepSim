@@ -139,8 +139,14 @@ fn full_system_backflow_multiyear_determinism_n7() {
 fn year_end_uses_real_inputs_and_kinship_checked_births() {
     let run_three_years = || {
         let mut sim = FullSim::new(128, ROOT, 1);
-        for _ in 0..3 {
+        for year in 0..3 {
             sim.world.advance_ticks(100_000);
+            if year == 2 {
+                // R-6B ①层：`genetics()` 不再自动快照 `prev_lineage`
+                // （12.4 MB clone 已删）；事后近亲验证须在第 3 年年结前
+                // 自己快照上一代谱系（与旧自动快照同一时刻、同一内容）。
+                sim.prev_lineage = sim.lineage.clone();
+            }
             sim.genetics();
         }
         sim

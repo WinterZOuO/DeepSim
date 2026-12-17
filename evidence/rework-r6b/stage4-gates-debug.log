@@ -1,0 +1,21 @@
+test r1_a1_a2_control ... ignored
+test r1_a2_seed102_trajectory ... ignored
+test r1_seed104_diagnostic ... ignored
+test rework_r1_novelty_weight_sweep ... ignored
+test rework_r1_novelty_weight_sweep_high ... ignored
+test rework_r2_backflow_diagnostic ... ignored
+test production_reward_vs_proxy_control ... ok
+test rework_r2_oracle_ceiling_n1 ... ok
+test stage4_diversity_10y_gate ... ok
+test stage4_diversity_harness_runs_with_explicit_delta ... ok
+test stage4_backflow_paired_gate ... FAILED
+test memory_peak_rss_report has been running for over 60 seconds
+test stage4_50y_genetics_loop has been running for over 60 seconds
+test stage4_diversity_novelty_only_diagnostic ... ok
+test stage4_dream_control_harness_template ... ok
+test stage4_hero_lifecycle_death_and_inheritance ... ok
+test stage4_reflux_harness_mechanics ... ok
+test memory_peak_rss_report ... ok
+test stage4_dominant_monitoring_2000 ... ok
+test stage4_50y_genetics_loop ... ok
+test result: FAILED. 11 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 118.68s

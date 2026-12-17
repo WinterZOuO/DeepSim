@@ -1,0 +1,17 @@
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 8m 27s
+     Running tests/r6b_timing.rs (target/release/build/deepsim-app/663046558bc76830/out/r6b_timing-663046558bc76830)
+
+running 1 test
+test r6b_timing_5x ... R6B_TIMING agents=1000 times_ms=[1.324296, 0.995533, 1.043285, 0.923434, 0.9760040000000001] median=0.996 ms
+R6B_TIMING agents=10000 times_ms=[15.114593000000001, 15.23291, 13.922946, 14.081223, 13.967943] median=14.081 ms
+R6B_TIMING agents=50000 times_ms=[77.27078800000001, 72.83860200000001, 64.68679900000001, 64.53382, 65.44949199999999] median=65.449 ms
+R6B_TIMING agents=100000 times_ms=[142.049345, 140.897668, 133.977551, 138.8181, 134.299414] median=138.818 ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.68s
+

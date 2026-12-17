@@ -1,0 +1,11 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 7m 06s
+     Running tests/full_system_replay.rs (target/release/build/deepsim-app/364c2c2e05101818/out/full_system_replay-364c2c2e05101818)
+
+running 1 test
+test full_system_genetics_year_boundary has been running for over 60 seconds
+genetics year-boundary OK: hash=0x9a26db23e22d4680 (128 x 100001 ticks)
+test full_system_genetics_year_boundary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 144.77s
+

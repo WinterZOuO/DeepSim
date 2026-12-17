@@ -32,7 +32,7 @@ use common::{run_ticks, FullSim, HERO_COUNT, ROOT};
 use deepsim_core::gate_stats::{GateReport, mean_ci95};
 use deepsim_core::genetics::{
     backflow_brake, backflow_plan, backflow_plan_capped, backflow_trigger_rank_above,
-    backflow_trigger_ranks, diversity_brake_response, diversity_emergency, f_adj, f_life,
+    backflow_trigger_ranks_for, diversity_brake_response, diversity_emergency, f_adj, f_life,
     f_year_components, founder_centroid, f_year_weighted, lineage_shares,
     merge_species_assignment, novelty_distance_founder_centroid,
     recombine_with_mutation, sample_genome_df, select_hero_sire_pool, select_heroes_by_species,
@@ -532,7 +532,9 @@ fn diversity_run_mode(
         // 另行标注，见 STAGE4-REWORK-R2.md；父本池 ×1.5 只作用于回流臂
         // 的锦标赛适应度向量，见下）。
         let merged = merge_species_assignment(&genomes, &assignment);
-        let ranks = backflow_trigger_ranks(&f_lifes_all, &merged);
+        // R-6B ①层：只算英雄的种内排名（计数法），与旧全排序版逐位相同。
+        let hero_indices: Vec<usize> = (0..heroes_state.len()).collect();
+        let ranks = backflow_trigger_ranks_for(&f_lifes_all, &merged, &hero_indices);
         let mut heroes: Vec<HeroBackflowCandidate> = Vec::with_capacity(HERO_COUNT);
         let mut above_this_year = 0usize;
         for h in 0..heroes_state.len() {
