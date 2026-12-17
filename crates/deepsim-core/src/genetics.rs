@@ -685,7 +685,12 @@ fn gene_dim(g: &Genome, d: usize) -> f32 {
     }
 }
 
-pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport {
+/// 物种计数（`species_report` 的 Qst 之外部份）：原始物种数、合并后
+/// 物种数（上限 8 合并：最小的物种依次并入最近的物种，直至 ≤8；下限
+/// 3 只报告、不强制拆分）、主导物种占比、各物种人数。`qst` 字段为
+/// 占位 0.0——调用方须用 `compute_qst` 的同步值或 `QstLag` 的滞后值
+/// 覆盖（见下）；直接读本函数的 `qst` 是错的。
+pub fn species_counts(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport {
     let n = genomes.len();
     if n == 0 {
         return SpeciesReport {
@@ -717,6 +722,26 @@ pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport
         merged -= 1;
     }
     let dominant = *merged_sizes.iter().max().unwrap_or(&0) as f32 / n as f32;
+    SpeciesReport {
+        species_raw: raw,
+        species_merged: merged,
+        dominant_share: dominant,
+        qst: 0.0,
+        sizes: merged_sizes.into_iter().filter(|&s| s > 0).collect(),
+    }
+}
+
+/// Qst（`species_report` 的 Qst 部份，抽出为独立函数；R-6 ②）。
+/// 操作定义见 `SpeciesReport` 文档：24 维上分别算组间方差 Vb 与组内
+/// 方差 Vw，`Qst = Vb / (Vb + Vw)`，24 维取均值。与旧 `species_report`
+/// 内联实现逐位相同（同一分组、同一求和顺序；golden 测试把关）。
+/// 复杂度 O(24·N)（C-1a 预分组后）。
+pub fn compute_qst(genomes: &[Genome], assignment: &[usize]) -> f32 {
+    let n = genomes.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let raw = assignment.iter().copied().max().map_or(0, |m| m + 1);
     // Qst：24 维均值。R-6 C-1a 物种预分组：一次 O(N) 计数排序把成员下标
     // 按物种分组（CSR 式，组内下标升序），均值/组内方差两遍循环改为遍历
     // `grouped[offsets[s]..offsets[s+1]]`。旧实现每（维，物种）做一次
@@ -778,13 +803,66 @@ pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport
         if denom > 0.0 { vb / denom } else { 0.0 }
     });
     let qst_sum: f32 = qst_dims.iter().sum();
-    SpeciesReport {
-        species_raw: raw,
-        species_merged: merged,
-        dominant_share: dominant,
-        qst: qst_sum / 24.0,
-        sizes: merged_sizes.into_iter().filter(|&s| s > 0).collect(),
+    qst_sum / 24.0
+}
+
+/// Qst 滞后一年（R-6 ②，2026-12-17 用户裁决；蓝图 §5.6）。
+///
+/// 语义：本年年结报告里填的 Qst 是**去年**算出的值；今年的 Qst 留到
+/// 明年年结时（从本年快照）再算，永远晚一年。`qst` 是纯诊断量——除
+/// 单元测试外没有任何代码读取它（`F_year`/`F_adj`/回流/物种合并/
+/// 主导占比/紧急机制/两条 gate 全部不依赖 Qst；`FullSim::hash` 不混
+/// Qst），滞后只影响报告值的时效，不影响模拟。
+///
+/// 诚实说明（须与实现一起读）：滞后**不减少稳态下每年一次的 Qst
+/// 计算量**——每年年结仍算一次 Qst（只不过算的是去年快照的）；它
+/// 省掉的只是首个年结调用里的 Qst 计算（无快照可算）。单次调用计时
+/// （fresh sim、一次 `genetics()`）因此能省掉 Qst 部份，但 release
+/// 下 Qst 部份仅约 7 ms（C-1 后实测 `species_report` 约 6.7 ms），
+/// 相对 50k 单次调用约 195 ms 只是零头——② 本身不足以把单次调用
+/// 压到 100 ms 线下（见 `STAGE4-REWORK-R6-LAG.md` 实测）。
+///
+/// 边界：第 0 年（奠基年）没有去年的 Qst 可拿，报告值填 **0.0**——
+// 与“无分化”同值，但语义是“尚无去年值”；调用方不得把第 0 年的
+/// 0.0 读作“测得 Qst=0”。`prev_qst == None` 即第 0 年。
+#[derive(Clone, Debug, Default)]
+pub struct QstLag {
+    /// 上一年年结时快照的基因组（明年再算 Qst 的原料）。
+    pending_genomes: Option<Vec<Genome>>,
+    /// 与 `pending_genomes` 同序的物种划分。
+    pending_assignment: Option<Vec<usize>>,
+    /// 最近一次算出的 Qst（即上一年的 Qst）；`None` = 尚无（第 0 年）。
+    pub prev_qst: Option<f32>,
+}
+
+impl QstLag {
+    pub fn new() -> Self {
+        Self::default()
     }
+
+    /// 返回本年报告应填的 Qst，并把本年基因组 + 物种划分快照下来供
+    /// 明年算 Qst 用。快照是 `Vec` clone（50k 口径约 4.8 MB 基因组 +
+    /// 0.4 MB 划分，memcpy 量级，相对年结可忽略）。
+    ///
+    /// 行为：第 0 年（无快照）返回 0.0 且不算 Qst；之后每年返回从上
+    /// 年快照算出的 Qst（与直接对上年基因组算 `compute_qst` 逐位相同，
+    /// golden 测试把关）。
+    pub fn reported_qst(&mut self, genomes: &[Genome], assignment: &[usize]) -> f32 {
+        let reported = match (&self.pending_genomes, &self.pending_assignment) {
+            (Some(g), Some(a)) => compute_qst(g, a),
+            _ => 0.0,
+        };
+        self.prev_qst = Some(reported);
+        self.pending_genomes = Some(genomes.to_vec());
+        self.pending_assignment = Some(assignment.to_vec());
+        reported
+    }
+}
+
+pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport {
+    let mut report = species_counts(genomes, assignment);
+    report.qst = compute_qst(genomes, assignment);
+    report
 }
 
 /// 多样性紧急机制触发判定（§5.6）：主导物种占比 >90% **持续 3 年**。
@@ -1979,5 +2057,64 @@ mod tests {
             None,
         );
         assert_eq!(a, b, "year_end_with_report must match year_end exactly");
+    }
+
+    #[test]
+    fn r6_qst_split_matches_species_report() {
+        // ② 拆分的把关测试：`species_counts` + `compute_qst` 与
+        // `species_report` 逐字段相等（qst 位相等）；`species_counts`
+        // 的 qst 占位必须为 0.0。
+        for (seed, n) in [(20261214u64, 128usize), (7, 1000), (42, 2000)] {
+            for genomes in [r6_fixture_df(seed, n), r6_fixture_uniform(seed, n)] {
+                let assignment = assign_species(&genomes);
+                let full = species_report(&genomes, &assignment);
+                let counts = species_counts(&genomes, &assignment);
+                assert_eq!(counts.species_raw, full.species_raw);
+                assert_eq!(counts.species_merged, full.species_merged);
+                assert_eq!(
+                    counts.dominant_share.to_bits(),
+                    full.dominant_share.to_bits()
+                );
+                assert_eq!(counts.sizes, full.sizes);
+                assert_eq!(counts.qst, 0.0, "species_counts qst must be the 0.0 placeholder");
+                assert_eq!(
+                    compute_qst(&genomes, &assignment).to_bits(),
+                    full.qst.to_bits(),
+                    "compute_qst bits differ (seed={seed}, n={n})"
+                );
+            }
+        }
+        assert_eq!(compute_qst(&[], &[]), 0.0);
+        let same = vec![Genome::default(); 16];
+        let a = assign_species(&same);
+        assert_eq!(compute_qst(&same, &a), 0.0);
+    }
+
+    #[test]
+    fn r6_qst_lag_reports_previous_year() {
+        // ② 滞后语义的把关测试：三年连续调用，第 1 年报告 0.0（边界，
+        // 无去年值），第 2 年报告值 = 第 1 年基因组算出的 Qst，第 3 年
+        // 报告值 = 第 2 年基因组算出的 Qst（逐位相等）。
+        let mut lag = QstLag::new();
+        assert_eq!(lag.prev_qst, None);
+        let g1 = r6_fixture_df(20261214, 512);
+        let a1 = assign_species(&g1);
+        let q1 = compute_qst(&g1, &a1);
+        let r1 = lag.reported_qst(&g1, &a1);
+        assert_eq!(r1, 0.0, "year 0 has no previous Qst to report");
+        assert_eq!(lag.prev_qst, Some(0.0));
+        let g2 = r6_fixture_uniform(7, 512);
+        let a2 = assign_species(&g2);
+        let q2 = compute_qst(&g2, &a2);
+        let r2 = lag.reported_qst(&g2, &a2);
+        assert_eq!(r2.to_bits(), q1.to_bits(), "year 2 must report year 1 Qst");
+        let g3 = r6_fixture_df(99, 512);
+        let a3 = assign_species(&g3);
+        let r3 = lag.reported_qst(&g3, &a3);
+        assert_eq!(r3.to_bits(), q2.to_bits(), "year 3 must report year 2 Qst");
+        assert_eq!(lag.prev_qst, Some(r3));
+        // 空人口边界：无快照的新 lag 仍返回 0.0。
+        let mut empty_lag = QstLag::new();
+        assert_eq!(empty_lag.reported_qst(&[], &[]), 0.0);
     }
 }

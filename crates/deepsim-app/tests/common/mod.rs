@@ -58,9 +58,9 @@ use deepsim_core::genetics::{
     diversity_brake_response, diversity_emergency, f_adj, f_life, founder_centroid, f_year, imitation_allowed,
     imitation_drift, imitation_probability, lineage_shares, merge_species_assignment,
     novelty_distance_founder_centroid, recombine_with_mutation, sample_genome_df,
-    select_hero_sire_pool, select_heroes_by_species, species_report, tournament_select,
+    select_hero_sire_pool, select_heroes_by_species, species_counts, tournament_select,
     year_end_with_report, BackflowBrake, FitnessInput, Genome, HeroBackflowCandidate, Parents,
-    YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS,
+    QstLag, YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS,
     HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
@@ -308,6 +308,14 @@ pub struct FullSim {
     /// 快照 ECS 世界、不含本字段（既有限制：`genomes` 本身也不在快照
     /// 内；从种子重放时 C_0 会重新算出）。
     pub founder_centroid: Option<Genome>,
+    /// Qst 滞后状态（R-6 ②，2026-12-17 用户裁决）：本年年结报告填去年
+    /// 算出的 Qst；今年的 Qst 留到明年年结时（从本年快照）再算。第 0
+    /// 年无去年值，报告值填 0.0（见 `QstLag` 文档——0.0 在此语义是
+    /// “尚无去年值”，不是“测得 Qst=0”）。Qst 是纯诊断量，不进
+    /// `hash()`（`hash()` 只混基因组、质心与计数，不读报告值），滞后
+    /// 不改变回放哈希。不进 L8 快照（`genomes` 本身也不在快照内；从
+    /// 种子重放时滞后状态会按同一调用序列重建）。
+    pub qst_lag: QstLag,
     /// 谱系：每实体的父母槽位 id（`[母亲, 父亲]`；奠基者为 `[None, None]`）。
     /// 年结生成下一代时写。**只记本代父母槽位，不可跨代追溯**：槽位每代
     /// 复用，`parents[s]` 是当前住在槽位 s 的个体的父母；跨代追三代须用
@@ -531,6 +539,7 @@ impl FullSim {
             save_tap: None,
             genomes,
             founder_centroid: None,
+            qst_lag: QstLag::new(),
             parents: vec![[None, None]; n],
             birth_id: (0..n as u64).collect(),
             next_birth_id: n as u64,
@@ -1893,7 +1902,15 @@ impl TickHooks for FullSim {
         // 物种划分（仍用于 F_adj 的物种规模与 year_end；新颖度不再用
         // 物种代表——R-6 的 reps 查表随之删除，A2 不需要它）。
         let assignment = assign_species(&self.genomes);
-        let species = species_report(&self.genomes, &assignment);
+        // R-6 ② Qst 滞后一年（2026-12-17 用户裁决）：本年报告填去年算
+        // 出的 Qst；今年的 Qst 留到明年年结时（从本年快照）再算。
+        // `species_counts` 只算计数（不算 Qst），`reported_qst` 从上年
+        // 快照算出上年 Qst（第 0 年无快照，返回 0.0），并把本年基因组 +
+        // 划分快照下来供明年用。Qst 是纯诊断量，不进 hash、不驱动任何
+        // 模拟逻辑，滞后只影响报告值的时效（见 `QstLag` 文档的诚实说明：
+        // 稳态下每年仍算一次 Qst，只是算的是去年的）。
+        let mut species = species_counts(&self.genomes, &assignment);
+        species.qst = self.qst_lag.reported_qst(&self.genomes, &assignment);
         // 生存天数：本年存活 tick 数 / (100,000/365)；年结 tick 必为
         // 100,000 的倍数，故首年 = 365.0 天。
         let ticks_per_day = 100_000.0f32 / 365.0;
@@ -1984,7 +2001,7 @@ impl TickHooks for FullSim {
         // R-6 C-1b/C-1d 去重：`assignment`、`species`、`f_years` 已在本函数
         // 算好（同一批基因组、同一输入，两次调用之间 `genomes` 未被写），
         // 直接传给 `year_end_with_report`，不再让 `year_end` 重算一次
-        // `assign_species` + `species_report` + `f_year`。
+        // `assign_species` + `species_counts` + `f_year`。
         let report = year_end_with_report(
             year,
             &self.genomes,

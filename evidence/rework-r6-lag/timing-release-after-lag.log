@@ -1,0 +1,17 @@
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 10m 23s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/7b1a7142b5e1d67c/out/module3_probes-7b1a7142b5e1d67c)
+
+running 1 test
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[1.612828, 2.0105549999999996, 2.283233] median=2.011 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[23.603450000000002, 24.121987, 25.714105] median=24.122 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[128.426628, 134.48166799999998, 166.429159] median=134.482 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=100000 times_ms=[318.035984, 403.05217300000004, 437.247565] median=403.052 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 6.84s
+

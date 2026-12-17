@@ -663,3 +663,39 @@ fn module3_genetics_single_call_timing() {
         );
     }
 }
+
+#[test]
+fn module3_qst_lag_year_zero_and_previous_year() {
+    // R-6 ② Qst 滞后一年（FullSim 路径）：第 1 次年结报告 qst == 0.0
+    //（边界，无去年值）；第 2 次年结报告 qst == 第 1 次年结时基因组
+    // 算出的 Qst（逐位相等）；计数部份（物种数/主导占比）不受滞后
+    // 影响，仍为真实当年值。回放哈希不受影响——Qst 不进 hash，由
+    // full_system_replay 年结边界测试把关（期望哈希不变）。
+    use deepsim_core::genetics::{assign_species, compute_qst};
+    let mut sim = FullSim::new(128, ROOT, 1);
+    let founding_genomes = sim.genomes.clone();
+    let founding_assignment = assign_species(&founding_genomes);
+    let founding_qst = compute_qst(&founding_genomes, &founding_assignment);
+    TickHooks::genetics(&mut sim);
+    let r1 = sim
+        .year_reports
+        .last()
+        .expect("first genetics() must push a report");
+    assert_eq!(
+        r1.species.qst, 0.0,
+        "year 0 report must carry qst 0.0 (no previous year)"
+    );
+    assert_eq!(sim.qst_lag.prev_qst, Some(0.0));
+    assert!(r1.species.species_raw > 0, "counts must be real year-0 values");
+    TickHooks::genetics(&mut sim);
+    let r2 = sim
+        .year_reports
+        .last()
+        .expect("second genetics() must push a report");
+    assert_eq!(
+        r2.species.qst.to_bits(),
+        founding_qst.to_bits(),
+        "second report must carry the founding generation Qst"
+    );
+    assert!(r2.species.species_raw > 0, "counts must be real values");
+}

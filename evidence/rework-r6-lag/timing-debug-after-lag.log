@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.17s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[10.92419, 11.300894000000001, 50.692206] median=11.301 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[124.046452, 127.803414, 158.924907] median=127.803 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[674.3784619999999, 679.6195, 692.654154] median=679.620 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing has been running for over 60 seconds
+MODULE3_GENETICS_SINGLE_CALL agents=100000 times_ms=[1354.78375, 1373.356517, 1409.574662] median=1373.357 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+test module3_genetics_single_call_timing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 200.51s
+
