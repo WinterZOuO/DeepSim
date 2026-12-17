@@ -1,0 +1,12 @@
+=== r5-hash-100k START 2026-12-17T18:17:28+00:00 load: 1.75 1.56 1.36 1/425 3219968 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.04s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/3eda0f1c75c17bc3/out/rework_r5_dream-3eda0f1c75c17bc3)
+
+running 1 test
+test rework_r5_hash_100k_d2_replay_hero_q_on ... R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=3716.6s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xc2ad2809d99a52bb run2=0xc2ad2809d99a52bb total_elapsed=5702.4s (off baseline 0x6047409e10705b33)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 5702.51s
+
+=== r5-hash-100k END rc=0 2026-12-17T19:52:34+00:00 ===

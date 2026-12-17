@@ -1,0 +1,20 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12m 33s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+R1-A2-102 initial_std=0.1584 final_std=0.2404 improvement=0.5173 final_merged=8 final_dominant=0.1290
+R1-A2-102 year=1 std=0.1584 merged=8 dominant=0.9570 mean_f_year=0.3696 qst=0.0800 novelty_sat=0.0260 novelty_std=0.1614 boundary=0.0000
+R1-A2-102 year=2 std=0.1816 merged=8 dominant=0.8380 mean_f_year=0.5192 qst=0.2001 novelty_sat=0.1110 novelty_std=0.1309 boundary=0.0006
+R1-A2-102 year=3 std=0.1897 merged=8 dominant=0.7600 mean_f_year=0.5204 qst=0.2623 novelty_sat=0.1770 novelty_std=0.1234 boundary=0.0014
+R1-A2-102 year=4 std=0.2007 merged=8 dominant=0.6290 mean_f_year=0.5251 qst=0.3750 novelty_sat=0.2880 novelty_std=0.1111 boundary=0.0030
+R1-A2-102 year=5 std=0.2122 merged=8 dominant=0.4810 mean_f_year=0.5321 qst=0.4779 novelty_sat=0.4220 novelty_std=0.0989 boundary=0.0050
+R1-A2-102 year=6 std=0.2215 merged=8 dominant=0.3600 mean_f_year=0.5285 qst=0.5725 novelty_sat=0.5730 novelty_std=0.0829 boundary=0.0068
+R1-A2-102 year=7 std=0.2292 merged=8 dominant=0.2580 mean_f_year=0.5324 qst=0.6389 novelty_sat=0.6760 novelty_std=0.0677 boundary=0.0094
+R1-A2-102 year=8 std=0.2328 merged=8 dominant=0.2120 mean_f_year=0.5367 qst=0.6946 novelty_sat=0.7490 novelty_std=0.0604 boundary=0.0114
+R1-A2-102 year=9 std=0.2385 merged=8 dominant=0.1440 mean_f_year=0.5346 qst=0.7614 novelty_sat=0.8130 novelty_std=0.0539 boundary=0.0131
+R1-A2-102 year=10 std=0.2398 merged=8 dominant=0.1260 mean_f_year=0.5364 qst=0.7771 novelty_sat=0.8410 novelty_std=0.0486 boundary=0.0174
+test r1_a2_seed102_trajectory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.82s
+

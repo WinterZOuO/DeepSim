@@ -1,0 +1,11 @@
+=== r5-hash-full-system START 2026-12-17T18:01:24+00:00 load: 3.43 2.09 1.27 1/430 1602784 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.12s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/3eda0f1c75c17bc3/out/rework_r5_dream-3eda0f1c75c17bc3)
+
+running 1 test
+test rework_r5_hash_full_system_d2_hero_q_on ... R5 HASH full-system D2 hero-Q on: 1-thread=0x93d6c8ed945c2838 4-thread=0x93d6c8ed945c2838 (off baseline 0xe5e357cc5ea4656e)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 110.34s
+
+=== r5-hash-full-system END rc=0 2026-12-17T18:03:24+00:00 ===

@@ -1,0 +1,44 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.42s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+R1-CTRL baseline-SpeciesRep novelty_only=false seed=0: improvement=0.0747 final_merged=8 final_dominant=0.4290
+R1-CTRL baseline-SpeciesRep novelty_only=false seed=1: improvement=0.1101 final_merged=8 final_dominant=0.3330
+R1-CTRL baseline-SpeciesRep novelty_only=false seed=2: improvement=0.2399 final_merged=8 final_dominant=0.5990
+R1-CTRL baseline-SpeciesRep novelty_only=false seed=3: improvement=0.0709 final_merged=8 final_dominant=0.3950
+R1-CTRL baseline-SpeciesRep novelty_only=false seed=4: improvement=0.0582 final_merged=8 final_dominant=0.2770
+R1-CTRL baseline-SpeciesRep novelty_only=false: 10年性格标准差提升: mean=0.1108 95% CI=[0.0180, 0.2036] n=5 gate下界>0.1500 （未通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.2868] sat_final=0.0000 boundary_max=0.0090 mean_f_year_avg=0.5057
+R1-CTRL baseline-SpeciesRep novelty_only=true seed=0: improvement=0.0121 final_merged=8 final_dominant=0.3270
+R1-CTRL baseline-SpeciesRep novelty_only=true seed=1: improvement=0.0674 final_merged=8 final_dominant=0.2990
+R1-CTRL baseline-SpeciesRep novelty_only=true seed=2: improvement=0.2216 final_merged=8 final_dominant=0.4750
+R1-CTRL baseline-SpeciesRep novelty_only=true seed=3: improvement=0.1122 final_merged=8 final_dominant=0.3830
+R1-CTRL baseline-SpeciesRep novelty_only=true seed=4: improvement=-0.0256 final_merged=8 final_dominant=0.2990
+R1-CTRL baseline-SpeciesRep novelty_only=true: 10年性格标准差提升: mean=0.0775 95% CI=[-0.0419, 0.1969] n=5 gate下界>0.1500 （未通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.3456] sat_final=0.0000 boundary_max=0.0074 mean_f_year_avg=0.3837
+R1-CTRL A1-GlobalFirst novelty_only=false seed=0: improvement=0.2851 final_merged=8 final_dominant=0.0900
+R1-CTRL A1-GlobalFirst novelty_only=false seed=1: improvement=0.2431 final_merged=8 final_dominant=0.1580
+R1-CTRL A1-GlobalFirst novelty_only=false seed=2: improvement=0.5647 final_merged=8 final_dominant=0.1270
+R1-CTRL A1-GlobalFirst novelty_only=false seed=3: improvement=0.2250 final_merged=8 final_dominant=0.1560
+R1-CTRL A1-GlobalFirst novelty_only=false seed=4: improvement=0.2507 final_merged=8 final_dominant=0.1300
+R1-CTRL A1-GlobalFirst novelty_only=false: 10年性格标准差提升: mean=0.3137 95% CI=[0.1375, 0.4900] n=5 gate下界>0.1500 （未通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.6911] sat_final=0.9380 boundary_max=0.0188 mean_f_year_avg=0.5214
+R1-CTRL A1-GlobalFirst novelty_only=true seed=0: improvement=0.3675 final_merged=8 final_dominant=0.0570
+R1-CTRL A1-GlobalFirst novelty_only=true seed=1: improvement=0.3645 final_merged=8 final_dominant=0.0950
+R1-CTRL A1-GlobalFirst novelty_only=true seed=2: improvement=0.5061 final_merged=8 final_dominant=0.0490
+R1-CTRL A1-GlobalFirst novelty_only=true seed=3: improvement=0.2997 final_merged=8 final_dominant=0.0710
+R1-CTRL A1-GlobalFirst novelty_only=true seed=4: improvement=0.2202 final_merged=8 final_dominant=0.0800
+R1-CTRL A1-GlobalFirst novelty_only=true: 10年性格标准差提升: mean=0.3516 95% CI=[0.2211, 0.4822] n=5 gate下界>0.1500 （通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.8063] sat_final=0.9740 boundary_max=0.0165 mean_f_year_avg=0.3974
+R1-CTRL A2-FounderCentroid novelty_only=false seed=0: improvement=0.5457 final_merged=8 final_dominant=0.0430
+R1-CTRL A2-FounderCentroid novelty_only=false seed=1: improvement=0.5589 final_merged=8 final_dominant=0.0480
+R1-CTRL A2-FounderCentroid novelty_only=false seed=2: improvement=0.5173 final_merged=8 final_dominant=0.1290
+R1-CTRL A2-FounderCentroid novelty_only=false seed=3: improvement=0.6515 final_merged=8 final_dominant=0.0540
+R1-CTRL A2-FounderCentroid novelty_only=false seed=4: improvement=0.5706 final_merged=8 final_dominant=0.0160
+R1-CTRL A2-FounderCentroid novelty_only=false: 10年性格标准差提升: mean=0.5688 95% CI=[0.5063, 0.6313] n=5 gate下界>0.1500 （通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.7963] sat_final=0.8630 boundary_max=0.0264 mean_f_year_avg=0.5144
+R1-CTRL A2-FounderCentroid novelty_only=true seed=0: improvement=0.6327 final_merged=8 final_dominant=0.0190
+R1-CTRL A2-FounderCentroid novelty_only=true seed=1: improvement=0.6544 final_merged=8 final_dominant=0.0150
+R1-CTRL A2-FounderCentroid novelty_only=true seed=2: improvement=0.6091 final_merged=8 final_dominant=0.0500
+R1-CTRL A2-FounderCentroid novelty_only=true seed=3: improvement=0.7232 final_merged=8 final_dominant=0.0390
+R1-CTRL A2-FounderCentroid novelty_only=true seed=4: improvement=0.6876 final_merged=8 final_dominant=0.0090
+R1-CTRL A2-FounderCentroid novelty_only=true: 10年性格标准差提升: mean=0.6614 95% CI=[0.6055, 0.7173] n=5 gate下界>0.1500 （通过） | merged_range=Some(8)..Some(8) dominant_max=0.9570 qst=[0.0800,0.8965] sat_final=0.9530 boundary_max=0.0294 mean_f_year_avg=0.3935
+test r1_a1_a2_control ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 11.68s
+

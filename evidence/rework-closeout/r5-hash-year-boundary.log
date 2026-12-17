@@ -1,0 +1,11 @@
+=== r5-hash-year-boundary START 2026-12-17T18:04:52+00:00 load: 1.18 1.69 1.28 1/419 1619055 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/3eda0f1c75c17bc3/out/rework_r5_dream-3eda0f1c75c17bc3)
+
+running 1 test
+test rework_r5_hash_year_boundary_hero_q_on ... R5 HASH year boundary hero-Q on: 1-thread=0x9a27cf4aa7cb90f5 4-thread=0x9a27cf4aa7cb90f5 elapsed=754.6s (off baseline 0xf19cf99a67204f18)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 754.60s
+
+=== r5-hash-year-boundary END rc=0 2026-12-17T18:17:27+00:00 ===

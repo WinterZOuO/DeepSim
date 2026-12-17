@@ -1,0 +1,7 @@
+=== r5-hash START 2026-12-17T16:17:09+00:00 load: 1.44 1.62 1.55 2/432 3221666 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.04s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/3eda0f1c75c17bc3/out/rework_r5_dream-3eda0f1c75c17bc3)
+
+running 4 tests
+test rework_r5_hash_100k_d2_replay_hero_q_on ... R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=3705.2s

@@ -1,0 +1,24 @@
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 43s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+R1-SEED104 initial_std=0.1581 final_std=0.1673 improvement=0.0582 final_merged=8 final_dominant=0.2770
+R1-SEED104 year=1 std=0.1581 merged=8 dominant=0.3870 mean_f_year=0.3846 qst=0.2242 novelty_sat=0.0000 novelty_std=0.2537 boundary=0.0000
+R1-SEED104 year=2 std=0.1615 merged=8 dominant=0.3070 mean_f_year=0.5242 qst=0.2097 novelty_sat=0.0000 novelty_std=0.2390 boundary=0.0008
+R1-SEED104 year=3 std=0.1612 merged=8 dominant=0.2740 mean_f_year=0.5216 qst=0.2104 novelty_sat=0.0000 novelty_std=0.2327 boundary=0.0018
+R1-SEED104 year=4 std=0.1639 merged=8 dominant=0.2650 mean_f_year=0.5221 qst=0.2252 novelty_sat=0.0000 novelty_std=0.2360 boundary=0.0014
+R1-SEED104 year=5 std=0.1659 merged=8 dominant=0.2680 mean_f_year=0.5241 qst=0.2310 novelty_sat=0.0000 novelty_std=0.2287 boundary=0.0025
+R1-SEED104 year=6 std=0.1680 merged=8 dominant=0.3020 mean_f_year=0.5241 qst=0.1950 novelty_sat=0.0000 novelty_std=0.2152 boundary=0.0022
+R1-SEED104 year=7 std=0.1669 merged=8 dominant=0.3100 mean_f_year=0.5215 qst=0.2130 novelty_sat=0.0000 novelty_std=0.2281 boundary=0.0025
+R1-SEED104 year=8 std=0.1663 merged=8 dominant=0.3060 mean_f_year=0.5244 qst=0.1859 novelty_sat=0.0000 novelty_std=0.2111 boundary=0.0022
+R1-SEED104 year=9 std=0.1668 merged=8 dominant=0.3110 mean_f_year=0.5233 qst=0.1874 novelty_sat=0.0000 novelty_std=0.2111 boundary=0.0035
+R1-SEED104 year=10 std=0.1648 merged=8 dominant=0.2920 mean_f_year=0.5239 qst=0.1785 novelty_sat=0.0000 novelty_std=0.2158 boundary=0.0039
+test r1_seed104_diagnostic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.33s
+

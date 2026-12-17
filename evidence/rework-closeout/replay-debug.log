@@ -1,0 +1,16 @@
+=== replay-debug START 2026-12-17T16:01:28+00:00 load: 2.65 2.01 1.51 1/456 1604301 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.46s
+     Running tests/full_system_replay.rs (target/debug/build/deepsim-app/568c5c155f71bead/out/full_system_replay-568c5c155f71bead)
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads ... full-system D2 OK: hash=0xf3b60c4308bc53a3 (1 vs 4 threads, 4096 x 1000 ticks)
+ok
+test full_system_genetics_year_boundary ... genetics year-boundary OK: hash=0x9a26db23e22d4680 (128 x 100001 ticks)
+ok
+test full_system_replay_same_seed_same_hash ... full-system replay OK: hash=0x99997ba08a968aed (10k x 250 ticks, twice)
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 923.64s
+
+=== replay-debug END rc=0 2026-12-17T16:17:09+00:00 ===

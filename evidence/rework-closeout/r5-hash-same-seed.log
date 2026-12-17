@@ -1,0 +1,11 @@
+=== r5-hash-same-seed START 2026-12-17T18:03:24+00:00 load: 1.83 1.93 1.31 1/432 1618943 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/3eda0f1c75c17bc3/out/rework_r5_dream-3eda0f1c75c17bc3)
+
+running 1 test
+test rework_r5_hash_same_seed_replay_hero_q_on ... R5 HASH same-seed replay hero-Q on: run1=0xcda6f09e181d437a run2=0xcda6f09e181d437a (off baseline 0x95e516a2e54b1b8c)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 87.61s
+
+=== r5-hash-same-seed END rc=0 2026-12-17T18:04:52+00:00 ===
