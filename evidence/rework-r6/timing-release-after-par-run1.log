@@ -1,0 +1,10 @@
+
+running 1 test
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[1.73248, 2.250757, 2.98538] median=2.251 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[26.310013, 34.628147, 62.481476] median=34.628 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[191.453876, 196.20595699999998, 225.77385] median=196.206 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=100000 times_ms=[369.522304, 394.971666, 409.054961] median=394.972 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 7.79s
+

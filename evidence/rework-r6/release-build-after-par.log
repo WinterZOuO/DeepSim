@@ -1,0 +1,10 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling deepsim-core v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-core)
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 14m 34s
+  Executable tests/module3_probes.rs (target/release/build/deepsim-app/7b1a7142b5e1d67c/out/module3_probes-7b1a7142b5e1d67c)

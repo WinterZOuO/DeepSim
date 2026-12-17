@@ -31,10 +31,14 @@ mod common;
 use common::{run_ticks, FullSim, HERO_COUNT, ROOT};
 use deepsim_core::gate_stats::{GateReport, mean_ci95};
 use deepsim_core::genetics::{
-    backflow_plan, diversity_emergency, f_adj, f_life, f_year_weighted, recombine,
-    sample_genome_df, species_report, tournament_select, FitnessInput, FYearWeights, Genome,
+    backflow_brake, backflow_plan, backflow_plan_capped, backflow_trigger_rank_above,
+    backflow_trigger_ranks, diversity_brake_response, diversity_emergency, f_adj, f_life,
+    f_year_components, founder_centroid, f_year_weighted, lineage_shares,
+    merge_species_assignment, novelty_distance_founder_centroid,
+    recombine_with_mutation, sample_genome_df, select_hero_sire_pool, select_heroes_by_species,
+    species_report, tournament_select, BackflowBrake, FitnessInput, FYearWeights, Genome,
     HeroBackflowCandidate, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX,
-    HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, SPECIES_DELTA_T,
+    HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX, P_MUT, SPECIES_DELTA_T,
 };
 use deepsim_core::reward::{production_reward, RewardInput};
 use deepsim_core::rng::{derive_seed, SimRng, DOMAIN_GENETICS};
@@ -96,6 +100,30 @@ struct DiversityYear {
     dominant: f64,
     /// 本年世代的平均年适应度 `F_year`（年结真实输入算出）。
     mean_f_year: f32,
+    /// 本年世代的 Qst（物种分化，§5.6；>0.10 为显著）。
+    qst: f32,
+    /// 本年世代 Novelty′=1 的个体占比（饱和诊断：占比高说明新颖度
+    /// 选择压已饱和，增长不可持续）。
+    novelty_sat: f32,
+    /// 本年世代 Novelty′ 的跨个体标准差（饱和诊断：标准差越小，
+    /// 个体间新颖度差异越小、选择压越弱）。
+    novelty_std: f32,
+    /// 本年世代性格 8 维在 0/1 边界堆积的比例（Goodhart 诊断：
+    /// 堆积 >30% 说明标准差提升可能来自边界化而非有意义分化）。
+    boundary_pileup: f32,
+}
+
+/// 新颖度参考系口径（R-1 研究，2026-12-17）：
+/// - `SpeciesRep`：现行冻结定义，与本物种代表的距离（自限，已证伪
+///   为多样性 gate 的瓶颈——调权重亦无用，见 STAGE4-REWORK-R1246.md）。
+/// - `GlobalFirst`：对照 A1，全员共用 `genomes[0]`（奠基英雄槽，
+///   R-2 后跨年保留、10 年不变）作全局锚。
+/// - `FounderCentroid`：推荐 A2，与冻结的第 0 年人口质心 `C_0` 的距离。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum NoveltyMode {
+    SpeciesRep,
+    GlobalFirst,
+    FounderCentroid,
 }
 
 /// 一次 10 年循环的完整输出。
@@ -133,6 +161,28 @@ struct DiversityRun {
     hero_species_size_per_year: Vec<[usize; HERO_COUNT]>,
     /// 每年全人口高于门槛的人数（诊断用：门槛在全人口中的可达性）。
     above_threshold_population_per_year: Vec<usize>,
+    /// 回流触发事件（R-2，种内排名口径）：（年，英雄 hero_seq，
+    /// 触发年英雄所在物种规模，种内排名，合并物种下标）。只计实际进入
+    /// 计划的英雄（`n > 0`），不计仅满足年数但被配额截掉的候选。
+    trigger_events: Vec<(u32, u64, usize, usize, usize)>,
+    /// 每年父本池预留出生注入数（实验臂；触发计划注入另计
+    /// `backflow_injected`，两者共享 5% 总量上限）。
+    backflow_pool_injected: Vec<usize>,
+    /// 每年任一英雄血统占比的最大值（血统掩码口径，N8）。
+    lineage_max_share_per_year: Vec<f32>,
+    /// 每年回流刹车状态（`Normal / Halved / Paused`，N8）。
+    brake_per_year: Vec<BackflowBrake>,
+    /// U-1 紧急机制触发的年份（主导 >90% 持续 3 年）。
+    emergency_years: Vec<u32>,
+    /// 每年非英雄人口的平均 `F_year`（N6 英雄排除口径）。
+    nonhero_mean_f_year_per_year: Vec<f32>,
+    /// 每年全人口 `F_year` 六项归一化分量的均值
+    /// `[S′, R′, W′, So′, P′, Novelty′]`（N5 分解用）。
+    f_year_components_per_year: Vec<[f32; 6]>,
+    /// 终态每位英雄的血统占比（按槽位顺序，N8）。
+    lineage_shares_end: Vec<f32>,
+    /// 终态任一英雄血统占比（N8）。
+    lineage_any_end: f32,
 }
 
 /// 英雄持续状态（R-2 重修，蓝图 §5.4 裁决）：英雄身份按个体持续，
@@ -170,9 +220,10 @@ struct HeroState {
 ///
 /// `enable_backflow` 为真时，实验臂在回流触发年把英雄后代注入下一代
 /// （真实 `backflow_plan`，见下）；为假时是对照臂（同一种子、同初始人口、
-/// 不注入）。两臂的主循环 RNG 消耗完全相同（注入用独立派生流
-/// `seed*1000+777`，不碰主循环流），故配对差分只反映注入本身 + 其
-/// 传播，不含 RNG 路径差异。
+/// 不注入）。两臂的主循环 RNG 消耗次数相同（注入用独立派生流
+/// `seed*1000+777`，不碰主循环流），故配对差分只反映处理本身 + 其
+/// 传播，不含 RNG 路径差异。回流臂模式见 `BackflowMode`
+/// （`diversity_run_mode`）：Normal / Oracle / Sham / RandomReplacement。
 ///
 /// 回流注入（§5.4 通道 A）的实现口径（蓝图未写明替换规则，本实现的选择）：
 /// - 英雄槽 = 人口前 8 个槽位（与 FullSim 的 8 个 H1 英雄实体 0..8 同款，
@@ -182,12 +233,17 @@ struct HeroState {
 /// - 触发后，每位英雄的 `n` 个后代 = `recombine(英雄基因, 锦标赛父本)`，
 ///   替换下一代中父母平均 `F_year` 最低的 `n` 个孩子（人口不变；**英雄槽
 ///   本身不参与替换**——英雄个体跨年保留，不是可替换的孩子）；
-/// - plan 里的 `F_adj ×1.5` 只记录在 plan 返回值里，不作为下年 `F_year`
-///   的持久乘数（蓝图未写明 ×1.5 如何进入下年选择；锦标赛只读 `F_year`，
-///   与 FullSim 一致）——注入的真实效应是英雄基因进入基因池。
-/// - 混杂说明：替换“最弱孩子”本身会抬高实验臂的下年均值（淘汰弱后代），
-///   故测得的提升含“淘汰效应 + 英雄基因效应”两部分；用随机替换作对照
-///   可分离两者（下一步，未做）。
+/// - 触发口径（R-2，2026-12-17）：种内排名——英雄 F_life 连续 3 年位列
+///   本物种前 25% 且物种规模 ≥10；旧口径“f_adj 高于均值 +1σ”已废止
+///   （结构上不可达，见 R-2 研究 §4），`f_adj` 只作诊断、不作触发。
+/// - 父本池 ×1.5（R-2 D2，方向 4 §5.2）：回流臂的锦标赛适应度向量里
+///   池成员（本年 F_life 前 20，每合并物种至少一席）×1.5，主循环选父
+///   与注入搭档共用；对照臂用原始 F_year。主循环锦标赛本身仍传
+///   F_year（非 F_adj）——代码与蓝图 §2.6/§5.2 已有出入，另行标注。
+/// - 混杂分离（R-2 研究 §8，2×2 析因）：替换“最弱孩子”本身会抬高
+///   实验臂的下年均值（淘汰弱后代），故 B−A 含“淘汰效应 + 英雄基因
+///   效应”两部分；Sham 臂 C（同 mechanics、基因换锦标赛父本）与随机
+///   替换臂 D（英雄基因、替换随机孩子）分离两者，主结论看 B−C。
 /// 英雄生命周期（R-2，`genetics::HERO_FOUNDING_AGE_YEARS` /
 /// `HERO_MAX_AGE_YEARS`）：奠基英雄年龄 20 岁，每年 +1；年满 70 岁时在年
 /// 结末退役，继承者 = recombine(退役英雄基因, 锦标赛父本)，占同一英雄槽，
@@ -195,8 +251,8 @@ struct HeroState {
 /// 10 年 gate 窗口内（20→30 岁）无死亡，继承路径由 50 年循环与
 /// `stage4_hero_lifecycle_death_and_inheritance` 覆盖。
 /// `novelty_only` 为真时是诊断变体：适应度只取 `0.30 + 0.10×Novelty′`
-///（同款物种代表新颖度，无 `R′` 正反馈），用于分离“`R′` 反馈”与
-/// “物种代表新颖度”对多样性增长的贡献；不是 gate 口径，不参与裁决。
+///（同款冻结始祖质心 C_0 新颖度，无 `R′` 正反馈），用于分离“`R′` 反馈”与
+/// “始祖质心新颖度”对多样性增长的贡献；不是 gate 口径，不参与裁决。
 /// 冻结权重口径的 `diversity_run_weighted`（`FYearWeights::FROZEN`）。
 fn diversity_run(
     seed: u64,
@@ -212,6 +268,10 @@ fn diversity_run(
 /// 带 `F_year` 权重向量的多样性循环（R-1 标定扫描用）。除 `F_year` 权重
 /// 外与 `diversity_run` 完全相同（同一种子 → 同一初始人口、同 RNG 消耗
 /// 顺序，权重只改 `F_year` 的加权求和，不改新颖度定义与物种划分）。
+/// 新颖度参考系为采纳的 A2 口径（`FounderCentroid`，冻结始祖质心 C_0；
+/// R-1 研究推荐方案，2026-12-17，对照实验均值 0.5688、下界 0.5063，
+/// 两项都过且优于 A1 的 0.3137/0.1375）；旧 `SpeciesRep` 口径只在
+/// `diversity_run_novelty` 里作对照保留。
 fn diversity_run_weighted(
     seed: u64,
     population: usize,
@@ -221,10 +281,116 @@ fn diversity_run_weighted(
     novelty_only: bool,
     weights: FYearWeights,
 ) -> DiversityRun {
+    diversity_run_novelty(
+        seed,
+        population,
+        years,
+        delta,
+        enable_backflow,
+        novelty_only,
+        weights,
+        NoveltyMode::FounderCentroid,
+    )
+}
+
+/// 回流臂模式（R-2 研究 §8，2×2 析因对照）：
+/// - `Off`：对照臂 A，不注入；
+/// - `Normal`：实验臂 B，种内排名触发计划 + 父本池预留出生，替换最弱孩子；
+/// - `Oracle`：天花板实验 N1，每年强制全体英雄触发（计划仍受 5% 总量上限约束）；
+/// - `OracleUnbraked`：通道天花板对照——与 `Oracle` 同款强制触发，
+///   但刹车（血统减半/暂停、U-1 变异翻倍与移民）一律不执行，只记录
+///   “本会触发”的刹车状态；用于分离“刹车绑住上限”与“通道本身为负”
+///   两种解释（N1 实测天花板为负时必跑）；
+/// - `Sham`：假回流对照臂 C，与 B 同触发/替换量/×1.5 加权，但注入基因
+///   换成锦标赛父本基因（非英雄基因）、无英雄血统，`B−C` ≈ 英雄基因净效应；
+/// - `RandomReplacement`：随机替换对照臂 D，英雄基因，但替换随机孩子
+///   而非最弱孩子，`B−D` ≈ 淘汰（替换最弱）效应。
+/// 各臂同一种子 → 同一初始人口；主循环 RNG 消耗的次数相同
+/// （注入用独立派生流 `seed*1000+777`，不碰主循环流），故配对差分
+/// 只反映处理本身 + 其传播。奠基英雄跨物种选拔（A）只在回流臂
+/// （`!= Off`）做：R-1 gate（回流关）数值不受影响；但 `B−A` 因此
+/// 含“奠基选拔”效应，干净的英雄基因净效应看 `B−C`。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum BackflowMode {
+    Off,
+    Normal,
+    Oracle,
+    OracleUnbraked,
+    Sham,
+    RandomReplacement,
+}
+
+/// 带新颖度参考系模式的多样性循环（R-1 研究对照实验用）。除新颖度
+/// 参考系外与 `diversity_run_weighted` 完全相同（同一种子 → 同一初始
+/// 人口、同 RNG 消耗顺序；模式只改 `novelty_distance` 的取值，不改
+/// 物种划分、锦标赛、重组与回流）。
+fn diversity_run_novelty(
+    seed: u64,
+    population: usize,
+    years: usize,
+    delta: f32,
+    enable_backflow: bool,
+    novelty_only: bool,
+    weights: FYearWeights,
+    mode: NoveltyMode,
+) -> DiversityRun {
+    diversity_run_mode(
+        seed,
+        population,
+        years,
+        delta,
+        if enable_backflow { BackflowMode::Normal } else { BackflowMode::Off },
+        novelty_only,
+        weights,
+        mode,
+    )
+}
+
+/// 带回流臂模式的多样性循环（R-2 实施，见 `BackflowMode`）。
+/// 除回流臂外与 `diversity_run_novelty` 完全相同。
+fn diversity_run_mode(
+    seed: u64,
+    population: usize,
+    years: usize,
+    delta: f32,
+    backflow: BackflowMode,
+    novelty_only: bool,
+    weights: FYearWeights,
+    mode: NoveltyMode,
+) -> DiversityRun {
     let mut rng = SimRng::from_seed(derive_seed(ROOT, DOMAIN_GENETICS, seed));
     let mut inject_rng =
         SimRng::from_seed(derive_seed(ROOT, DOMAIN_GENETICS, seed.wrapping_mul(1000).wrapping_add(777)));
     let mut genomes: Vec<Genome> = (0..population).map(|_| sample_genome_df(&mut rng)).collect();
+    // A2：冻结始祖质心 C_0 = 第 0 年（奠基世代）人口的逐维均值，循环开始
+    // 前算一次、10 年不变；A1：锚为 genomes[0]（奠基英雄槽，R-2 后跨年
+    // 保留）。两种模式都不再读本年物种代表。
+    let centroid = founder_centroid(&genomes);
+    // R-2 A：奠基英雄跨物种选拔（只在回流臂做，见 `BackflowMode` 注释）。
+    // 奠基时无 F_life 历史，以“与始祖质心 C_0 的距离”作槽内排名键：
+    // 每合并物种至少一席（取其最离质心者），余席按距离全局补齐；
+    // 选中的英雄换到槽位 0..7（与 FullSim 的 8 个 H1 英雄实体同款口径）。
+    // 质心是均值、与顺序无关，故选拔不改变 C_0。
+    if backflow != BackflowMode::Off {
+        let assignment0 = assign_species_with_delta(&genomes, delta);
+        let merged0 = merge_species_assignment(&genomes, &assignment0);
+        let dist0: Vec<f32> = genomes.iter().map(|g| g.distance(&centroid)).collect();
+        let chosen = select_heroes_by_species(&dist0, &merged0, HERO_COUNT.min(population));
+        let mut order: Vec<usize> = chosen;
+        for i in 0..population {
+            if !order.contains(&i) {
+                order.push(i);
+            }
+        }
+        genomes = order.iter().map(|&i| genomes[i]).collect();
+    }
+    // R-2 血统掩码：每人一个 u32，bit h = 含英雄 h（槽位 h）的血统；
+    // 奠基英雄槽 h 得位 h，其余为 0；外来移民为 0。孩子掩码 = 父母掩码
+    // 的按位或（见年结末的 next_masks 更新）。
+    let mut masks: Vec<u32> = vec![0; population];
+    for h in 0..HERO_COUNT.min(population) {
+        masks[h] = 1u32 << h;
+    }
     let mut children_count = vec![0u32; population];
     let mut f_life_history: Vec<Vec<f32>> = vec![Vec::new(); population];
     // R-2：英雄状态跟个体走（基因组跨年保留；F_life 历史与 years_above
@@ -257,6 +423,15 @@ fn diversity_run_weighted(
         hero_f_adj_per_year: Vec::with_capacity(years),
         hero_species_size_per_year: Vec::with_capacity(years),
         above_threshold_population_per_year: Vec::with_capacity(years),
+        trigger_events: Vec::new(),
+        backflow_pool_injected: Vec::with_capacity(years),
+        lineage_max_share_per_year: Vec::with_capacity(years),
+        brake_per_year: Vec::with_capacity(years),
+        emergency_years: Vec::new(),
+        nonhero_mean_f_year_per_year: Vec::with_capacity(years),
+        f_year_components_per_year: Vec::with_capacity(years),
+        lineage_shares_end: Vec::new(),
+        lineage_any_end: 0.0,
     };
     for year in 1..=years {
         // 物种划分（本年世代）→ 每人物种代表（该物种第一个成员）。
@@ -270,6 +445,9 @@ fn diversity_run_weighted(
             }
         }
         // 年结真实输入（冻结 F_year 公式；局限见函数头注释）。
+        // 新颖度参考系按模式取：SpeciesRep=本物种代表（现行冻结口径），
+        // GlobalFirst=genomes[0]（A1 对照），FounderCentroid=冻结始祖
+        // 质心 C_0（A2 推荐）。f_year 公式与权重一律不动。
         let inputs: Vec<FitnessInput> = (0..population)
             .map(|i| FitnessInput {
                 survival_days: 365.0, // 无死亡系统，S′ 恒为 1
@@ -277,9 +455,37 @@ fn diversity_run_weighted(
                 wealth: 0.0,          // 无经济系统
                 relations: 0.0,       // 本循环无社交配对
                 prestige: 0.0,        // 无声望系统
-                novelty_distance: genomes[i].distance(&reps[assignment[i]].unwrap_or(genomes[i])),
+                novelty_distance: match mode {
+                    NoveltyMode::SpeciesRep => {
+                        genomes[i].distance(&reps[assignment[i]].unwrap_or(genomes[i]))
+                    }
+                    NoveltyMode::GlobalFirst => genomes[i].distance(&genomes[0]),
+                    NoveltyMode::FounderCentroid => {
+                        novelty_distance_founder_centroid(&genomes[i], &centroid)
+                    }
+                },
             })
             .collect();
+        // 并行验收诊断（R-1 研究 §5）：Novelty′ 饱和度与边界堆积。
+        let novelty_vals: Vec<f32> = inputs
+            .iter()
+            .map(|inp| (inp.novelty_distance / delta).clamp(0.0, 1.0))
+            .collect();
+        let novelty_sat = novelty_vals.iter().filter(|&&v| v >= 1.0).count() as f32
+            / population.max(1) as f32;
+        let novelty_mean = novelty_vals.iter().sum::<f32>() / population.max(1) as f32;
+        let novelty_std = (novelty_vals
+            .iter()
+            .map(|v| (v - novelty_mean) * (v - novelty_mean))
+            .sum::<f32>()
+            / population.max(1) as f32)
+            .sqrt();
+        let boundary_pileup = genomes
+            .iter()
+            .flat_map(|g| g.p)
+            .filter(|v| *v <= 0.0 || *v >= 1.0)
+            .count() as f32
+            / (population.max(1) * 8) as f32;
         let f_years: Vec<f32> = if novelty_only {
             // 诊断变体：只保留 S′ 常数 + 新颖度项，无 R′ 正反馈。
             inputs
@@ -290,15 +496,12 @@ fn diversity_run_weighted(
             inputs.iter().map(|inp| f_year_weighted(inp, weights)).collect()
         };
         let mean_f_year = f_years.iter().sum::<f32>() / population.max(1) as f32;
-        // 回流候选（FullSim 口径）：8 个英雄槽的 f_adj 与连续高于均值 +1σ 的年数。
-        let mut raw_sizes = vec![0usize; raw];
-        for &a in &assignment {
-            raw_sizes[a] += 1;
-        }
-        // F_adj：英雄用自己的 F_life 历史（跟个体走）；普通个体用槽位历史
-        // （本循环的已知局限：普通槽每年换住客，槽位历史是历任住客的混合；
-        // 英雄槽因个体持续，历史是真实的个人历史——R-2 修正的正是这一点）。
-        let mut f_adjs = Vec::with_capacity(population);
+        // F_life（全员）：英雄用自己的 F_life 历史（跟个体走）；普通个体
+        // 用槽位历史（本循环的已知局限：普通槽每年换住客，槽位历史是
+        // 历任住客的混合；英雄槽因个体持续，历史是真实的个人历史）。
+        // f_adj 仍算出作诊断（旧口径“均值 +1σ”已废止，不再作触发用，
+        // 见 R-2 研究 §4——f_adj 分布结构上不允许主导物种英雄触发）。
+        let mut f_lifes_all = Vec::with_capacity(population);
         for i in 0..population {
             let mut hist = if i < heroes_state.len() {
                 heroes_state[i].f_life_history.clone()
@@ -306,19 +509,39 @@ fn diversity_run_weighted(
                 f_life_history[i].clone()
             };
             hist.push(f_years[i]);
+            f_lifes_all.push(f_life(&hist));
+        }
+        let mut raw_sizes = vec![0usize; raw];
+        for &a in &assignment {
+            raw_sizes[a] += 1;
+        }
+        let mut f_adjs = Vec::with_capacity(population);
+        for i in 0..population {
             let size = raw_sizes.get(assignment[i]).copied().unwrap_or(1);
-            f_adjs.push(f_adj(f_life(&hist), size));
+            f_adjs.push(f_adj(f_lifes_all[i], size));
         }
         let mean_adj = f_adjs.iter().sum::<f32>() / population.max(1) as f32;
         let var_adj = f_adjs.iter().map(|v| (v - mean_adj) * (v - mean_adj)).sum::<f32>()
             / population.max(1) as f32;
         let sigma_adj = var_adj.sqrt();
+        // R-2 种内排名触发（b4）：英雄 F_life 连续 3 年位列本物种前 25%
+        // （且物种规模 ≥10——规模 1 的英雄恒为其物种第 1 名，须防自动
+        // 触发）。实现用排名（纯整数比较，确定性最干净）；`f_adj()` 不
+        // 重定义，触发统计量另立。锦标赛选父仍传原始 F_year（代码与蓝图
+        // §2.6/§5.2 已有出入：蓝图写 F_adj 锦标赛加权，代码传 F_year——
+        // 另行标注，见 STAGE4-REWORK-R2.md；父本池 ×1.5 只作用于回流臂
+        // 的锦标赛适应度向量，见下）。
+        let merged = merge_species_assignment(&genomes, &assignment);
+        let ranks = backflow_trigger_ranks(&f_lifes_all, &merged);
         let mut heroes: Vec<HeroBackflowCandidate> = Vec::with_capacity(HERO_COUNT);
         let mut above_this_year = 0usize;
         for h in 0..heroes_state.len() {
             if f_adjs[h] > mean_adj + sigma_adj {
-                heroes_state[h].years_above += 1;
                 above_this_year += 1;
+            }
+            let (rank, size) = ranks[h];
+            if backflow_trigger_rank_above(rank, size) {
+                heroes_state[h].years_above += 1;
             } else {
                 heroes_state[h].years_above = 0;
             }
@@ -328,13 +551,14 @@ fn diversity_run_weighted(
             heroes.push(HeroBackflowCandidate {
                 hero_id: h as u32,
                 f_adj: f_adjs[h],
-                years_above_mean_plus_sigma: heroes_state[h].years_above,
+                f_life: f_lifes_all[h],
+                years_above_trigger: heroes_state[h].years_above,
             });
         }
         out.hero_above_per_year.push(above_this_year);
         out.adj_mean_last = mean_adj;
         out.adj_sigma_last = sigma_adj;
-        // R-2 诊断：门槛、英雄 f_adj、英雄物种规模、全人口高于门槛人数。
+        // 旧口径诊断：门槛、英雄 f_adj、英雄物种规模、全人口高于门槛人数。
         out.backflow_threshold_per_year.push(mean_adj + sigma_adj);
         let mut hero_fa = [0.0f32; HERO_COUNT];
         let mut hero_sz = [0usize; HERO_COUNT];
@@ -347,16 +571,138 @@ fn diversity_run_weighted(
         out.above_threshold_population_per_year.push(
             f_adjs.iter().filter(|&&v| v > mean_adj + sigma_adj).count(),
         );
-        let plan = backflow_plan(&heroes, population - heroes_state.len()
-            + heroes_state.iter().filter(|hs| hs.age_years + 1 >= HERO_MAX_AGE_YEARS).count());
+        // R-2 刹车（血统掩码口径）：任一英雄血统占比 >25% 配额减半、
+        // >40% 暂停一年；U-1 紧急（主导 >90% 持续 3 年，含本年）暂停
+        // 回流 + 变异率翻倍 + 5% 外来移民（`diversity_brake_response`）。
+        let (_lineage_any, lineage_per) = lineage_shares(&masks, HERO_COUNT);
+        let lineage_max = lineage_per.iter().cloned().fold(0.0f32, f32::max);
+        let mut dom_history: Vec<f32> =
+            out.years.iter().map(|y| y.dominant as f32).collect();
+        dom_history.push(species.dominant_share);
+        let emergency = diversity_emergency(&dom_history);
+        let (pause_emergency, p_mut_year_raw, immigrant_frac_raw) =
+            diversity_brake_response(emergency);
+        // `OracleUnbraked`（通道天花板对照）：刹车响应一律不执行，只记录
+        // “本会触发”的刹车状态（`brake_per_year` / `emergency_years` 仍
+        // 按算出的值记）；上限取默认 5%，变异率与移民取非紧急值。
+        let (p_mut_year, immigrant_frac) = if backflow == BackflowMode::OracleUnbraked {
+            (P_MUT, 0.0)
+        } else {
+            (p_mut_year_raw, immigrant_frac_raw)
+        };
+        if emergency {
+            out.emergency_years.push(year as u32);
+        }
+        let lineage_brake = backflow_brake(lineage_max);
+        let brake = if pause_emergency || lineage_brake == BackflowBrake::Paused {
+            BackflowBrake::Paused
+        } else {
+            lineage_brake
+        };
+        out.brake_per_year.push(brake);
+        out.lineage_max_share_per_year.push(lineage_max);
+        // 回流计划（触发 + 父本池共享 5% 总量上限，触发优先）。
+        let births = population - heroes_state.len()
+            + heroes_state.iter().filter(|hs| hs.age_years + 1 >= HERO_MAX_AGE_YEARS).count();
+        let mut cap_total =
+            ((births as f32) * BACKFLOW_FRACTION_OF_BIRTHS).floor() as usize;
+        if backflow != BackflowMode::OracleUnbraked {
+            if brake == BackflowBrake::Halved {
+                cap_total /= 2;
+            }
+            if brake == BackflowBrake::Paused {
+                cap_total = 0;
+            }
+        }
+        let plan = match backflow {
+            BackflowMode::Off => Vec::new(),
+            BackflowMode::Oracle | BackflowMode::OracleUnbraked => {
+                // N1 天花板：每年强制全体英雄触发（years_above 置 3），
+                // 计划仍受 5% 总量上限与每人 ≤10 约束——量的是通道上限。
+                let forced: Vec<HeroBackflowCandidate> = heroes
+                    .iter()
+                    .map(|c| HeroBackflowCandidate { years_above_trigger: 3, ..*c })
+                    .collect();
+                backflow_plan_capped(&forced, births, Some(cap_total))
+            }
+            _ => backflow_plan_capped(&heroes, births, Some(cap_total)),
+        };
+        let trigger_total: usize = plan.iter().map(|(_, n, _)| *n).sum();
         if !plan.is_empty() {
             out.backflow_years.push(year as u32);
+            for (hero_id, n, _) in &plan {
+                if *n > 0 {
+                    let h = *hero_id as usize;
+                    out.trigger_events.push((
+                        year as u32,
+                        heroes_state[h].hero_seq,
+                        ranks[h].1,
+                        ranks[h].0,
+                        merged[h],
+                    ));
+                }
+            }
         }
+        // R-2 D2 父本池：本年 F_life 前 20（每合并物种至少一席），
+        // F_life 降序为轮换顺序；预留出生配额 = 总量上限 − 触发计划数
+        // （触发优先），且每人每年 ≤10（含触发计划已占的数）。
+        let pool: Vec<usize> = if backflow == BackflowMode::Off {
+            Vec::new()
+        } else {
+            select_hero_sire_pool(&f_lifes_all, &merged, HERO_SIRE_POOL_MAX)
+        };
+        let mut pool_allowance: Vec<usize> = pool
+            .iter()
+            .map(|&father| {
+                let used = plan
+                    .iter()
+                    .filter(|(hid, _, _)| *hid as usize == father)
+                    .map(|(_, n, _)| *n)
+                    .sum::<usize>();
+                BACKFLOW_PER_HERO_MAX.saturating_sub(used)
+            })
+            .collect();
+        let pool_quota = cap_total
+            .saturating_sub(trigger_total)
+            .min(pool_allowance.iter().sum::<usize>());
+        // R-2 D2 ×1.5 锦标赛加权（方向 4 §5.2）：回流臂的锦标赛适应度
+        // 向量里父本池成员 ×1.5（主循环选父与注入搭档共用；对照臂 Off
+        // 用原始 F_year，数值与旧版逐位一致）。
+        let tournament_fitness: Vec<f32> = if backflow == BackflowMode::Off {
+            f_years.clone()
+        } else {
+            let mut boosted = f_years.clone();
+            for &father in &pool {
+                boosted[father] *= 1.5;
+            }
+            boosted
+        };
+        // N5/N6 口径：六项分量均值与非英雄平均 F_year（本年世代）。
+        let mut comp_sum = [0.0f32; 6];
+        for inp in &inputs {
+            let c = f_year_components(inp);
+            for d in 0..6 {
+                comp_sum[d] += c[d];
+            }
+        }
+        let comp_mean = comp_sum.map(|s| s / population.max(1) as f32);
+        out.f_year_components_per_year.push(comp_mean);
+        let nonhero_mean = if population > heroes_state.len() {
+            f_years[heroes_state.len()..].iter().sum::<f32>()
+                / (population - heroes_state.len()) as f32
+        } else {
+            0.0
+        };
+        out.nonhero_mean_f_year_per_year.push(nonhero_mean);
         out.years.push(DiversityYear {
             std: personality_std_mean(&genomes),
             merged: species.species_merged,
             dominant: species.dominant_share as f64,
             mean_f_year,
+            qst: species.qst,
+            novelty_sat,
+            novelty_std,
+            boundary_pileup,
         });
         // F_life 历史追加本年值：英雄记进自己的历史（跟个体走），普通个体
         // 记进槽位历史。英雄槽的槽位历史此后不再使用（留空，避免把历任
@@ -375,14 +721,21 @@ fn diversity_run_weighted(
         //   父本) 占同一槽（新 hero_seq、新 birth_id、年龄 0、历史与
         //   years_above 清空——继承者是新人，不是退役英雄的延续）。
         let mut next = Vec::with_capacity(population);
+        let mut next_masks = masks.clone();
         let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(population);
         let mut born = vec![false; population];
         for i in 0..population {
             if i < heroes_state.len() {
                 if heroes_state[i].age_years + 1 >= HERO_MAX_AGE_YEARS {
                     let hero_genome = heroes_state[i].genome;
-                    let partner = tournament_select(&f_years, &mut rng);
-                    let child = recombine(&hero_genome, &genomes[partner], &mut rng);
+                    let partner = tournament_select(&tournament_fitness, &mut rng);
+                    let child = recombine_with_mutation(
+                        &hero_genome,
+                        &genomes[partner],
+                        &mut rng,
+                        p_mut_year,
+                    );
+                    next_masks[i] = masks[i] | masks[partner];
                     hero_deaths.push((year as u32, heroes_state[i].hero_seq));
                     heroes_state[i] = HeroState {
                         hero_seq: next_hero_seq,
@@ -401,44 +754,141 @@ fn diversity_run_weighted(
                     pairs.push((i, i));
                 }
             } else {
-                let m = tournament_select(&f_years, &mut rng);
-                let f = tournament_select(&f_years, &mut rng);
-                next.push(recombine(&genomes[m], &genomes[f], &mut rng));
+                let m = tournament_select(&tournament_fitness, &mut rng);
+                let f = tournament_select(&tournament_fitness, &mut rng);
+                next.push(recombine_with_mutation(
+                    &genomes[m],
+                    &genomes[f],
+                    &mut rng,
+                    p_mut_year,
+                ));
+                next_masks[i] = masks[m] | masks[f];
                 pairs.push((m, f));
                 born[i] = true;
             }
         }
-        // 回流注入（实验臂）：替换父母平均 F_year 最低的孩子。候选只取
-        // 非英雄槽（英雄个体跨年保留，不可被替换）；英雄基因取持续英雄
-        // 的基因组（R-2 前取的是当年槽位住客的基因组）。
+        // 回流注入（回流臂）：替换目标只取非英雄槽（英雄个体跨年保留，
+        // 不可被替换）。触发计划与父本池预留出生共享 5% 总量上限（触发
+        // 优先），替换目标按臂模式取：
+        // - Normal / Sham / Oracle：父母平均 F_year 最低的孩子（最弱优先）；
+        // - RandomReplacement：随机孩子（N3 对照，分离“淘汰最弱”效应）。
+        // 触发计划的孩子 = recombine(英雄基因, 锦标赛搭档)；Sham 臂的
+        // 基因来源换成锦标赛父本（搭档另抽一次），血统掩码随基因来源走。
+        // 父本池预留出生按池轮换（F_life 降序），每人每年 ≤10（含触发
+        // 已占数，`pool_allowance`）；搭档锦标赛用 ×1.5 加权适应度。
+        // U-1 紧急年：5% 外来移民替换最弱孩子（新 DF 抽取，掩码 0，
+        // 不进子女 tally——无父母可 tally）。
         let mut injected = 0usize;
-        if enable_backflow && !plan.is_empty() {
-            let total: usize = plan.iter().map(|(_, n, _)| *n).sum();
-            let mut order: Vec<usize> = (heroes_state.len()..population).collect();
-            order.sort_by(|&a, &b| {
-                let fa = (f_years[pairs[a].0] + f_years[pairs[a].1]) / 2.0;
-                let fb = (f_years[pairs[b].0] + f_years[pairs[b].1]) / 2.0;
-                fa.partial_cmp(&fb)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(a.cmp(&b))
-            });
+        let mut pool_injected = 0usize;
+        if backflow != BackflowMode::Off {
+            let mut targets: Vec<usize> = (heroes_state.len()..population).collect();
+            if backflow == BackflowMode::RandomReplacement {
+                // Fisher–Yates 洗牌（inject_rng，与主循环流隔离）。
+                for i in (1..targets.len()).rev() {
+                    let j = inject_rng.next_bounded((i + 1) as u64) as usize;
+                    targets.swap(i, j);
+                }
+            } else {
+                targets.sort_by(|&a, &b| {
+                    let fa = (f_years[pairs[a].0] + f_years[pairs[a].1]) / 2.0;
+                    let fb = (f_years[pairs[b].0] + f_years[pairs[b].1]) / 2.0;
+                    fa.partial_cmp(&fb)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then(a.cmp(&b))
+                });
+            }
             let mut slot = 0usize;
             for (hero_id, n, _boosted) in &plan {
                 let hero_genome = heroes_state[*hero_id as usize].genome;
                 for _ in 0..*n {
-                    if slot >= total {
+                    if slot >= targets.len() {
                         break;
                     }
-                    let idx = order[slot];
+                    let idx = targets[slot];
                     slot += 1;
-                    let partner = tournament_select(&f_years, &mut inject_rng);
-                    next[idx] = recombine(&hero_genome, &genomes[partner], &mut inject_rng);
-                    pairs[idx] = (*hero_id as usize, partner);
+                    let partner = tournament_select(&tournament_fitness, &mut inject_rng);
+                    if backflow == BackflowMode::Sham {
+                        let source = tournament_select(&tournament_fitness, &mut inject_rng);
+                        next[idx] = recombine_with_mutation(
+                            &genomes[source],
+                            &genomes[partner],
+                            &mut inject_rng,
+                            p_mut_year,
+                        );
+                        next_masks[idx] = masks[source] | masks[partner];
+                        pairs[idx] = (source, partner);
+                    } else {
+                        next[idx] = recombine_with_mutation(
+                            &hero_genome,
+                            &genomes[partner],
+                            &mut inject_rng,
+                            p_mut_year,
+                        );
+                        next_masks[idx] = masks[*hero_id as usize] | masks[partner];
+                        pairs[idx] = (*hero_id as usize, partner);
+                    }
                     injected += 1;
                 }
             }
+            // 父本池预留出生（触发计划之后、同一目标序列续排）。
+            let mut rot = 0usize;
+            for _ in 0..pool_quota {
+                if slot >= targets.len() || pool.is_empty() {
+                    break;
+                }
+                let mut found: Option<usize> = None;
+                for k in 0..pool.len() {
+                    let j = (rot + k) % pool.len();
+                    if pool_allowance[j] > 0 {
+                        found = Some(j);
+                        break;
+                    }
+                }
+                let Some(j) = found else { break };
+                rot = j + 1;
+                pool_allowance[j] -= 1;
+                let father = pool[j];
+                let idx = targets[slot];
+                slot += 1;
+                let partner = tournament_select(&tournament_fitness, &mut inject_rng);
+                if backflow == BackflowMode::Sham {
+                    let source = tournament_select(&tournament_fitness, &mut inject_rng);
+                    next[idx] = recombine_with_mutation(
+                        &genomes[source],
+                        &genomes[partner],
+                        &mut inject_rng,
+                        p_mut_year,
+                    );
+                    next_masks[idx] = masks[source] | masks[partner];
+                    pairs[idx] = (source, partner);
+                } else {
+                    next[idx] = recombine_with_mutation(
+                        &genomes[father],
+                        &genomes[partner],
+                        &mut inject_rng,
+                        p_mut_year,
+                    );
+                    next_masks[idx] = masks[father] | masks[partner];
+                    pairs[idx] = (father, partner);
+                }
+                pool_injected += 1;
+            }
+            // U-1 外来移民（紧急年才有，`immigrant_frac` 平时为 0）。
+            let immigrant_count = ((immigrant_frac * births as f32).floor()) as usize;
+            for _ in 0..immigrant_count {
+                if slot >= targets.len() {
+                    break;
+                }
+                let idx = targets[slot];
+                slot += 1;
+                next[idx] = sample_genome_df(&mut inject_rng);
+                next_masks[idx] = 0;
+                pairs[idx] = (idx, idx);
+                born[idx] = false;
+            }
         }
         out.backflow_injected.push(injected);
+        out.backflow_pool_injected.push(pool_injected);
         // 子女数按最终父母 tally（供下年 R′ 用）。只 tally 本年新生的孩子；
         // 跨年保留的英雄槽本年无新生，不 tally（R-2 前整批替换、每槽都
         // tally，本口径随英雄持续而改）。
@@ -450,6 +900,7 @@ fn diversity_run_weighted(
             }
         }
         genomes = next;
+        masks = next_masks;
     }
     // 最终世代（全部替换后）的统计——gate 的“10 年后”口径（与阶段 3 同款）。
     let final_assignment = assign_species_with_delta(&genomes, delta);
@@ -457,6 +908,9 @@ fn diversity_run_weighted(
     out.final_std = personality_std_mean(&genomes);
     out.final_merged = final_species.species_merged;
     out.final_dominant = final_species.dominant_share as f64;
+    let (lineage_any, lineage_per) = lineage_shares(&masks, HERO_COUNT);
+    out.lineage_any_end = lineage_any;
+    out.lineage_shares_end = lineage_per;
     out.hero_deaths = hero_deaths;
     for (h, hs) in heroes_state.iter().enumerate() {
         out.hero_years_above_end[h] = hs.years_above;
@@ -607,6 +1061,140 @@ fn stage4_diversity_10y_gate() {
 }
 
 #[test]
+#[ignore]
+fn r1_seed104_diagnostic() {
+    // R-1 研究步骤 1：最差种子 104 的崩溃机理诊断（基线 SpeciesRep
+    // 口径，10 年 × 1,000 人）。只打印、不下 gate 结论。
+    let delta = SPECIES_DELTA_T;
+    let mut rng = SimRng::from_seed(derive_seed(ROOT, DOMAIN_GENETICS, 104));
+    let initial: Vec<Genome> = (0..1_000).map(|_| sample_genome_df(&mut rng)).collect();
+    let initial_std = personality_std_mean(&initial);
+    let run = diversity_run(104, 1_000, 10, delta, false, false);
+    println!(
+        "R1-SEED104 initial_std={initial_std:.4} final_std={:.4} improvement={:.4} final_merged={} final_dominant={:.4}",
+        run.final_std,
+        (run.final_std - initial_std) / initial_std,
+        run.final_merged,
+        run.final_dominant,
+    );
+    for (y, yr) in run.years.iter().enumerate() {
+        println!(
+            "R1-SEED104 year={} std={:.4} merged={} dominant={:.4} mean_f_year={:.4} qst={:.4} novelty_sat={:.4} novelty_std={:.4} boundary={:.4}",
+            y + 1, yr.std, yr.merged, yr.dominant, yr.mean_f_year, yr.qst, yr.novelty_sat, yr.novelty_std, yr.boundary_pileup,
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn r1_a2_seed102_trajectory() {
+    // R-1 研究步骤 2 补充：A2 口径下种子 102（对照实验中最差的
+    // dominant 年份）的逐年轨迹，用于核对主导占比与 Novelty′ 饱和
+    // 的逐年变化。只打印、不下 gate 结论。
+    let delta = SPECIES_DELTA_T;
+    let mut rng = SimRng::from_seed(derive_seed(ROOT, DOMAIN_GENETICS, 102));
+    let initial: Vec<Genome> = (0..1_000).map(|_| sample_genome_df(&mut rng)).collect();
+    let initial_std = personality_std_mean(&initial);
+    let run = diversity_run_novelty(
+        102,
+        1_000,
+        10,
+        delta,
+        false,
+        false,
+        FYearWeights::FROZEN,
+        NoveltyMode::FounderCentroid,
+    );
+    println!(
+        "R1-A2-102 initial_std={initial_std:.4} final_std={:.4} improvement={:.4} final_merged={} final_dominant={:.4}",
+        run.final_std,
+        (run.final_std - initial_std) / initial_std,
+        run.final_merged,
+        run.final_dominant,
+    );
+    for (y, yr) in run.years.iter().enumerate() {
+        println!(
+            "R1-A2-102 year={} std={:.4} merged={} dominant={:.4} mean_f_year={:.4} qst={:.4} novelty_sat={:.4} novelty_std={:.4} boundary={:.4}",
+            y + 1, yr.std, yr.merged, yr.dominant, yr.mean_f_year, yr.qst, yr.novelty_sat, yr.novelty_std, yr.boundary_pileup,
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn r1_a1_a2_control() {
+    // R-1 研究步骤 2：A1（全局 genomes[0]）与 A2（冻结始祖质心 C_0）
+    // 同批对照实验（10 年 × 5 种子 100–104 + 新颖度-only 诊断，冻结
+    // 权重 w_n=0.10），基线 SpeciesRep 同批重跑作对照。只打印、不下
+    // gate 结论；裁决按研究报告 §4 步骤 3（见 STAGE4-REWORK-R1.md）。
+    let delta = SPECIES_DELTA_T;
+    let modes = [
+        ("baseline-SpeciesRep", NoveltyMode::SpeciesRep),
+        ("A1-GlobalFirst", NoveltyMode::GlobalFirst),
+        ("A2-FounderCentroid", NoveltyMode::FounderCentroid),
+    ];
+    for (label, mode) in modes {
+        for novelty_only in [false, true] {
+            let mut improvements = Vec::with_capacity(5);
+            let mut merged_all: Vec<usize> = Vec::new();
+            let mut dominant_max = 0.0f64;
+            let mut qst_min = f32::MAX;
+            let mut qst_max = f32::MIN;
+            let mut sat_final = 0.0f32;
+            let mut boundary_max = 0.0f32;
+            let mut mean_f_year_all: Vec<f32> = Vec::new();
+            for seed in 0..5u64 {
+                let mut rng = SimRng::from_seed(derive_seed(ROOT, DOMAIN_GENETICS, 100 + seed));
+                let initial: Vec<Genome> =
+                    (0..1_000).map(|_| sample_genome_df(&mut rng)).collect();
+                let initial_std = personality_std_mean(&initial);
+                let run = diversity_run_novelty(
+                    100 + seed,
+                    1_000,
+                    10,
+                    delta,
+                    false,
+                    novelty_only,
+                    FYearWeights::FROZEN,
+                    mode,
+                );
+                improvements.push((run.final_std - initial_std) / initial_std);
+                for yr in &run.years {
+                    merged_all.push(yr.merged);
+                    dominant_max = dominant_max.max(yr.dominant);
+                    qst_min = qst_min.min(yr.qst);
+                    qst_max = qst_max.max(yr.qst);
+                    boundary_max = boundary_max.max(yr.boundary_pileup);
+                    mean_f_year_all.push(yr.mean_f_year);
+                }
+                sat_final = run.years.last().map(|y| y.novelty_sat).unwrap_or(0.0);
+                println!(
+                    "R1-CTRL {label} novelty_only={novelty_only} seed={seed}: improvement={:.4} final_merged={} final_dominant={:.4}",
+                    improvements.last().unwrap(),
+                    run.final_merged,
+                    run.final_dominant,
+                );
+            }
+            let rep = GateReport::from_runs(&improvements, 0.15).unwrap();
+            let mean_f_year_avg =
+                mean_f_year_all.iter().sum::<f32>() / mean_f_year_all.len().max(1) as f32;
+            println!(
+                "R1-CTRL {label} novelty_only={novelty_only}: {} | merged_range={:?}..{:?} dominant_max={:.4} qst=[{:.4},{:.4}] sat_final={:.4} boundary_max={:.4} mean_f_year_avg={:.4}",
+                rep.to_line("10年性格标准差提升", 0.30, 0.15),
+                merged_all.iter().min(),
+                merged_all.iter().max(),
+                dominant_max,
+                qst_min,
+                qst_max,
+                sat_final,
+                boundary_max,
+                mean_f_year_avg,
+            );
+        }
+    }
+}
+
+#[test]
 fn stage4_diversity_novelty_only_diagnostic() {
     // 诊断（非 gate）：适应度只取 `0.30 + 0.10×Novelty′`（同款物种代表
     // 新颖度，无 R′ 正反馈），10 年 × 5 种子。用于分离两个候选成因：
@@ -635,44 +1223,346 @@ fn stage4_diversity_novelty_only_diagnostic() {
 
 #[test]
 fn stage4_backflow_paired_gate() {
-    // 回流提升 gate（蓝图 §4.7）：真实回流计划 + 真实年结输入，配对实验。
-    // 每种子跑对照/实验双臂（同一种子、同初始人口；实验臂在触发年把英雄
-    // 后代注入下一代，对照臂不注入；主循环 RNG 消耗两臂相同）。
+    // 回流提升 gate（蓝图 §4.7 口径）：真实回流计划 + 真实年结输入，
+    // 2×2 析因配对实验。4 臂 × 5 种子（100..104），同一种子同初始人口：
+    // - A 对照（Off）：不注入；
+    // - B 实验（Normal）：种内排名触发 + 父本池，替换最弱孩子；
+    // - C 假回流（Sham）：与 B 同触发/替换量/×1.5 加权，但注入基因换成
+    //   锦标赛父本基因——`B−C` ≈ 英雄基因净效应（N2）；
+    // - D 随机替换（RandomReplacement）：英雄基因、替换随机孩子——
+    //   `B−D` ≈ 淘汰（替换最弱）效应（N3）。
     // 指标：每种子第 4–10 年 mean_f_year 的相对提升（注入最早在第 3 年末
-    // 触发、影响第 4 年的 mean_f_year）；5 个相对提升进 GateReport，
-    // 均值目标 >5%，gate 下界 >0%。
+    // 触发、影响第 4 年的 mean_f_year）；5 个相对提升进 GateReport。
+    // 验收口径以蓝图 §4.7 为准：**gate 只看 95% CI 下界 >0%**，均值 >5%
+    // 是目标不是 gate（“通过但未达均值目标”）；评审 R-2 的“均值 >5% 必达”
+    // 口径与蓝图不一致，见 STAGE4-REWORK-R2.md。均值目标待 N1 天花板实验
+    // 后修订（暂按蓝图现行 5% 打印）。
+    // 可数触发集 T1–T7（R-2 研究 §6.6/§8）：T1 触发种子 ≥3/5、
+    // T2 触发英雄-年总数 ≥10、T3 触发英雄 ≥2 人、T4 触发物种 ≥2 个、
+    // T5 触发物种规模 ≥10、T6 5 种子总注入 ≥50、T7 实验臂 10 年多样性
+    // 不比对照差 >0.02（终态标准差相对差 ≥−0.02 且主导占比差 ≤+0.02）。
+    // 另验 N5 分解（新颖度占比 <50% 否则结论降级为“新颖度驱动”）、
+    // N6 英雄排除口径、N8 血统占比（任一英雄 ≤40%，>25% 时刹车须已响应）。
     let delta = SPECIES_DELTA_T;
-    let mut rel_improvements = Vec::with_capacity(5);
+    let window = |run: &DiversityRun| -> f64 {
+        run.years[3..10].iter().map(|y| y.mean_f_year as f64).sum::<f64>() / 7.0
+    };
+    let window_nonhero = |run: &DiversityRun| -> f64 {
+        run.nonhero_mean_f_year_per_year[3..10]
+            .iter()
+            .map(|&v| v as f64)
+            .sum::<f64>()
+            / 7.0
+    };
+    let window_comp = |run: &DiversityRun, d: usize| -> f64 {
+        run.f_year_components_per_year[3..10]
+            .iter()
+            .map(|c| c[d] as f64)
+            .sum::<f64>()
+            / 7.0
+    };
+    let mut rel_ba = Vec::with_capacity(5);
+    let mut rel_bc = Vec::with_capacity(5);
+    let mut rel_bd = Vec::with_capacity(5);
+    let mut rel_da = Vec::with_capacity(5);
+    let mut rel_nonhero_ba = Vec::with_capacity(5);
+    let mut novelty_shares: Vec<f64> = Vec::with_capacity(5);
+    let mut t1_seeds = 0usize;
+    let mut t2_events = 0usize;
+    let mut t3_heroes: Vec<u64> = Vec::new();
+    let mut t4_species: Vec<usize> = Vec::new();
+    let mut t5_min_size = usize::MAX;
+    let mut t6_injected = 0usize;
+    let mut t7_ok = true;
+    let mut max_lineage_share = 0.0f32;
+    let mut brake_years_total = 0usize;
     for seed in 0..5u64 {
-        let ctrl = diversity_run(100 + seed, 1_000, 10, delta, false, false);
-        let exp = diversity_run(100 + seed, 1_000, 10, delta, true, false);
-        let window = |run: &DiversityRun| -> f64 {
-            run.years[3..10].iter().map(|y| y.mean_f_year as f64).sum::<f64>() / 7.0
+        let a = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::Off, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let b = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::Normal, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let c = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::Sham, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let d = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::RandomReplacement, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let (wa, wb, wc, wd) = (window(&a), window(&b), window(&c), window(&d));
+        let r_ba = (wb - wa) / wa;
+        let r_bc = (wb - wc) / wc;
+        let r_bd = (wb - wd) / wd;
+        let r_da = (wd - wa) / wa;
+        rel_ba.push(r_ba);
+        rel_bc.push(r_bc);
+        rel_bd.push(r_bd);
+        rel_da.push(r_da);
+        let (na, nb) = (window_nonhero(&a), window_nonhero(&b));
+        rel_nonhero_ba.push((nb - na) / na);
+        // N5：新颖度对 ΔF_year 的贡献占比 = w_n·ΔNovelty′ / ΔF_year。
+        let d_f = wb - wa;
+        let d_nov = window_comp(&b, 5) - window_comp(&a, 5);
+        let share = if d_f.abs() > 1e-9 {
+            0.10 * d_nov / d_f
+        } else {
+            f64::NAN
         };
-        let c = window(&ctrl);
-        let e = window(&exp);
-        let rel = (e - c) / c;
-        rel_improvements.push(rel);
+        novelty_shares.push(share);
+        // 机制核对：R′（子女分量，权重 0.25）是除新颖度外唯一非常数分量
+        // （S′恒为 1，W′/So′/P′恒为 0）——ΔF_year 的符号由 ΔR′ 与
+        // ΔNovelty′ 共同决定；R′ 均值只取决于子女分布的偏斜程度
+        // （钳制在 1：繁殖越集中，均值 R′ 越低）。
+        let (ra, rb) = (window_comp(&a, 1), window_comp(&b, 1));
         println!(
-            "backflow seed={seed}: ctrl_mean_f_year[4..10]={c:.4} exp={e:.4} rel={rel:+.4} triggers_exp={:?} injected_exp={:?} triggers_ctrl={:?} hero_above_per_year={:?} hero_max_years_above={} hero_years_above_end={:?} hero_deaths={:?} adj_mean_last={:.4} adj_sigma_last={:.4}",
-            exp.backflow_years, exp.backflow_injected, ctrl.backflow_years,
-            exp.hero_above_per_year, exp.hero_max_years_above, exp.hero_years_above_end, exp.hero_deaths, exp.adj_mean_last, exp.adj_sigma_last,
+            "backflow-mech seed={seed}: mean_Rprime A={ra:.4} B={rb:.4} dRprime={:+.4} mean_Noveltyprime A={:.4} B={:.4} dNovelty={:+.4} dF_year={:+.4}",
+            rb - ra,
+            window_comp(&a, 5),
+            window_comp(&b, 5),
+            d_nov,
+            d_f,
+        );
+        // T1–T7（B 臂）。
+        if !b.trigger_events.is_empty() {
+            t1_seeds += 1;
+        }
+        t2_events += b.trigger_events.len();
+        for ev in &b.trigger_events {
+            if !t3_heroes.contains(&ev.1) {
+                t3_heroes.push(ev.1);
+            }
+            if !t4_species.contains(&ev.4) {
+                t4_species.push(ev.4);
+            }
+            t5_min_size = t5_min_size.min(ev.2);
+        }
+        let injected_b: usize =
+            b.backflow_injected.iter().sum::<usize>() + b.backflow_pool_injected.iter().sum::<usize>();
+        t6_injected += injected_b;
+        let std_rel = (b.final_std - a.final_std) / a.final_std;
+        let dom_diff = b.final_dominant - a.final_dominant;
+        if std_rel < -0.02 || dom_diff > 0.02 {
+            t7_ok = false;
+        }
+        max_lineage_share = max_lineage_share
+            .max(b.lineage_max_share_per_year.iter().cloned().fold(0.0f32, f32::max))
+            .max(b.lineage_any_end);
+        brake_years_total += b
+            .brake_per_year
+            .iter()
+            .filter(|br| **br != BackflowBrake::Normal)
+            .count();
+        println!(
+            "backflow seed={seed}: A={wa:.4} B={wb:.4} C={wc:.4} D={wd:.4} B-A={r_ba:+.4} B-C={r_bc:+.4} B-D={r_bd:+.4} D-A={r_da:+.4} nonhero_B-A={:+.4} novelty_share={share:.3} triggers_B={} injected_B={} (plan {:?} pool {:?}) lineage_max_B={:.4} brake_years_B={} final_std A={:.4} B={:.4} final_dom A={:.4} B={:.4} emergency_B={:?}",
+            rel_nonhero_ba.last().unwrap(),
+            b.trigger_events.len(),
+            injected_b,
+            b.backflow_injected,
+            b.backflow_pool_injected,
+            b.lineage_max_share_per_year.iter().cloned().fold(0.0f32, f32::max),
+            b.brake_per_year.iter().filter(|br| **br != BackflowBrake::Normal).count(),
+            a.final_std,
+            b.final_std,
+            a.final_dominant,
+            b.final_dominant,
+            b.emergency_years,
+        );
+    }
+    let rep_ba = GateReport::from_runs(&rel_ba, 0.0).unwrap();
+    let rep_bc = GateReport::from_runs(&rel_bc, 0.0).unwrap();
+    let rep_bd = GateReport::from_runs(&rel_bd, 0.0).unwrap();
+    let rep_da = GateReport::from_runs(&rel_da, 0.0).unwrap();
+    let rep_nonhero = GateReport::from_runs(&rel_nonhero_ba, 0.0).unwrap();
+    println!("{}", rep_ba.to_line("回流 B−A（真实回流计划+年结真实输入）", 0.05, 0.0));
+    println!("{}", rep_bc.to_line("回流 B−C（英雄基因净效应，N2）", 0.0, 0.0));
+    println!("{}", rep_bd.to_line("回流 B−D（淘汰效应，N3）", 0.0, 0.0));
+    println!("{}", rep_da.to_line("回流 D−A（随机替换下的英雄基因效应）", 0.0, 0.0));
+    println!("{}", rep_nonhero.to_line("回流 B−A（非英雄人口，N6）", 0.0, 0.0));
+    let novelty_share_mean = {
+        let valid: Vec<f64> = novelty_shares.iter().cloned().filter(|v| v.is_finite()).collect();
+        if valid.is_empty() { f64::NAN } else { valid.iter().sum::<f64>() / valid.len() as f64 }
+    };
+    println!(
+        "R2-T: T1_trigger_seeds={}/5 T2_trigger_hero_years={} T3_distinct_heroes={} T4_distinct_species={} T5_min_trigger_species_size={} T6_total_injected={} T7_diversity_nonregression={} | N5_novelty_share_mean={:.3} (per-seed {:?}) N6_nonhero_mean={:.4} vs full_mean={:.4} diff={:.4} N8_max_lineage_share={:.4} brake_years_total={}",
+        t1_seeds,
+        t2_events,
+        t3_heroes.len(),
+        t4_species.len(),
+        if t5_min_size == usize::MAX { 0 } else { t5_min_size },
+        t6_injected,
+        t7_ok,
+        novelty_share_mean,
+        novelty_shares,
+        rep_nonhero.mean,
+        rep_ba.mean,
+        (rep_nonhero.mean - rep_ba.mean).abs(),
+        max_lineage_share,
+        brake_years_total,
+    );
+    // 先打印全部结果，再断言（任一断言失败时诊断信息已完整输出）。
+    // N2/N3/N6/N8 的逐项 verdict 先算好并打印——即使首个断言 panic，
+    // 日志里仍有每一项的结论。
+    let n2_ok = rep_bc.passed && rep_bc.mean > 0.0;
+    let culling_share = if rep_ba.mean > 0.01 {
+        rep_bd.mean / rep_ba.mean
+    } else {
+        f64::NAN
+    };
+    let n3_ok = culling_share.is_finite() && culling_share <= 0.50;
+    let n6_ok = rep_nonhero.passed && (rep_nonhero.mean - rep_ba.mean).abs() < 0.005;
+    let n8_ok = max_lineage_share <= 0.40;
+    let t_ok = t1_seeds >= 3
+        && t2_events >= 10
+        && t3_heroes.len() >= 2
+        && t4_species.len() >= 2
+        && t5_min_size != usize::MAX
+        && t5_min_size >= 10
+        && t6_injected >= 50
+        && t7_ok;
+    println!(
+        "R2-VERDICT gate_B-A_lower_bound={} (mean {:.4}) T1-T7={} N2_sham={} (B-C mean {:.4} ci_low {:.4}) N3_culling_share={:.3} ok={} N6_nonhero={} (diff {:.4}) N8_max_share={:.4} ok={} N5_novelty_share_mean={:.3}",
+        rep_ba.passed,
+        rep_ba.mean,
+        t_ok,
+        n2_ok,
+        rep_bc.mean,
+        rep_bc.ci_low,
+        culling_share,
+        n3_ok,
+        n6_ok,
+        (rep_nonhero.mean - rep_ba.mean).abs(),
+        max_lineage_share,
+        n8_ok,
+        novelty_share_mean,
+    );
+    assert!(rep_ba.passed, "backflow gate (blueprint §4.7: 95% CI lower bound > 0%) must pass, B-A={rel_ba:?}");
+    assert!(t1_seeds >= 3, "T1: triggering seeds must be >= 3/5, got {t1_seeds}");
+    assert!(t2_events >= 10, "T2: trigger hero-years total must be >= 10, got {t2_events}");
+    assert!(t3_heroes.len() >= 2, "T3: distinct triggering heroes must be >= 2, got {}", t3_heroes.len());
+    assert!(t4_species.len() >= 2, "T4: distinct triggering species must be >= 2, got {}", t4_species.len());
+    assert!(
+        t5_min_size != usize::MAX && t5_min_size >= 10,
+        "T5: triggering species size must be >= 10, got min {t5_min_size}"
+    );
+    assert!(t6_injected >= 50, "T6: total injected across 5 seeds must be >= 50, got {t6_injected}");
+    assert!(t7_ok, "T7: experiment-arm 10y diversity must not be worse than control by > 0.02");
+    assert!(
+        rep_bc.passed && rep_bc.mean > 0.0,
+        "N2 sham: hero-gene net effect (B-C) must have mean > 0 and 95% CI lower bound > 0, B-C={rel_bc:?}"
+    );
+    if rep_ba.mean > 0.01 {
+        let culling_share = rep_bd.mean / rep_ba.mean;
+        println!("R2-N3 culling_share={culling_share:.3} (B-D mean / B-A mean)");
+        assert!(
+            culling_share <= 0.50,
+            "N3: culling effect must not exceed 50% of total effect, share={culling_share:.3}"
+        );
+    } else {
+        println!("R2-N3 inconclusive: total effect mean {:.4} too small for a share", rep_ba.mean);
+    }
+    assert!(
+        rep_nonhero.passed,
+        "N6: non-hero population improvement (B-A) must have 95% CI lower bound > 0, got {rel_nonhero_ba:?}"
+    );
+    assert!(
+        (rep_nonhero.mean - rep_ba.mean).abs() < 0.005,
+        "N6: non-hero mean must be within 0.5pp of full-population mean, diff={:.4}",
+        (rep_nonhero.mean - rep_ba.mean).abs()
+    );
+    assert!(
+        max_lineage_share <= 0.40,
+        "N8: any hero lineage share must be <= 40% (pause line), got {max_lineage_share:.4}"
+    );
+    if novelty_share_mean.is_finite() && novelty_share_mean >= 0.5 {
+        println!("R2-N5 VERDICT: DOWNGRADED to novelty-driven (novelty share {novelty_share_mean:.3} >= 0.50)");
+    } else {
+        println!("R2-N5 VERDICT: OK (novelty share {novelty_share_mean:.3} < 0.50)");
+    }
+}
+
+#[test]
+fn rework_r2_oracle_ceiling_n1() {
+    // N1 天花板实验（R-2 研究 §6/§8）：强制每年触发的预言机上限。
+    // Oracle 臂每年强制全体英雄触发（计划仍受 5% 总量上限与每人 ≤10
+    // 约束），与对照臂同种子配对；每种子第 4–10 年 mean_f_year 相对
+    // 提升进 GateReport——其均值即回流通道的上限 C。
+    // 本测试只量天花板、不下 gate 结论（均值目标修订待蓝图裁决：
+    // 若 C < 5%，按蓝图 §4.7 原规则取 C 的一半向下取整作新均值目标，
+    // gate 仍为 95% CI 下界 >0%）。断言只钉“天花板实验本身跑通”：
+    // Oracle 臂每年都有触发事件、总注入 >0。
+    let delta = SPECIES_DELTA_T;
+    let window = |run: &DiversityRun| -> f64 {
+        run.years[3..10].iter().map(|y| y.mean_f_year as f64).sum::<f64>() / 7.0
+    };
+    let mut rel_improvements = Vec::with_capacity(5);
+    let mut rel_unbraked = Vec::with_capacity(5);
+    let mut total_injected = 0usize;
+    let mut total_injected_unbraked = 0usize;
+    for seed in 0..5u64 {
+        let ctrl = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::Off, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let oracle = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::Oracle, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let oracle_nb = diversity_run_mode(100 + seed, 1_000, 10, delta, BackflowMode::OracleUnbraked, false, FYearWeights::FROZEN, NoveltyMode::FounderCentroid);
+        let c = window(&ctrl);
+        let o = window(&oracle);
+        let rel = (o - c) / c;
+        rel_improvements.push(rel);
+        let injected: usize =
+            oracle.backflow_injected.iter().sum::<usize>() + oracle.backflow_pool_injected.iter().sum::<usize>();
+        total_injected += injected;
+        let years_with_trigger: Vec<u32> = {
+            let mut ys: Vec<u32> = oracle.trigger_events.iter().map(|ev| ev.0).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            ys
+        };
+        println!(
+            "N1-ORACLE seed={seed}: ctrl={c:.4} oracle={o:.4} rel={rel:+.4} trigger_years={years_with_trigger:?} injected={injected} (plan {:?} pool {:?}) lineage_max={:.4} brake_years={:?} emergency_years={:?}",
+            oracle.backflow_injected,
+            oracle.backflow_pool_injected,
+            oracle.lineage_max_share_per_year.iter().cloned().fold(0.0f32, f32::max),
+            oracle.brake_per_year,
+            oracle.emergency_years,
+        );
+        // 天花板是“真实系统下的上限”：刹车（血统 >25%/>40%、U-1 紧急）
+        // 仍生效，饱和注入下刹车介入、后几年无触发是预期内的系统行为，
+        // 不是实验失败——断言只钉“至少触发过、注入过”，触发年份与
+        // 刹车介入情况如实打印、进报告（修订均值目标的依据是此上限）。
+        assert!(
+            !years_with_trigger.is_empty(),
+            "oracle must trigger in at least one year (seed {seed})"
+        );
+        assert!(injected > 0, "oracle must inject in every seed");
+        // 通道天花板对照（无刹车）：同一对照臂，分离“刹车绑住上限”
+        // 与“通道本身为负”。若无刹车版仍为负，则负天花板是通道本身的
+        // 性质、不是刹车造成的；若转正，则刹车是绑定约束。
+        let o_nb = window(&oracle_nb);
+        let rel_nb = (o_nb - c) / c;
+        rel_unbraked.push(rel_nb);
+        let injected_nb: usize = oracle_nb.backflow_injected.iter().sum::<usize>()
+            + oracle_nb.backflow_pool_injected.iter().sum::<usize>();
+        total_injected_unbraked += injected_nb;
+        println!(
+            "N1-ORACLE-NOBRAKE seed={seed}: oracle={o_nb:.4} rel={rel_nb:+.4} injected={injected_nb} (plan {:?} pool {:?}) lineage_max={:.4} brake_would_fire={:?} emergency_years={:?}",
+            oracle_nb.backflow_injected,
+            oracle_nb.backflow_pool_injected,
+            oracle_nb.lineage_max_share_per_year.iter().cloned().fold(0.0f32, f32::max),
+            oracle_nb.brake_per_year,
+            oracle_nb.emergency_years,
         );
     }
     let rep = GateReport::from_runs(&rel_improvements, 0.0).unwrap();
+    println!("{}", rep.to_line("回流天花板 N1（强制每年触发）", 0.05, 0.0));
     println!(
-        "{}",
-        rep.to_line("回流下一代适应度提升（真实回流计划+年结真实输入）", 0.05, 0.0)
+        "N1-CEILING per_seed={rel_improvements:+.4?} mean={:.4} ci=[{:.4},{:.4}] total_injected_5seeds={total_injected}",
+        rep.mean, rep.ci_low, rep.ci_high,
     );
-    assert!(rep.passed, "backflow gate (95% CI lower bound > 0%) must pass");
+    let rep_nb = GateReport::from_runs(&rel_unbraked, 0.0).unwrap();
+    println!("{}", rep_nb.to_line("回流通道天花板 N1-无刹车对照", 0.05, 0.0));
+    println!(
+        "N1-CEILING-NOBRAKE per_seed={rel_unbraked:+.4?} mean={:.4} ci=[{:.4},{:.4}] total_injected_5seeds={total_injected_unbraked}",
+        rep_nb.mean, rep_nb.ci_low, rep_nb.ci_high,
+    );
 }
 
 #[test]
 #[ignore]
 fn rework_r2_backflow_diagnostic() {
-    // R-2 诊断（不下 gate 结论）：英雄持续后触发仍为 0 的原因定位。
-    // 打印种子 100 逐年：门槛 mean+σ、8 位英雄 f_adj、英雄物种规模、
-    // 全人口高于门槛人数。只跑 1 种子 × 10 年。
+    // R-2 诊断（不下 gate 结论）：种内排名触发实施后的逐年触发定位。
+    // 打印种子 100 逐年：门槛 mean+σ（旧口径诊断）、8 位英雄 f_adj、
+    // 英雄物种规模、全人口高于门槛人数，及触发事件/池注入/血统刹车。
+    // 只跑 1 种子 × 10 年。
     let run = diversity_run(100, 1_000, 10, SPECIES_DELTA_T, true, false);
     for (y, ((thr, fa), (sz, above))) in run
         .backflow_threshold_per_year
@@ -692,8 +1582,14 @@ fn rework_r2_backflow_diagnostic() {
         );
     }
     println!(
-        "R2-DIAG hero_max_years_above={} triggers={:?} injected={:?}",
-        run.hero_max_years_above, run.backflow_years, run.backflow_injected
+        "R2-DIAG hero_max_years_above={} triggers={:?} injected={:?} pool_injected={:?} trigger_events={:?} lineage_max_per_year={:?} brake_per_year={:?}",
+        run.hero_max_years_above,
+        run.backflow_years,
+        run.backflow_injected,
+        run.backflow_pool_injected,
+        run.trigger_events,
+        run.lineage_max_share_per_year,
+        run.brake_per_year,
     );
 }
 
@@ -817,7 +1713,8 @@ fn stage4_reflux_harness_mechanics() {
         .map(|i| HeroBackflowCandidate {
             hero_id: i,
             f_adj: 1.0 + i as f32 * 0.1,
-            years_above_mean_plus_sigma: 3,
+            f_life: 1.0 + i as f32 * 0.1,
+            years_above_trigger: 3,
         })
         .collect();
     let plan = backflow_plan(&heroes, 1_000);
@@ -836,11 +1733,14 @@ fn stage4_reflux_harness_mechanics() {
         .map(|i| HeroBackflowCandidate {
             hero_id: i,
             f_adj: 2.0,
-            years_above_mean_plus_sigma: 2,
+            f_life: 2.0,
+            years_above_trigger: 2,
         })
         .collect();
     assert!(backflow_plan(&young, 1_000).is_empty());
-    // 配对 CI 口径：回流组 vs 对照组（合成值，仅验口径与报告格式）。
+    // 配对 CI 口径：回流组 vs 对照组（合成值，仅验 CI 算术与报告格式——
+    // 下面的 0.0700 是手写合成配对数、不是效应证据，真实效应只看
+    // `stage4_backflow_paired_gate` 的真实 10 年配对运行）。
     let rep = GateReport::from_paired_diff(
         &[1.06, 1.08, 1.05, 1.07, 1.09],
         &[1.00, 1.00, 1.00, 1.00, 1.00],

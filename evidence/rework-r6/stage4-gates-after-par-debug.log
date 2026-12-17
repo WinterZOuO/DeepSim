@@ -1,0 +1,108 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 58.69s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 18 tests
+test memory_peak_rss_report ... MEMORY_PEAK_RSS_FULLSIM_50K peak VmHWM=82.9 MB (limit < 120 MB, profile=debug (report only))
+ok
+test production_reward_vs_proxy_control ... reward control: production=0.1000 proxy=0.2000 diff=0.1000 (proxy double-counts eating)
+reward control (starving): production=-0.2000 proxy=-0.2000
+ok
+test r1_a1_a2_control ... ignored
+test r1_a2_seed102_trajectory ... ignored
+test r1_seed104_diagnostic ... ignored
+test rework_r1_novelty_weight_sweep ... ignored
+test rework_r1_novelty_weight_sweep_high ... ignored
+test rework_r2_backflow_diagnostic ... ignored
+test rework_r2_oracle_ceiling_n1 ... N1-ORACLE seed=0: ctrl=0.5340 oracle=0.5313 rel=-0.0050 trigger_years=[1, 2, 3, 4, 5] injected=220 (plan [49, 49, 49, 49, 24, 0, 0, 0, 0, 0] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9930 brake_years=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE-NOBRAKE seed=0: oracle=0.5271 rel=-0.0130 injected=490 (plan [49, 49, 49, 49, 49, 49, 49, 49, 49, 49] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9900 brake_would_fire=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE seed=1: ctrl=0.5327 oracle=0.5311 rel=-0.0030 trigger_years=[1, 2, 3, 4, 5] injected=220 (plan [49, 49, 49, 49, 24, 0, 0, 0, 0, 0] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9930 brake_years=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE-NOBRAKE seed=1: oracle=0.5267 rel=-0.0114 injected=490 (plan [49, 49, 49, 49, 49, 49, 49, 49, 49, 49] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9920 brake_would_fire=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE seed=2: ctrl=0.5323 oracle=0.5308 rel=-0.0027 trigger_years=[1, 2, 3, 4, 5] injected=220 (plan [49, 49, 49, 49, 24, 0, 0, 0, 0, 0] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9930 brake_years=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE-NOBRAKE seed=2: oracle=0.5265 rel=-0.0109 injected=490 (plan [49, 49, 49, 49, 49, 49, 49, 49, 49, 49] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9870 brake_would_fire=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE seed=3: ctrl=0.5323 oracle=0.5319 rel=-0.0007 trigger_years=[1, 2, 3, 4, 5] injected=220 (plan [49, 49, 49, 49, 24, 0, 0, 0, 0, 0] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9920 brake_years=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE-NOBRAKE seed=3: oracle=0.5277 rel=-0.0085 injected=490 (plan [49, 49, 49, 49, 49, 49, 49, 49, 49, 49] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9920 brake_would_fire=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE seed=4: ctrl=0.5344 oracle=0.5321 rel=-0.0042 trigger_years=[1, 2, 3, 4, 5] injected=220 (plan [49, 49, 49, 49, 24, 0, 0, 0, 0, 0] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9920 brake_years=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+N1-ORACLE-NOBRAKE seed=4: oracle=0.5274 rel=-0.0131 injected=490 (plan [49, 49, 49, 49, 49, 49, 49, 49, 49, 49] pool [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max=0.9920 brake_would_fire=[Normal, Normal, Normal, Normal, Halved, Paused, Paused, Paused, Paused, Paused] emergency_years=[]
+回流天花板 N1（强制每年触发）: mean=-0.0031 95% CI=[-0.0052, -0.0011] n=5 gate下界>0.0000 （未通过）
+N1-CEILING per_seed=[-0.0050, -0.0030, -0.0027, -0.0007, -0.0042] mean=-0.0031 ci=[-0.0052,-0.0011] total_injected_5seeds=1100
+回流通道天花板 N1-无刹车对照: mean=-0.0114 95% CI=[-0.0137, -0.0091] n=5 gate下界>0.0000 （未通过）
+N1-CEILING-NOBRAKE per_seed=[-0.0130, -0.0114, -0.0109, -0.0085, -0.0131] mean=-0.0114 ci=[-0.0137,-0.0091] total_injected_5seeds=2450
+ok
+test stage4_50y_genetics_loop ... MODULE3_50Y seed=0 years=50 pop=1000 elapsed=17.04s initial_std=0.1623 final_std=0.2904 (final generation, after all replacements) final_merged=8 final_dominant=0.020 max_dominant=0.460 years_over90=0 mean_f_year y1=0.3696 y10=0.5383 y25=0.5396 y50=0.5429 backflow_years=[] hero_max_years_above=12
+MODULE3_50Y_DOMINANT seed=0 dominant_by_year=[0.46000000834465027, 0.3310000002384186, 0.3160000145435333, 0.2329999953508377, 0.16599999368190765, 0.1420000046491623, 0.10199999809265137, 0.06800000369548798, 0.04899999871850014, 0.03400000184774399, 0.032999999821186066, 0.03999999910593033, 0.02800000086426735, 0.02800000086426735, 0.026000000536441803, 0.019999999552965164, 0.01600000075995922, 0.013000000268220901, 0.01600000075995922, 0.012000000104308128, 0.012000000104308128, 0.010999999940395355, 0.013000000268220901, 0.008999999612569809, 0.006000000052154064, 0.009999999776482582, 0.009999999776482582, 0.010999999940395355, 0.007000000216066837, 0.007000000216066837, 0.006000000052154064, 0.006000000052154064, 0.008999999612569809, 0.007000000216066837, 0.007000000216066837, 0.010999999940395355, 0.007000000216066837, 0.010999999940395355, 0.009999999776482582, 0.009999999776482582, 0.007000000216066837, 0.009999999776482582, 0.009999999776482582, 0.008999999612569809, 0.00800000037997961, 0.010999999940395355, 0.009999999776482582, 0.008999999612569809, 0.00800000037997961, 0.009999999776482582]
+MODULE3_50Y_MERGED seed=0 merged_by_year=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+MODULE3_50Y seed=1 years=50 pop=1000 elapsed=16.97s initial_std=0.1569 final_std=0.2606 (final generation, after all replacements) final_merged=8 final_dominant=0.007 max_dominant=0.876 years_over90=0 mean_f_year y1=0.3689 y10=0.5384 y25=0.5411 y50=0.5410 backflow_years=[] hero_max_years_above=4
+MODULE3_50Y_DOMINANT seed=1 dominant_by_year=[0.8759999871253967, 0.6610000133514404, 0.5379999876022339, 0.4259999990463257, 0.3610000014305115, 0.2529999911785126, 0.1899999976158142, 0.11400000005960464, 0.09799999743700027, 0.09600000083446503, 0.06599999964237213, 0.05900000035762787, 0.0430000014603138, 0.04699999839067459, 0.04100000113248825, 0.026000000536441803, 0.01899999938905239, 0.023000000044703484, 0.020999999716877937, 0.014999999664723873, 0.019999999552965164, 0.01899999938905239, 0.017999999225139618, 0.010999999940395355, 0.012000000104308128, 0.012000000104308128, 0.010999999940395355, 0.013000000268220901, 0.009999999776482582, 0.014999999664723873, 0.014000000432133675, 0.012000000104308128, 0.009999999776482582, 0.014000000432133675, 0.014000000432133675, 0.01600000075995922, 0.014000000432133675, 0.013000000268220901, 0.013000000268220901, 0.014000000432133675, 0.014000000432133675, 0.009999999776482582, 0.008999999612569809, 0.010999999940395355, 0.010999999940395355, 0.012000000104308128, 0.00800000037997961, 0.00800000037997961, 0.00800000037997961, 0.008999999612569809]
+MODULE3_50Y_MERGED seed=1 merged_by_year=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+MODULE3_50Y seed=2 years=50 pop=1000 elapsed=15.79s initial_std=0.1569 final_std=0.2529 (final generation, after all replacements) final_merged=8 final_dominant=0.008 max_dominant=0.730 years_over90=0 mean_f_year y1=0.3682 y10=0.5389 y25=0.5425 y50=0.5434 backflow_years=[] hero_max_years_above=3
+MODULE3_50Y_DOMINANT seed=2 dominant_by_year=[0.7300000190734863, 0.44699999690055847, 0.36000001430511475, 0.29499998688697815, 0.210999995470047, 0.14800000190734863, 0.11500000208616257, 0.10400000214576721, 0.09799999743700027, 0.09799999743700027, 0.07000000029802322, 0.06400000303983688, 0.05400000140070915, 0.06800000369548798, 0.06700000166893005, 0.05900000035762787, 0.04800000041723251, 0.05400000140070915, 0.04800000041723251, 0.054999999701976776, 0.03200000151991844, 0.039000000804662704, 0.032999999821186066, 0.032999999821186066, 0.028999999165534973, 0.032999999821186066, 0.03099999949336052, 0.027000000700354576, 0.026000000536441803, 0.03099999949336052, 0.02500000037252903, 0.03200000151991844, 0.026000000536441803, 0.027000000700354576, 0.017999999225139618, 0.014000000432133675, 0.01600000075995922, 0.017000000923871994, 0.01600000075995922, 0.014999999664723873, 0.017000000923871994, 0.01600000075995922, 0.01600000075995922, 0.026000000536441803, 0.017999999225139618, 0.02500000037252903, 0.028999999165534973, 0.03200000151991844, 0.023000000044703484, 0.017999999225139618]
+MODULE3_50Y_MERGED seed=2 merged_by_year=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+MODULE3_50Y seed=3 years=50 pop=1000 elapsed=16.77s initial_std=0.1561 final_std=0.2780 (final generation, after all replacements) final_merged=8 final_dominant=0.010 max_dominant=0.439 years_over90=0 mean_f_year y1=0.3696 y10=0.5368 y25=0.5396 y50=0.5449 backflow_years=[] hero_max_years_above=14
+MODULE3_50Y_DOMINANT seed=3 dominant_by_year=[0.4390000104904175, 0.24500000476837158, 0.1899999976158142, 0.13099999725818634, 0.09099999815225601, 0.0560000017285347, 0.0430000014603138, 0.035999998450279236, 0.02800000086426735, 0.019999999552965164, 0.019999999552965164, 0.029999999329447746, 0.019999999552965164, 0.017999999225139618, 0.010999999940395355, 0.010999999940395355, 0.014999999664723873, 0.009999999776482582, 0.012000000104308128, 0.009999999776482582, 0.00800000037997961, 0.00800000037997961, 0.010999999940395355, 0.008999999612569809, 0.008999999612569809, 0.012000000104308128, 0.006000000052154064, 0.007000000216066837, 0.00800000037997961, 0.00800000037997961, 0.006000000052154064, 0.008999999612569809, 0.008999999612569809, 0.008999999612569809, 0.007000000216066837, 0.00800000037997961, 0.00800000037997961, 0.007000000216066837, 0.007000000216066837, 0.00800000037997961, 0.009999999776482582, 0.006000000052154064, 0.008999999612569809, 0.006000000052154064, 0.013000000268220901, 0.00800000037997961, 0.010999999940395355, 0.017000000923871994, 0.007000000216066837, 0.009999999776482582]
+MODULE3_50Y_MERGED seed=3 merged_by_year=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+MODULE3_50Y seed=4 years=50 pop=1000 elapsed=16.37s initial_std=0.1549 final_std=0.2627 (final generation, after all replacements) final_merged=8 final_dominant=0.007 max_dominant=0.376 years_over90=0 mean_f_year y1=0.3687 y10=0.5346 y25=0.5396 y50=0.5396 backflow_years=[] hero_max_years_above=16
+MODULE3_50Y_DOMINANT seed=4 dominant_by_year=[0.37599998712539673, 0.30799999833106995, 0.24699999392032623, 0.19200000166893005, 0.164000004529953, 0.11599999666213989, 0.09600000083446503, 0.057999998331069946, 0.04399999976158142, 0.03700000047683716, 0.032999999821186066, 0.035999998450279236, 0.026000000536441803, 0.02199999988079071, 0.027000000700354576, 0.019999999552965164, 0.017999999225139618, 0.014000000432133675, 0.01899999938905239, 0.017999999225139618, 0.014000000432133675, 0.009999999776482582, 0.012000000104308128, 0.014999999664723873, 0.010999999940395355, 0.009999999776482582, 0.014999999664723873, 0.010999999940395355, 0.010999999940395355, 0.00800000037997961, 0.010999999940395355, 0.00800000037997961, 0.008999999612569809, 0.00800000037997961, 0.007000000216066837, 0.008999999612569809, 0.008999999612569809, 0.00800000037997961, 0.008999999612569809, 0.00800000037997961, 0.008999999612569809, 0.013000000268220901, 0.010999999940395355, 0.010999999940395355, 0.008999999612569809, 0.010999999940395355, 0.008999999612569809, 0.008999999612569809, 0.010999999940395355, 0.008999999612569809]
+MODULE3_50Y_MERGED seed=4 merged_by_year=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+MODULE3_50Y_ALL seeds=0..5 years=50 total_elapsed=82.94s (no crash, all finite)
+ok
+test stage4_backflow_paired_gate ... backflow-mech seed=0: mean_Rprime A=0.5544 B=0.5318 dRprime=-0.0226 mean_Noveltyprime A=0.9540 B=0.9709 dNovelty=+0.0169 dF_year=-0.0040
+backflow seed=0: A=0.5340 B=0.5300 C=0.5317 D=0.5333 B-A=-0.0074 B-C=-0.0032 B-D=-0.0062 D-A=-0.0012 nonhero_B-A=-0.0112 novelty_share=-0.424 triggers_B=18 injected_B=269 (plan [0, 0, 49, 49, 49, 24, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9900 brake_years_B=5 final_std A=0.2467 B=0.2473 final_dom A=0.0430 B=0.0240 emergency_B=[]
+backflow-mech seed=1: mean_Rprime A=0.5497 B=0.5432 dRprime=-0.0065 mean_Noveltyprime A=0.9532 B=0.9644 dNovelty=+0.0112 dF_year=-0.0005
+backflow seed=1: A=0.5327 B=0.5322 C=0.5314 D=0.5338 B-A=-0.0009 B-C=+0.0016 B-D=-0.0030 D-A=+0.0021 nonhero_B-A=-0.0038 novelty_share=-2.242 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2482 B=0.2410 final_dom A=0.0480 B=0.0200 emergency_B=[]
+backflow-mech seed=2: mean_Rprime A=0.5469 B=0.5366 dRprime=-0.0103 mean_Noveltyprime A=0.9554 B=0.9599 dNovelty=+0.0044 dF_year=-0.0021
+backflow seed=2: A=0.5323 B=0.5301 C=0.5289 D=0.5334 B-A=-0.0040 B-C=+0.0024 B-D=-0.0061 D-A=+0.0021 nonhero_B-A=-0.0065 novelty_share=-0.209 triggers_B=18 injected_B=269 (plan [0, 0, 49, 49, 49, 24, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9910 brake_years_B=5 final_std A=0.2404 B=0.2411 final_dom A=0.1290 B=0.0260 emergency_B=[]
+backflow-mech seed=3: mean_Rprime A=0.5510 B=0.5383 dRprime=-0.0127 mean_Noveltyprime A=0.9452 B=0.9652 dNovelty=+0.0199 dF_year=-0.0012
+backflow seed=3: A=0.5323 B=0.5311 C=0.5312 D=0.5335 B-A=-0.0022 B-C=-0.0002 B-D=-0.0046 D-A=+0.0024 nonhero_B-A=-0.0059 novelty_share=-1.682 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2592 B=0.2557 final_dom A=0.0540 B=0.0250 emergency_B=[]
+backflow-mech seed=4: mean_Rprime A=0.5544 B=0.5441 dRprime=-0.0103 mean_Noveltyprime A=0.9578 B=0.9617 dNovelty=+0.0039 dF_year=-0.0022
+backflow seed=4: A=0.5344 B=0.5322 C=0.5306 D=0.5337 B-A=-0.0041 B-C=+0.0030 B-D=-0.0028 D-A=-0.0013 nonhero_B-A=-0.0069 novelty_share=-0.179 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2483 B=0.2302 final_dom A=0.0160 B=0.0170 emergency_B=[]
+回流 B−A（真实回流计划+年结真实输入）: mean=-0.0037 95% CI=[-0.0068, -0.0007] n=5 gate下界>0.0000 （未通过）
+回流 B−C（英雄基因净效应，N2）: mean=0.0007 95% CI=[-0.0024, 0.0038] n=5 gate下界>0.0000 （未通过）
+回流 B−D（淘汰效应，N3）: mean=-0.0045 95% CI=[-0.0066, -0.0025] n=5 gate下界>0.0000 （未通过）
+回流 D−A（随机替换下的英雄基因效应）: mean=0.0008 95% CI=[-0.0016, 0.0032] n=5 gate下界>0.0000 （未通过）
+回流 B−A（非英雄人口，N6）: mean=-0.0069 95% CI=[-0.0103, -0.0035] n=5 gate下界>0.0000 （未通过）
+R2-T: T1_trigger_seeds=5/5 T2_trigger_hero_years=75 T3_distinct_heroes=7 T4_distinct_species=6 T5_min_trigger_species_size=51 T6_total_injected=1198 T7_diversity_nonregression=false | N5_novelty_share_mean=-0.947 (per-seed [-0.42399903190846777, -2.241535038554089, -0.20896062513010283, -1.6822787720293326, -0.17941074239116006]) N6_nonhero_mean=-0.0069 vs full_mean=-0.0037 diff=0.0031 N8_max_lineage_share=1.0000 brake_years_total=28
+R2-VERDICT gate_B-A_lower_bound=false (mean -0.0037) T1-T7=false N2_sham=false (B-C mean 0.0007 ci_low -0.0024) N3_culling_share=NaN ok=false N6_nonhero=false (diff 0.0031) N8_max_share=1.0000 ok=false N5_novelty_share_mean=-0.947
+
+thread 'stage4_backflow_paired_gate' (3125811) panicked at crates/deepsim-app/tests/stage4_gates.rs:1430:5:
+backflow gate (blueprint §4.7: 95% CI lower bound > 0%) must pass, B-A=[-0.007444879591113818, -0.0009410603082714225, -0.003996316856266545, -0.002226663707998825, -0.004080061309832429]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test stage4_diversity_10y_gate ... 10y gate seed=0: initial_std=0.1596 final_std=0.2467 improvement=0.5457 merged=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8] dominant=[0.7739999890327454, 0.531000018119812, 0.4059999883174896, 0.32199999690055847, 0.24400000274181366, 0.20499999821186066, 0.1509999930858612, 0.11900000274181366, 0.07500000298023224, 0.061000000685453415] mean_f_year=[0.36959407, 0.5188068, 0.5216315, 0.5266425, 0.52842003, 0.534141, 0.5345567, 0.537133, 0.5381496, 0.53900146] final_merged=8 final_dominant=0.0430
+10y gate seed=1: initial_std=0.1592 final_std=0.2482 improvement=0.5589 merged=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8] dominant=[0.6940000057220459, 0.4690000116825104, 0.3490000069141388, 0.2709999978542328, 0.20800000429153442, 0.1589999943971634, 0.10000000149011612, 0.06700000166893005, 0.07100000232458115, 0.04500000178813934] mean_f_year=[0.3695968, 0.5224768, 0.52302986, 0.52483475, 0.525955, 0.5342861, 0.53527915, 0.53651863, 0.5355199, 0.53680664] final_merged=8 final_dominant=0.0480
+10y gate seed=2: initial_std=0.1584 final_std=0.2404 improvement=0.5173 merged=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8] dominant=[0.9570000171661377, 0.8379999995231628, 0.7599999904632568, 0.6290000081062317, 0.48100000619888306, 0.36000001430511475, 0.257999986410141, 0.21199999749660492, 0.14399999380111694, 0.12600000202655792] mean_f_year=[0.36962134, 0.51923233, 0.5203588, 0.5250558, 0.532101, 0.5284951, 0.5324349, 0.5367126, 0.5346497, 0.53635126] final_merged=8 final_dominant=0.1290
+10y gate seed=3: initial_std=0.1570 final_std=0.2592 improvement=0.6515 merged=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8] dominant=[0.6690000295639038, 0.41100001335144043, 0.3610000014305115, 0.3109999895095825, 0.23399999737739563, 0.19599999487400055, 0.15199999511241913, 0.10599999874830246, 0.0729999989271164, 0.054999999701976776] mean_f_year=[0.36845744, 0.5161332, 0.5239406, 0.52365774, 0.5264428, 0.53137195, 0.5323872, 0.5369243, 0.535801, 0.5393081] final_merged=8 final_dominant=0.0540
+10y gate seed=4: initial_std=0.1581 final_std=0.2483 improvement=0.5706 merged=[8, 8, 8, 8, 8, 8, 8, 8, 8, 8] dominant=[0.3869999945163727, 0.19200000166893005, 0.1469999998807907, 0.10999999940395355, 0.06199999898672104, 0.052000001072883606, 0.028999999165534973, 0.03799999877810478, 0.026000000536441803, 0.017999999225139618] mean_f_year=[0.3699805, 0.52012336, 0.52622736, 0.5302177, 0.52958256, 0.53331596, 0.53607047, 0.5336875, 0.53863823, 0.53907573] final_merged=8 final_dominant=0.0160
+10年性格标准差提升: mean=0.5688 95% CI=[0.5063, 0.6313] n=5 gate下界>0.1500 （通过）
+ok
+test stage4_diversity_harness_runs_with_explicit_delta ... diversity harness (delta=1.08, pop=500, 3y): std=[0.15786617160569885, 0.18461165609572347, 0.1949514427651163] merged=[8, 8, 8] dominant=[0.878000020980835, 0.6600000262260437, 0.5339999794960022]
+性格标准差提升（合成示例）: mean=0.2100 95% CI=[0.1904, 0.2296] n=5 gate下界>0.1500 （通过但未达均值目标）
+ok
+test stage4_diversity_novelty_only_diagnostic ... novelty-only seed=0: initial_std=0.1596 final_std=0.2606 improvement=0.6327
+novelty-only seed=1: initial_std=0.1592 final_std=0.2634 improvement=0.6544
+novelty-only seed=2: initial_std=0.1584 final_std=0.2550 improvement=0.6091
+novelty-only seed=3: initial_std=0.1570 final_std=0.2705 improvement=0.7232
+novelty-only seed=4: initial_std=0.1581 final_std=0.2668 improvement=0.6876
+10年性格标准差提升（新颖度-only诊断）: mean=0.6614 95% CI=[0.6055, 0.7173] n=5 gate下界>0.1500 （通过）
+ok
+test stage4_dominant_monitoring_2000 ... dominant-2000 seed=0 yearly=[0.754, 0.4985, 0.4045, 0.312, 0.233, 0.186, 0.119, 0.088, 0.074, 0.063] emergency=false max=0.7540 years_above_90=0
+dominant-2000 seed=1 yearly=[0.7245, 0.472, 0.3695, 0.288, 0.2075, 0.1605, 0.105, 0.0715, 0.062, 0.035] emergency=false max=0.7245 years_above_90=0
+dominant-2000 seed=2 yearly=[0.714, 0.4675, 0.382, 0.3015, 0.2165, 0.1685, 0.119, 0.089, 0.064, 0.046] emergency=false max=0.7140 years_above_90=0
+dominant-2000 seed=3 yearly=[0.5375, 0.3055, 0.278, 0.2585, 0.191, 0.149, 0.1045, 0.0855, 0.0665, 0.063] emergency=false max=0.5375 years_above_90=0
+dominant-2000 seed=4 yearly=[0.5245, 0.29, 0.2285, 0.193, 0.1485, 0.118, 0.087, 0.071, 0.052, 0.048] emergency=false max=0.5245 years_above_90=0
+ok
+test stage4_dream_control_harness_template ... 做梦对照成功率提升（合成示例）: mean=0.0980 95% CI=[0.0726, 0.1234] n=5 gate下界>0.0000 （通过但未达均值目标）
+ok
+test stage4_hero_lifecycle_death_and_inheritance ... hero lifecycle: 50y deaths=[(50, 0), (50, 1), (50, 2), (50, 3), (50, 4), (50, 5), (50, 6), (50, 7)] years_above_end_50y=[0, 0, 0, 0, 0, 0, 0, 0] 10y deaths=[]
+ok
+test stage4_reflux_harness_mechanics ... 回流下一代适应度提升（合成示例）: mean=0.0700 95% CI=[0.0504, 0.0896] n=5 gate下界>0.0000 （通过）
+ok
+
+failures:
+
+failures:
+    stage4_backflow_paired_gate
+
+test result: FAILED. 11 passed; 1 failed; 6 ignored; 0 measured; 0 filtered out; finished in 196.77s
+
+error: test failed, to rerun pass `-p deepsim-app --test stage4_gates`

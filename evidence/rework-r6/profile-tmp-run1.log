@@ -1,0 +1,12 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.09s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+R6_PROFILE_TMP agents=1000 raw_species=68 assign_ms=[1.325477, 1.3327280000000001, 1.361731] median=1.333 species_report_ms=[1.050835, 1.065267, 1.092408] median=1.065
+R6_PROFILE_TMP agents=10000 raw_species=215 assign_ms=[19.485286000000002, 19.869431, 34.023694] median=19.869 species_report_ms=[10.251411000000001, 17.603534, 39.468488] median=17.604
+R6_PROFILE_TMP agents=50000 raw_species=493 assign_ms=[148.554959, 176.672076, 176.685256] median=176.672 species_report_ms=[53.446976, 78.211558, 79.568612] median=78.212
+test r6_profile_tmp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.98s
+

@@ -51,6 +51,34 @@ impl Genome {
         }
         sum.sqrt()
     }
+
+    /// 平方距离（带提前退出；R-6 C-1c，仅用于物种划分的阈值比较）。
+    /// 直接读 `p`/`r` 字段，不经过 `as_array` 的两次 24 维拷贝；累加
+    /// 部分和一旦超过 `limit_sq` 即停止并返回当前部分和——其余项均为
+    /// 平方（≥0），最终平方和必 > `limit_sq`，故比较结果与完整计算
+    /// 一致。未超阈值时完整累加的顺序与 `distance()` 相同（P 在前、
+    /// R 在后，维内升序），平方和逐位相同。唯一边界风险：`sqrt(sum) ≤ δ_t`
+    /// 与 `sum ≤ fl(δ_t²)` 在 f32 下仅当 `sum` 落在阈值附近约 1 ULP
+    /// 窗口内才可能翻转；由 golden 测试（`r6_golden_assign_species_bit_exact`）
+    /// 把关，任一 fixture 有差异即去掉平方比较。
+    pub fn distance_sq_early(&self, other: &Self, limit_sq: f32) -> f32 {
+        let mut sum = 0.0f32;
+        for d in 0..8 {
+            let diff = self.p[d] - other.p[d];
+            sum += diff * diff;
+            if sum > limit_sq {
+                return sum;
+            }
+        }
+        for d in 0..16 {
+            let diff = self.r[d] - other.r[d];
+            sum += diff * diff;
+            if sum > limit_sq {
+                return sum;
+            }
+        }
+        sum
+    }
 }
 
 impl Default for Genome {
@@ -94,6 +122,20 @@ pub const BACKFLOW_FRACTION_OF_BIRTHS: f32 = 0.05;
 pub const BACKFLOW_PER_HERO_MAX: usize = 10;
 /// 回流基因的 `F_adj ×1.5`（适应度加成，§5.4）。
 pub const BACKFLOW_FITNESS_BOOST: f32 = 1.5;
+/// 回流触发（R-2 研究 b4，2026-12-17，蓝图 §5.4）：种内排名触发。
+/// 触发统计量是英雄 `F_life` 在本物种内的排名（`F_life` 降序、并列按 id
+/// 升序），不是全人口 `f_adj`。英雄连续 3 年位列本物种前 25%
+/// （排名 < ceil(规模/4)）才触发。守卫：物种规模 < 10 时不计入——
+/// 规模 1 的英雄恒为其物种第 1 名，否则自动触发；小物种的“前 25%”
+/// 也无鉴别力（研究 §6.2 的 T5 验收：触发英雄所在物种规模 ≥10 人）。
+pub const BACKFLOW_TRIGGER_MIN_SPECIES_SIZE: usize = 10;
+/// 英雄父本池上限：≤20 人（方向 4 §5.1/§5.2，与 `BACKFLOW_POOL_MAX`
+/// 同值；池子是回流通道 A 的常驻实现，触发计划是其上的优先分配）。
+pub const HERO_SIRE_POOL_MAX: usize = 20;
+/// 血统占比警戒线（方向 4 §5.2）：任一英雄血统占比 >25% 时下一年
+/// 回流配额减半；>40% 时暂停回流一年。
+pub const LINEAGE_SHARE_HALVE: f32 = 0.25;
+pub const LINEAGE_SHARE_PAUSE: f32 = 0.40;
 /// 英雄生命周期（R-2 重修，蓝图 §5.4 裁决补充）：英雄身份按个体持续，
 /// 不随年度整批换代清掉。
 /// - 奠基年龄 20 岁（成年；§5.3 繁殖年龄 18–35 岁，英雄须为成年人）；
@@ -261,7 +303,10 @@ pub struct FitnessInput {
     pub relations: f32,
     /// 声望（/100）。
     pub prestige: f32,
-    /// 与物种代表的基因距离 δ（Novelty′ = min(δ/δ_t, 1)）。
+    /// 与新颖度参考点的基因距离 δ（Novelty′ = min(δ/δ_t, 1)）。
+    /// A2（R-1 研究推荐方案，2026-12-17）：参考点是冻结的第 0 年人口
+    /// 质心 C_0，与物种代表脱钩；旧口径（与本物种代表的距离）是自限的，
+    /// 已证伪为多样性 gate 的瓶颈（见蓝图 §5.2 勘误）。
     pub novelty_distance: f32,
 }
 
@@ -274,8 +319,10 @@ pub fn f_year(input: &FitnessInput) -> f32 {
 
 /// `F_year` 权重向量（§5.2）。冻结默认见 `FROZEN`；R-1 重修时新颖度
 /// 权重可标定（其余五项按比例缩放、总和保持 1.10，见 `with_novelty`）。
-/// 新颖度定义本身（与本物种代表的距离，`Novelty′ = min(δ/δ_t, 1)`）不随
-/// 权重改变——不要改回阶段 3 的全员共用 `genomes[0]` 口径。
+/// 新颖度定义本身（与冻结始祖质心 C_0 的距离，`Novelty′ = min(δ/δ_t, 1)`，
+/// A2，2026-12-17）不随权重改变；旧口径（与本物种代表的距离）是自限的，
+/// 调权重已被证伪（见蓝图 §5.2 勘误），不要改回阶段 3 的全员共用
+/// `genomes[0]` 口径（那是 A1 对照，不是采纳方案）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FYearWeights {
     /// 生存权重（冻结 0.30）。
@@ -320,6 +367,46 @@ impl FYearWeights {
             novelty: w_n,
         }
     }
+}
+
+/// 始祖质心 `C_0`：奠基世代人口的逐维均值（24 维，96 B）。R-1 研究
+/// 推荐方案 A2（2026-12-17）：新颖度参考系改为冻结的第 0 年人口质心，
+/// 与物种代表脱钩。空人口时返回默认基因组（全 0.5）。
+pub fn founder_centroid(genomes: &[Genome]) -> Genome {
+    if genomes.is_empty() {
+        return Genome::default();
+    }
+    let n = genomes.len() as f32;
+    let mut sum = [0.0f32; 24];
+    for g in genomes {
+        for (i, v) in g.as_array().iter().enumerate() {
+            sum[i] += *v;
+        }
+    }
+    for v in sum.iter_mut() {
+        *v /= n;
+    }
+    Genome::from_array(sum)
+}
+
+/// A2 新颖度距离：个体基因与冻结始祖质心 `C_0` 的欧氏距离
+///（`Novelty′ = min(δ/δ_t, 1)`，δ_t = 1.08 不变）。纯函数，便于测试。
+pub fn novelty_distance_founder_centroid(genome: &Genome, centroid: &Genome) -> f32 {
+    genome.distance(centroid)
+}
+
+/// `F_year` 六项归一化分量（与 `f_year_weighted` 同款归一化）：
+/// `[S′, R′, W′, So′, P′, Novelty′]`，供回流 N5 分解用
+/// （`ΔF_year = Σ w_i·Δ分量_i`，新颖度占比 = `w_n·ΔNovelty′ / ΔF_year`）。
+pub fn f_year_components(input: &FitnessInput) -> [f32; 6] {
+    [
+        (input.survival_days / 365.0).clamp(0.0, 1.0),
+        (input.children / 2.0).clamp(0.0, 1.0),
+        ((input.wealth.max(0.0) + 1.0).log10() / 6.0).clamp(0.0, 1.0),
+        (input.relations / 10.0).clamp(0.0, 1.0),
+        (input.prestige / 100.0).clamp(0.0, 1.0),
+        (input.novelty_distance / SPECIES_DELTA_T).clamp(0.0, 1.0),
+    ]
 }
 
 /// 带权重向量的 `F_year`（R-1 标定扫描用；`f_year` = 本函数 + `FROZEN`）。
@@ -416,12 +503,39 @@ pub fn tournament_select(fitness: &[f32], rng: &mut SimRng) -> usize {
     best
 }
 
+/// 带排除集的锦标赛选择（R-2 D2 配额执行用）：抽中被排除者时重试
+/// （最多 8 次），仍失败时退化为全人口适应度最高的未排除者（确定性
+/// 扫描，并列取最小 id）。调用方用它在回流配额耗尽后阻止池成员再中选；
+/// 抽取次数可能多于 `tournament_select`，但顺序写死、确定。
+/// 调用方须保证至少有一人未排除（池子 ≤20 人，人口 ≥100 人时恒成立）。
+pub fn tournament_select_excluding(fitness: &[f32], rng: &mut SimRng, excluded: &[bool]) -> usize {
+    debug_assert_eq!(fitness.len(), excluded.len());
+    for _ in 0..8 {
+        let w = tournament_select(fitness, rng);
+        if !excluded[w] {
+            return w;
+        }
+    }
+    let mut best: Option<(usize, f32)> = None;
+    for (i, &f) in fitness.iter().enumerate() {
+        if excluded[i] {
+            continue;
+        }
+        if best.map_or(true, |(_, bf)| f > bf) {
+            best = Some((i, f));
+        }
+    }
+    best.map(|(i, _)| i).unwrap_or(0)
+}
+
 /// 基因重组 + 变异：新生儿基因 = 父母基因重组 + 变异（§5.3）。
 /// 抽取顺序写死（遗传流）：先 1 次掷币定交叉方式（<0.5 单点交叉、否则均匀
 /// 交叉），均匀交叉时每维 1 次掷币选父本；再每维 1 次掷币定是否变异
-/// （p=0.05），变异时再 1 次抽变异量（均匀 [−0.1, +0.1]，钳制 [0,1]）。
+/// （p=`p_mut`），变异时再 1 次抽变异量（均匀 [−0.1, +0.1]，钳制 [0,1]）。
 /// 交叉概率 p_cross=0.8：掷币 ≥0.8 时不交叉，直接取父本 A（变异照做）。
-pub fn recombine(a: &Genome, b: &Genome, rng: &mut SimRng) -> Genome {
+/// `p_mut` 由调用方传入：正常为 `P_MUT`（0.05）；多样性紧急机制响应
+/// （U-1）时调用方传 `2 × P_MUT`（变异率翻倍，方向 4 §7.3）。
+pub fn recombine_with_mutation(a: &Genome, b: &Genome, rng: &mut SimRng, p_mut: f64) -> Genome {
     let av = a.as_array();
     let bv = b.as_array();
     let mut child = [0.0f32; 24];
@@ -443,12 +557,17 @@ pub fn recombine(a: &Genome, b: &Genome, rng: &mut SimRng) -> Genome {
         child.copy_from_slice(&av);
     }
     for v in child.iter_mut() {
-        if rng.next_f64() < P_MUT {
+        if rng.next_f64() < p_mut {
             let delta = (rng.next_f64() as f32 - 0.5) * 0.2;
             *v = (*v + delta).clamp(0.0, 1.0);
         }
     }
     Genome::from_array(child)
+}
+
+/// 基因重组 + 变异（`p_mut = P_MUT`，见 `recombine_with_mutation`）。
+pub fn recombine(a: &Genome, b: &Genome, rng: &mut SimRng) -> Genome {
+    recombine_with_mutation(a, b, rng, P_MUT)
 }
 
 // ---------------------------------------------------------------------------
@@ -462,10 +581,12 @@ pub fn recombine(a: &Genome, b: &Genome, rng: &mut SimRng) -> Genome {
 pub fn assign_species(genomes: &[Genome]) -> Vec<usize> {
     let mut representatives: Vec<Genome> = Vec::new();
     let mut out = Vec::with_capacity(genomes.len());
+    // R-6 C-1c：平方比较跳过 sqrt + 提前退出（见 `distance_sq_early`）。
+    let limit_sq = SPECIES_DELTA_T * SPECIES_DELTA_T;
     for g in genomes {
         let mut found = None;
         for (i, rep) in representatives.iter().enumerate() {
-            if g.distance(rep) <= SPECIES_DELTA_T {
+            if g.distance_sq_early(rep, limit_sq) <= limit_sq {
                 found = Some(i);
                 break;
             }
@@ -500,6 +621,70 @@ pub struct SpeciesReport {
     pub sizes: Vec<usize>,
 }
 
+/// 并行 map（R-6 ①层）：把 `n` 个下标按 `CHUNK` 分块，用
+/// `available_parallelism` 个线程并行计算 `f(i)`，结果按下标顺序拼接。
+/// 位精确：每个元素独立计算、同一公式、同一求和顺序，与串行逐元素
+/// 计算逐位相同；不跨元素归约、不改 RNG 抽取顺序。线程数取核心数
+/// （本机 4），每线程内部再按 `CHUNK` 分块处理（缓存局部性）；
+/// `n` 很小时退化为串行（线程开销不值得）。
+const PAR_CHUNK: usize = 1024;
+
+fn par_map_chunks<T: Send, F: Fn(usize) -> T + Sync + Send>(n: usize, f: F) -> Vec<T> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let threads = std::thread::available_parallelism()
+        .map(|v| v.get())
+        .unwrap_or(4)
+        .min(n.max(1));
+    if threads <= 1 || n < PAR_CHUNK {
+        return (0..n).map(&f).collect();
+    }
+    let per_thread = n.div_ceil(threads);
+    std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(threads);
+        for t in 0..threads {
+            let start = t * per_thread;
+            let end = ((t + 1) * per_thread).min(n);
+            if start >= end {
+                break;
+            }
+            let start = start;
+            let end = end;
+            let f = &f;
+            handles.push(s.spawn(move || {
+                let mut out = Vec::with_capacity(end - start);
+                let mut i = start;
+                while i < end {
+                    let chunk_end = (i + PAR_CHUNK).min(end);
+                    while i < chunk_end {
+                        out.push(f(i));
+                        i += 1;
+                    }
+                }
+                out
+            }));
+        }
+        let mut out = Vec::with_capacity(n);
+        for h in handles {
+            out.extend(h.join().expect("par_map worker panicked"));
+        }
+        out
+    })
+}
+
+/// 基因第 d 维的值（0..8 为性格 P，8..24 为规则 R；R-6 C-1a）。
+/// 直接读字段，不经过 `as_array` 的 24 维拷贝；返回值与
+/// `as_array()[d]` 逐位相同。
+#[inline]
+fn gene_dim(g: &Genome, d: usize) -> f32 {
+    if d < 8 {
+        g.p[d]
+    } else {
+        g.r[d - 8]
+    }
+}
+
 pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport {
     let n = genomes.len();
     if n == 0 {
@@ -532,48 +717,67 @@ pub fn species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport
         merged -= 1;
     }
     let dominant = *merged_sizes.iter().max().unwrap_or(&0) as f32 / n as f32;
-    // Qst：24 维均值。
-    let arrays: Vec<[f32; 24]> = genomes.iter().map(Genome::as_array).collect();
+    // Qst：24 维均值。R-6 C-1a 物种预分组：一次 O(N) 计数排序把成员下标
+    // 按物种分组（CSR 式，组内下标升序），均值/组内方差两遍循环改为遍历
+    // `grouped[offsets[s]..offsets[s+1]]`。旧实现每（维，物种）做一次
+    // 全人口过滤扫描 + 一次 Vec 分配（24×S×N，50k 口径约 5.9 亿次过滤
+    // 迭代，单次约 20.6 s）；新实现 Qst 为 O(24·N)，删掉 11,784 次 Vec
+    // 分配与 `as_array` 全量拷贝（4.8 MB）。位精确：组内成员仍按下标
+    // 升序遍历，每维的求和顺序与旧实现逐位相同，故 `qst`、`sizes`、
+    // `dominant_share` 全部逐位不变（golden 测试把关）。
+    let mut counts = vec![0usize; raw];
+    for &s in assignment {
+        counts[s] += 1;
+    }
+    let mut offsets = vec![0usize; raw + 1];
+    for s in 0..raw {
+        offsets[s + 1] = offsets[s] + counts[s];
+    }
+    let mut grouped = vec![0usize; n];
+    let mut cursor = offsets[..raw].to_vec();
+    for (i, &s) in assignment.iter().enumerate() {
+        grouped[cursor[s]] = i;
+        cursor[s] += 1;
+    }
+    // 总均值：每维按人口下标升序求和，与旧实现（`arrays[i][d]` 升序）一致。
     let mut total_mean = [0.0f32; 24];
-    for a in &arrays {
+    for g in genomes {
         for d in 0..24 {
-            total_mean[d] += a[d];
+            total_mean[d] += gene_dim(g, d);
         }
     }
     for d in 0..24 {
         total_mean[d] /= n as f32;
     }
-    let mut qst_sum = 0.0f32;
-    for d in 0..24 {
+    // Qst：24 维均值。R-6 ①层：24 维并行（`par_map_chunks`，每维独立、
+    // 维内求和顺序不变），24 个分维 Qst 再按维号升序求和——与串行
+    // `qst_sum` 逐位相同（golden 测试把关）。
+    let qst_dims: Vec<f32> = par_map_chunks(24, |d| {
         let mut vb = 0.0f32;
         let mut vw = 0.0f32;
         for s in 0..raw {
-            let members: Vec<usize> = assignment
-                .iter()
-                .enumerate()
-                .filter(|(_, &a)| a == s)
-                .map(|(i, _)| i)
-                .collect();
+            let members = &grouped[offsets[s]..offsets[s + 1]];
             if members.is_empty() {
                 continue;
             }
             let mut mean = 0.0f32;
-            for &i in &members {
-                mean += arrays[i][d];
+            for &i in members {
+                mean += gene_dim(&genomes[i], d);
             }
             mean /= members.len() as f32;
             let w = members.len() as f32 / n as f32;
             vb += w * (mean - total_mean[d]) * (mean - total_mean[d]);
             let mut within = 0.0f32;
-            for &i in &members {
-                let diff = arrays[i][d] - mean;
+            for &i in members {
+                let diff = gene_dim(&genomes[i], d) - mean;
                 within += diff * diff;
             }
             vw += w * within / members.len() as f32;
         }
         let denom = vb + vw;
-        qst_sum += if denom > 0.0 { vb / denom } else { 0.0 };
-    }
+        if denom > 0.0 { vb / denom } else { 0.0 }
+    });
+    let qst_sum: f32 = qst_dims.iter().sum();
     SpeciesReport {
         species_raw: raw,
         species_merged: merged,
@@ -602,39 +806,307 @@ pub fn diversity_emergency(dominant_share_history: &[f32]) -> bool {
 // 遗传回流（§5.4，通道 A，唯一）
 // ---------------------------------------------------------------------------
 
-/// 回流候选英雄：`f_adj`（已含物种内共享）与连续高于种群均值 +1σ 的年数。
+/// 合并后物种划分（与 `species_report` 的计数合并同款语义）：
+/// 反复把最小物种并入代表距离最近的另一物种，直至 ≤ `SPECIES_MAX`。
+/// 返回每人的合并后物种下标（0..merged，连续编号）。
+/// 用途：跨物种英雄选拔与父本池的“每合并物种至少一席”分组；
+/// 计数（原始/合并物种数、主导占比、Qst）仍以 `species_report` 为准，
+/// 本函数只给分组，不改报告口径。
+pub fn merge_species_assignment(genomes: &[Genome], assignment: &[usize]) -> Vec<usize> {
+    let raw = assignment.iter().copied().max().map_or(0, |m| m + 1);
+    if raw <= SPECIES_MAX {
+        return assignment.to_vec();
+    }
+    // 每原始物种的代表 = 该物种第一个/最小 id 成员（§5.1）。
+    let mut reps: Vec<Option<Genome>> = vec![None; raw];
+    for (i, &a) in assignment.iter().enumerate() {
+        if reps[a].is_none() {
+            reps[a] = Some(genomes[i]);
+        }
+    }
+    let reps: Vec<Genome> = reps.into_iter().map(|o| o.unwrap_or_default()).collect();
+    // group[g] = 该原始物种当前所属的组（组长即组 id）；sizes 为组人数。
+    let mut group: Vec<usize> = (0..raw).collect();
+    let mut sizes = vec![0usize; raw];
+    for &a in assignment {
+        sizes[a] += 1;
+    }
+    let mut alive = raw;
+    while alive > SPECIES_MAX {
+        // 最小存活组（并列取最小下标）。
+        let mut smallest: Option<(usize, usize)> = None;
+        for g in 0..raw {
+            if group[g] == g && sizes[g] > 0 && smallest.map_or(true, |(_, s)| sizes[g] < s) {
+                smallest = Some((g, sizes[g]));
+            }
+        }
+        let (idx, _) = smallest.expect("non-empty group must exist");
+        // 代表距离最近的另一存活组（并列取最小下标）。
+        let mut best: Option<(usize, f32)> = None;
+        for g in 0..raw {
+            if g != idx && group[g] == g && sizes[g] > 0 {
+                let d = reps[idx].distance(&reps[g]);
+                if best.map_or(true, |(_, bd)| d < bd) {
+                    best = Some((g, d));
+                }
+            }
+        }
+        let (dst, _) = best.expect("another group must exist");
+        sizes[dst] += sizes[idx];
+        sizes[idx] = 0;
+        group[idx] = dst;
+        alive -= 1;
+    }
+    // 组长重编号为 0..alive（按首次出现顺序）。
+    let mut remap: Vec<Option<usize>> = vec![None; raw];
+    let mut next = 0usize;
+    let mut out = Vec::with_capacity(assignment.len());
+    for &a in assignment {
+        let mut root = a;
+        while group[root] != root {
+            root = group[root];
+        }
+        let id = *remap[root].get_or_insert_with(|| {
+            let v = next;
+            next += 1;
+            v
+        });
+        out.push(id);
+    }
+    out
+}
+
+/// 种内排名（R-2 研究 b4）：每人在本物种内按 `F_life` 降序、并列按 id
+/// 升序的排名（0-based）与本物种规模。返回与 `f_lifes` 同序
+/// `(rank, species_size)`。纯函数（整数比较，确定性最干净）。
+pub fn backflow_trigger_ranks(f_lifes: &[f32], assignment: &[usize]) -> Vec<(usize, usize)> {
+    let n = f_lifes.len();
+    let raw = assignment.iter().copied().max().map_or(0, |m| m + 1);
+    let mut members: Vec<Vec<usize>> = vec![Vec::new(); raw];
+    for (i, &a) in assignment.iter().enumerate() {
+        if a < raw {
+            members[a].push(i);
+        }
+    }
+    // R-6 ①层：每物种的排序独立，并行（`par_map_chunks`，按物种分块），
+    // 各线程返回 (实体下标, (排名, 规模))，主线程按物种顺序写入——与
+    // 串行逐位相同（golden 测试把关；排序比较器含 id 平局决胜，全序，
+    // 故每物种内顺序唯一）。
+    let mut ranks = vec![(0usize, 0usize); n];
+    let per_species: Vec<Vec<(usize, (usize, usize))>> =
+        par_map_chunks(raw, |s| {
+            let mem = &members[s];
+            let mut order = mem.clone();
+            order.sort_by(|&a, &b| {
+                f_lifes[b]
+                    .partial_cmp(&f_lifes[a])
+                    .unwrap_or(core::cmp::Ordering::Equal)
+                    .then(a.cmp(&b))
+            });
+            order
+                .iter()
+                .enumerate()
+                .map(|(r, &i)| (i, (r, mem.len())))
+                .collect()
+        });
+    for species_ranks in per_species {
+        for (i, rank) in species_ranks {
+            ranks[i] = rank;
+        }
+    }
+    ranks
+}
+
+/// 种内排名触发判定（R-2 研究 b4）：排名 < ceil(规模/4)（即前 25%）
+/// 且规模 ≥ `BACKFLOW_TRIGGER_MIN_SPECIES_SIZE`（10 人）时计入。
+/// 规模 <10 时一律不计入（规模 1 的英雄恒为其物种第 1 名，须守卫）。
+pub fn backflow_trigger_rank_above(rank: usize, species_size: usize) -> bool {
+    if species_size < BACKFLOW_TRIGGER_MIN_SPECIES_SIZE {
+        return false;
+    }
+    let top_k = species_size.div_ceil(4);
+    rank < top_k
+}
+
+/// 跨物种英雄选拔（R-2 研究 A）：每合并物种取 `F_life` 最高者占一槽；
+/// 合并物种数 < `hero_count` 时剩余槽按全局 `F_life` 排名补齐。
+/// 返回英雄个体下标：先按合并物种下标升序（各物种的最优者），再按
+/// 全局排名补齐。并列一律按 id 升序（确定性顺序）。
+pub fn select_heroes_by_species(
+    f_lifes: &[f32],
+    merged_assignment: &[usize],
+    hero_count: usize,
+) -> Vec<usize> {
+    let n = f_lifes.len();
+    let merged = merged_assignment.iter().copied().max().map_or(0, |m| m + 1);
+    let mut best_per_species: Vec<Option<usize>> = vec![None; merged];
+    for i in 0..n {
+        let s = merged_assignment[i];
+        let better = match best_per_species[s] {
+            None => true,
+            Some(b) => f_lifes[i] > f_lifes[b] || (f_lifes[i] == f_lifes[b] && i < b),
+        };
+        if better {
+            best_per_species[s] = Some(i);
+        }
+    }
+    let mut out: Vec<usize> = best_per_species.into_iter().flatten().collect();
+    if out.len() < hero_count {
+        // 全局排名补齐（F_life 降序、并列 id 升序），跳过已选者。
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| {
+            f_lifes[b]
+                .partial_cmp(&f_lifes[a])
+                .unwrap_or(core::cmp::Ordering::Equal)
+                .then(a.cmp(&b))
+        });
+        for i in order {
+            if out.len() >= hero_count {
+                break;
+            }
+            if !out.contains(&i) {
+                out.push(i);
+            }
+        }
+    }
+    out.truncate(hero_count);
+    out
+}
+
+/// 英雄父本池（方向 4 §5.1/§5.2，R-2 研究 D2）：每合并物种取 `F_life`
+/// 最高者先进池，再按全局 `F_life` 排名补齐至 `pool_max`。
+/// 返回池成员下标，按 `F_life` 降序、并列按 id 升序——轮换顺序即此顺序。
+/// 池子是回流通道 A 的常驻实现：每年 `floor(0.05 × 出生数)` 个父本槽位
+/// 保留给池子成员（触发计划是其上的优先分配，共享同一 5% 上限）。
+pub fn select_hero_sire_pool(
+    f_lifes: &[f32],
+    merged_assignment: &[usize],
+    pool_max: usize,
+) -> Vec<usize> {
+    let mut pool = select_heroes_by_species(f_lifes, merged_assignment, pool_max);
+    pool.sort_by(|&a, &b| {
+        f_lifes[b]
+            .partial_cmp(&f_lifes[a])
+            .unwrap_or(core::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    pool
+}
+
+/// 血统占比（方向 4 §5.2）：`masks` 为每人的 u32 血统掩码
+/// （bit h = 含英雄 h 的血统，要求 hero_id < 32 且用 u32 运算）；
+/// 返回（任一英雄血统占比，逐英雄占比）。
+pub fn lineage_shares(masks: &[u32], hero_count: usize) -> (f32, Vec<f32>) {
+    let n = masks.len().max(1) as f32;
+    let mut per = vec![0.0f32; hero_count];
+    let mut any = 0usize;
+    for &m in masks {
+        if m != 0 {
+            any += 1;
+        }
+        for h in 0..hero_count {
+            if m & (1u32 << h) != 0 {
+                per[h] += 1.0;
+            }
+        }
+    }
+    for v in per.iter_mut() {
+        *v /= n;
+    }
+    (any as f32 / n, per)
+}
+
+/// 回流刹车（方向 4 §5.2 血统警戒线 + §7.3 U-1 紧急机制响应的配额部分）：
+/// 任一英雄血统占比 >40% → 暂停回流一年；>25% → 下一年回流配额减半；
+/// 否则正常。U-1 紧急机制本身（主导 >90% 持续 3 年）另由
+/// `diversity_emergency` 判定，响应（暂停回流 + 变异率翻倍 + 5% 外来
+/// 移民）见 `diversity_brake_response`。
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BackflowBrake {
+    /// 正常：配额不变。
+    Normal,
+    /// 配额减半（任一英雄血统占比 >25%）。
+    Halved,
+    /// 暂停回流一年（任一英雄血统占比 >40%，或 U-1 紧急机制触发）。
+    Paused,
+}
+
+/// 血统警戒线对应的刹车（输入为任一英雄血统占比的最大值）。
+pub fn backflow_brake(max_hero_share: f32) -> BackflowBrake {
+    if max_hero_share > LINEAGE_SHARE_PAUSE {
+        BackflowBrake::Paused
+    } else if max_hero_share > LINEAGE_SHARE_HALVE {
+        BackflowBrake::Halved
+    } else {
+        BackflowBrake::Normal
+    }
+}
+
+/// 多样性紧急机制响应（方向 4 §7.3，U-1）：紧急时（主导 >90% 持续 3 年）
+/// 三件套——暂停回流、变异率翻倍（`P_MUT × 2`）、引入 5% 外来移民。
+/// 返回（是否暂停回流，本年变异率，外来移民占比）。
+/// 非紧急时返回（不停，`P_MUT`，0）。
+pub fn diversity_brake_response(emergency: bool) -> (bool, f64, f32) {
+    if emergency {
+        (true, P_MUT * 2.0, 0.05)
+    } else {
+        (false, P_MUT, 0.0)
+    }
+}
+
+/// 回流候选英雄：`f_life`（排序键）与连续满足种内排名触发的年数。
+/// `f_adj` 保留作记录（计划返回值的 `×1.5` 加成仍按 `f_adj` 计，
+/// 见 `backflow_plan`）；触发判定本身不再读 `f_adj`。
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct HeroBackflowCandidate {
     pub hero_id: u32,
     pub f_adj: f32,
-    /// 连续高于种群均值 +1σ 的年数（≥3 年才触发回流，§5.4）。
-    pub years_above_mean_plus_sigma: u32,
+    /// 英雄本年 `F_life`（回流分配按 `F_life` 降序，R-2 研究 b4；
+    /// `f_adj` 因除以物种规模而系统性偏向小物种成员，不再作排序键）。
+    pub f_life: f32,
+    /// 连续满足种内排名触发（本物种前 25% 且物种规模 ≥10）的年数
+    /// （≥3 年才触发回流，§5.4；旧字段名
+    /// `years_above_mean_plus_sigma`，旧口径“高于种群均值 +1σ”
+    /// 已废止，见 R-2 研究 §4——`f_adj` 分布结构上不允许主导物种
+    /// 英雄触发，不存在可行的门槛值）。
+    pub years_above_trigger: u32,
 }
 
 /// 回流计划：每位英雄回流的后代数（按 hero_id 升序）。
 /// 上限链（§5.4）：回流池 ≤20 个英雄基因；每年回流 ≤5% 的出生数；
 /// 单个英雄每年 ≤10 个后代；回流基因的 `F_adj ×1.5`。
-/// 触发条件：连续 3 年高于种群均值 +1σ。分配：按 `F_adj` 降序（并列按
-/// hero_id 升序）依次分，每人封顶 10，总量封顶 `floor(0.05·births)`；
-/// 池子封顶 20 人（触发者超 20 时只取前 20）。
+/// 触发条件：连续 3 年满足种内排名触发（R-2 研究 b4）。
+/// 分配：按 `F_life` 降序（并列按 hero_id 升序）依次分，每人封顶 10，
+/// 总量封顶 `floor(0.05·births)`；池子封顶 20 人（触发者超 20 时只取前 20）。
+/// `total_cap` 为调用方算好的有效总量上限（刹车减半/暂停时传入；
+/// `None` 时取 `floor(0.05·births)`）。
 pub fn backflow_plan(
     candidates: &[HeroBackflowCandidate],
     births_this_year: usize,
 ) -> Vec<(u32, usize, f32)> {
+    backflow_plan_capped(candidates, births_this_year, None)
+}
+
+/// 带有效总量上限的回流计划（刹车用；见 `backflow_plan`）。
+pub fn backflow_plan_capped(
+    candidates: &[HeroBackflowCandidate],
+    births_this_year: usize,
+    total_cap: Option<usize>,
+) -> Vec<(u32, usize, f32)> {
     let mut eligible: Vec<&HeroBackflowCandidate> = candidates
         .iter()
-        .filter(|c| c.years_above_mean_plus_sigma >= 3)
+        .filter(|c| c.years_above_trigger >= 3)
         .collect();
-    // 按 F_adj 降序、hero_id 升序（确定性顺序）。
+    // 按 F_life 降序、hero_id 升序（确定性顺序）。
     eligible.sort_by(|a, b| {
-        b.f_adj
-            .partial_cmp(&a.f_adj)
+        b.f_life
+            .partial_cmp(&a.f_life)
             .unwrap_or(core::cmp::Ordering::Equal)
             .then(a.hero_id.cmp(&b.hero_id))
     });
     eligible.truncate(BACKFLOW_POOL_MAX);
-    let total_cap = ((births_this_year as f32) * BACKFLOW_FRACTION_OF_BIRTHS).floor() as usize;
-    let mut remaining = total_cap;
+    let default_cap = ((births_this_year as f32) * BACKFLOW_FRACTION_OF_BIRTHS).floor() as usize;
+    let mut remaining = total_cap.unwrap_or(default_cap);
     let mut out = Vec::new();
     for c in eligible {
         if remaining == 0 {
@@ -706,6 +1178,9 @@ pub struct YearEndReport {
 /// `F_year`（最旧在前）；`dominant_history` 为历年主导占比（最旧在前，
 /// 含本年）；`heroes` 为回流候选；`births` 为本年出生数。
 /// 不做出生/死亡的实体增删（结构变更走命令缓冲，由调用方在 tick 边界做）。
+/// 年结（R-2：`backflow_cap` 为调用方算好的回流总量上限——血统刹车
+/// 减半/暂停与 U-1 紧急暂停时传入；`None` 时取 `floor(0.05·births)`。
+/// `FullSim::genetics()` 传 `Some(cap)`；单元测试传 `None`，行为不变）。
 pub fn year_end(
     year: u32,
     genomes: &[Genome],
@@ -714,18 +1189,55 @@ pub fn year_end(
     dominant_share_history: &[f32],
     heroes: &[HeroBackflowCandidate],
     births: usize,
+    backflow_cap: Option<usize>,
 ) -> YearEndReport {
     debug_assert_eq!(genomes.len(), fitness_inputs.len());
+    let f_years: Vec<f32> = fitness_inputs.iter().map(f_year).collect();
+    let assignment = assign_species(genomes);
+    let species = species_report(genomes, &assignment);
+    year_end_with_report(
+        year,
+        genomes,
+        &f_years,
+        f_life_history,
+        dominant_share_history,
+        heroes,
+        births,
+        &assignment,
+        species,
+        backflow_cap,
+    )
+}
+
+/// 年结（带预计算结果；R-6 C-1b/C-1d）：与 `year_end` 完全相同，只是
+/// `f_years`、`assignment`、`species` 由调用方传入，不再重算。调用方
+/// （`FullSim::genetics()`）算这三项用的是同一批基因组、同一输入，
+/// 两次调用之间 `genomes` 未被写，故复用是精确复用，不是近似。
+/// `f_life` 历史 clone 保持现状（不做增量 `F_life` 递推——会改浮点
+/// 末位并可能翻转英雄触发判定，收益仅约 0.1–0.5%，不值得）。
+pub fn year_end_with_report(
+    year: u32,
+    genomes: &[Genome],
+    f_years: &[f32],
+    f_life_history: &[Vec<f32>],
+    dominant_share_history: &[f32],
+    heroes: &[HeroBackflowCandidate],
+    births: usize,
+    assignment: &[usize],
+    species: SpeciesReport,
+    backflow_cap: Option<usize>,
+) -> YearEndReport {
+    debug_assert_eq!(genomes.len(), f_years.len());
+    debug_assert_eq!(genomes.len(), assignment.len());
     let n = genomes.len();
-    let mut f_years = Vec::with_capacity(n);
-    let mut f_lifes = Vec::with_capacity(n);
-    for i in 0..n {
-        let fy = f_year(&fitness_inputs[i]);
-        f_years.push(fy);
+    // R-6 ①层：每人 F_life 独立，并行（`par_map_chunks`，按人分块）——
+    // 每人仍 clone 自身历史 + 追加本年值再 `f_life`，与串行逐位相同
+    // （golden 测试把关）。
+    let f_lifes: Vec<f32> = par_map_chunks(n, |i| {
         let mut hist = f_life_history.get(i).cloned().unwrap_or_default();
-        hist.push(fy);
-        f_lifes.push(f_life(&hist));
-    }
+        hist.push(f_years[i]);
+        f_life(&hist)
+    });
     let mean_f_year = if n == 0 {
         0.0
     } else {
@@ -736,8 +1248,8 @@ pub fn year_end(
     } else {
         f_lifes.iter().sum::<f32>() / n as f32
     };
-    let assignment = assign_species(genomes);
-    let species = species_report(genomes, &assignment);
+    // `assignment` 已由调用方传入的 `species` 体现（物种数、合并数、
+    // 主导占比、Qst 均由同一 assignment 算出）；此处只校验长度。
     YearEndReport {
         year,
         population: n,
@@ -745,7 +1257,7 @@ pub fn year_end(
         mean_f_life,
         species,
         diversity_emergency: diversity_emergency(dominant_share_history),
-        backflow: backflow_plan(heroes, births),
+        backflow: backflow_plan_capped(heroes, births, backflow_cap),
         births,
     }
 }
@@ -885,11 +1397,13 @@ mod tests {
     #[test]
     fn backflow_caps_pool_total_per_hero_and_boost() {
         // 25 位触发英雄、出生 1000 → 总量上限 50，每人上限 10，池子上限 20。
+        // 分配按 F_life 降序（R-2 研究 b4）：取 F_life 最高的 5 位（20..24）。
         let heroes: Vec<HeroBackflowCandidate> = (0..25)
             .map(|i| HeroBackflowCandidate {
                 hero_id: i,
                 f_adj: 1.0 + (i as f32) * 0.01,
-                years_above_mean_plus_sigma: 3,
+                f_life: 1.0 + (i as f32) * 0.01,
+                years_above_trigger: 3,
             })
             .collect();
         let plan = backflow_plan(&heroes, 1000);
@@ -898,8 +1412,8 @@ mod tests {
         assert!(plan.iter().all(|&(_, _, boosted)| (boosted - 1.5 * 1.0).abs() < 0.6));
         // 未满 3 年者不触发；出生 100 → 总量上限 5。
         let heroes = vec![
-            HeroBackflowCandidate { hero_id: 1, f_adj: 2.0, years_above_mean_plus_sigma: 2 },
-            HeroBackflowCandidate { hero_id: 2, f_adj: 2.0, years_above_mean_plus_sigma: 3 },
+            HeroBackflowCandidate { hero_id: 1, f_adj: 2.0, f_life: 2.0, years_above_trigger: 2 },
+            HeroBackflowCandidate { hero_id: 2, f_adj: 2.0, f_life: 2.0, years_above_trigger: 3 },
         ];
         let plan = backflow_plan(&heroes, 100);
         assert_eq!(plan.len(), 1);
@@ -908,6 +1422,183 @@ mod tests {
         assert!((plan[0].2 - 3.0).abs() < 1e-6, "F_adj x1.5 boost");
         // 出生 0 → 回流 0。
         assert!(backflow_plan(&heroes, 0).is_empty());
+        // 刹车总量上限：cap=3 时只分 3 个（按 F_life 降序先分英雄 2）。
+        let plan = backflow_plan_capped(&heroes, 100, Some(3));
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].1, 3);
+    }
+
+    #[test]
+    fn backflow_trigger_ranks_and_guard() {
+        // 两物种：物种 0 有 12 人（F_life 0..12），物种 1 有 3 人。
+        // 前 25%：物种 0 取排名 0,1,2；物种 1 规模 <10，一律不计入。
+        let f_lifes: Vec<f32> = (0..12).map(|i| i as f32).chain((0..3).map(|i| 100.0 + i as f32)).collect();
+        let assignment: Vec<usize> = (0..12).map(|_| 0).chain((0..3).map(|_| 1)).collect();
+        let ranks = backflow_trigger_ranks(&f_lifes, &assignment);
+        // 物种 0：F_life 最高者（id 11）排名 0，id 10 排名 1，id 9 排名 2。
+        assert_eq!(ranks[11], (0, 12));
+        assert_eq!(ranks[10], (1, 12));
+        assert_eq!(ranks[9], (2, 12));
+        assert_eq!(ranks[8], (3, 12));
+        assert!(backflow_trigger_rank_above(ranks[11].0, ranks[11].1));
+        assert!(backflow_trigger_rank_above(ranks[9].0, ranks[9].1));
+        assert!(!backflow_trigger_rank_above(ranks[8].0, ranks[8].1));
+        // 物种 1：F_life 再高也因规模 <10 不计入（守卫：规模 1 的英雄
+        // 恒为其物种第 1 名，须防自动触发）。
+        assert_eq!(ranks[12], (2, 3));
+        assert_eq!(ranks[14], (0, 3));
+        assert!(!backflow_trigger_rank_above(ranks[14].0, ranks[14].1));
+        assert!(!backflow_trigger_rank_above(0, 1));
+        // 并列：F_life 相同取 id 升序。
+        let tied = backflow_trigger_ranks(&[5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0], &[0; 10]);
+        assert_eq!(tied[0], (0, 10));
+        assert_eq!(tied[9], (9, 10));
+    }
+
+    #[test]
+    fn r6_golden_backflow_trigger_ranks_parallel_bit_exact() {
+        // R-6 ①层 golden：并行版 `backflow_trigger_ranks` 与串行参考实现
+        // （逐物种排序、逐位写入，旧实现原样复制）逐位相同。fixture：
+        // DF 采样多物种（种子 4 个、n=128/1000/2000）+ 并列 F_life + 空。
+        fn reference_backflow_trigger_ranks(
+            f_lifes: &[f32],
+            assignment: &[usize],
+        ) -> Vec<(usize, usize)> {
+            let n = f_lifes.len();
+            let raw = assignment.iter().copied().max().map_or(0, |m| m + 1);
+            let mut members: Vec<Vec<usize>> = vec![Vec::new(); raw];
+            for (i, &a) in assignment.iter().enumerate() {
+                if a < raw {
+                    members[a].push(i);
+                }
+            }
+            let mut ranks = vec![(0usize, 0usize); n];
+            for mem in members.iter() {
+                let mut order = mem.clone();
+                order.sort_by(|&a, &b| {
+                    f_lifes[b]
+                        .partial_cmp(&f_lifes[a])
+                        .unwrap_or(core::cmp::Ordering::Equal)
+                        .then(a.cmp(&b))
+                });
+                for (r, &i) in order.iter().enumerate() {
+                    ranks[i] = (r, mem.len());
+                }
+            }
+            ranks
+        }
+        for (seed, n) in [(20261214u64, 128usize), (7, 1000), (42, 2000), (99, 2000)] {
+            let mut rng = system_rng(seed, DOMAIN_GENETICS);
+            let genomes: Vec<_> = (0..n).map(|_| sample_genome_df(&mut rng)).collect();
+            let assignment = assign_species(&genomes);
+            let f_lifes: Vec<f32> = (0..n)
+                .map(|i| ((i * 2654435761) % 10007) as f32 / 1000.0)
+                .collect();
+            let got = backflow_trigger_ranks(&f_lifes, &assignment);
+            let want = reference_backflow_trigger_ranks(&f_lifes, &assignment);
+            assert_eq!(got, want, "parallel ranks must match serial reference (seed={seed}, n={n})");
+        }
+        // 并列 F_life（全相同）+ 空输入。
+        let tied = backflow_trigger_ranks(&[5.0; 10], &[0; 10]);
+        assert_eq!(tied, reference_backflow_trigger_ranks(&[5.0; 10], &[0; 10]));
+        assert!(backflow_trigger_ranks(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn merge_species_assignment_matches_report_counts() {
+        // 两簇：3 个全 0.5，2 个全 0.0（簇间距离 2.449 > δ_t），另 12 个
+        // 全 0.25（与两簇距离均 > δ_t）——原始 3 物种，合并上限 8 不触发。
+        let mut genomes = vec![Genome::default(); 3];
+        let mut other = Genome::default();
+        other.p = [0.0; 8];
+        other.r = [0.0; 16];
+        genomes.push(other);
+        genomes.push(other);
+        let mut third = Genome::default();
+        third.p = [0.25; 8];
+        third.r = [0.25; 16];
+        for _ in 0..12 {
+            genomes.push(third);
+        }
+        let assignment = assign_species(&genomes);
+        let merged = merge_species_assignment(&genomes, &assignment);
+        assert_eq!(merged, assignment, "3 raw species need no merge");
+        // 强制 >8 物种：17 个互不相同的基因组（每维取不同值，距离 > δ_t）。
+        let mut far: Vec<Genome> = Vec::new();
+        for i in 0..17 {
+            let mut g = Genome::default();
+            g.p = [0.0; 8];
+            g.r = [0.0; 16];
+            g.p[0] = i as f32;
+            g.r[0] = (16 - i) as f32;
+            far.push(g);
+        }
+        let a2 = assign_species(&far);
+        assert_eq!(species_report(&far, &a2).species_raw, 17);
+        let m2 = merge_species_assignment(&far, &a2);
+        let merged_count = m2.iter().copied().max().unwrap_or(0) + 1;
+        assert_eq!(merged_count, 8, "merged assignment must have exactly 8 species");
+        assert_eq!(species_report(&far, &a2).species_merged, 8);
+        // 合并后每物种人数之和 = 人口。
+        let mut sizes = vec![0usize; 8];
+        for &s in &m2 {
+            sizes[s] += 1;
+        }
+        assert_eq!(sizes.iter().sum::<usize>(), 17);
+    }
+
+    #[test]
+    fn select_heroes_by_species_and_sire_pool() {
+        // 3 个合并物种（0: 5 人、1: 5 人、2: 2 人），F_life 各不相同。
+        let f_lifes: Vec<f32> = vec![1.0, 5.0, 3.0, 2.0, 4.0, 9.0, 8.0, 7.0, 6.0, 10.0, 0.5, 0.6];
+        let merged: Vec<usize> = vec![0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2];
+        // 每物种最优者：物种 0 → id 1（5.0），物种 1 → id 9（10.0），
+        // 物种 2 → id 11（0.6）。
+        let heroes = select_heroes_by_species(&f_lifes, &merged, 3);
+        assert_eq!(heroes, vec![1, 9, 11]);
+        // 8 槽：3 位物种最优 + 全局排名补齐（9, 5, 6, 7, 8）。
+        let heroes8 = select_heroes_by_species(&f_lifes, &merged, 8);
+        assert_eq!(heroes8.len(), 8);
+        assert_eq!(&heroes8[..3], &[1, 9, 11]);
+        assert!(heroes8.contains(&5));
+        // 父本池：同款选法，返回按 F_life 降序（轮换顺序）。
+        let pool = select_hero_sire_pool(&f_lifes, &merged, 5);
+        assert_eq!(pool, vec![9, 5, 6, 1, 11]);
+    }
+
+    #[test]
+    fn lineage_shares_and_brake_thresholds() {
+        // 8 人：掩码 bit0 ×2、bit1 ×1、无血统 ×5。
+        let masks = vec![0b001u32, 0b001, 0b010, 0, 0, 0, 0, 0];
+        let (any, per) = lineage_shares(&masks, 2);
+        assert!((any - 3.0 / 8.0).abs() < 1e-6);
+        assert!((per[0] - 2.0 / 8.0).abs() < 1e-6);
+        assert!((per[1] - 1.0 / 8.0).abs() < 1e-6);
+        assert_eq!(backflow_brake(0.10), BackflowBrake::Normal);
+        assert_eq!(backflow_brake(0.25), BackflowBrake::Normal);
+        assert_eq!(backflow_brake(0.26), BackflowBrake::Halved);
+        assert_eq!(backflow_brake(0.40), BackflowBrake::Halved);
+        assert_eq!(backflow_brake(0.41), BackflowBrake::Paused);
+        // U-1 紧急响应：三件套（暂停、变异率翻倍、5% 移民）；非紧急无动作。
+        assert_eq!(diversity_brake_response(true), (true, P_MUT * 2.0, 0.05));
+        assert_eq!(diversity_brake_response(false), (false, P_MUT, 0.0));
+    }
+
+    #[test]
+    fn tournament_select_excluding_never_picks_excluded() {
+        // 适应度最高的 0 号被排除时，须选到次优者；重试消耗 RNG 但结果确定。
+        let fitness = [0.9, 0.8, 0.1, 0.2];
+        let excluded = [true, false, false, false];
+        let mut r1 = system_rng(3, DOMAIN_GENETICS);
+        let mut r2 = system_rng(3, DOMAIN_GENETICS);
+        let w1 = tournament_select_excluding(&fitness, &mut r1, &excluded);
+        let w2 = tournament_select_excluding(&fitness, &mut r2, &excluded);
+        assert_eq!(w1, w2);
+        assert_ne!(w1, 0);
+        // 全排除时退化为 0（调用方须保证至少一人未排除，此处只验不 panic）。
+        let all = [true; 4];
+        let mut r3 = system_rng(3, DOMAIN_GENETICS);
+        let _ = tournament_select_excluding(&fitness, &mut r3, &all);
     }
 
     #[test]
@@ -929,7 +1620,7 @@ mod tests {
         let genomes = vec![Genome::default(); 4];
         let inputs = vec![example_fitness_input(); 4];
         let history: Vec<Vec<f32>> = vec![vec![]; 4];
-        let report = year_end(1, &genomes, &inputs, &history, &[0.5], &[], 100);
+        let report = year_end(1, &genomes, &inputs, &history, &[0.5], &[], 100, None);
         assert_eq!(report.population, 4);
         assert!((report.mean_f_year - 0.725).abs() < 1e-6);
         assert!((report.mean_f_life - 0.725).abs() < 1e-6);
@@ -948,12 +1639,12 @@ mod tests {
         let genomes = vec![Genome::default(); 4];
         let inputs = vec![example_fitness_input(); 4];
         let history: Vec<Vec<f32>> = vec![vec![]; 4];
-        let triggered = year_end(4, &genomes, &inputs, &history, &[0.85, 0.91, 0.92, 0.95], &[], 100);
+        let triggered = year_end(4, &genomes, &inputs, &history, &[0.85, 0.91, 0.92, 0.95], &[], 100, None);
         assert!(
             triggered.diversity_emergency,
             "3 consecutive years >90% must propagate to the year-end report"
         );
-        let single_spike = year_end(3, &genomes, &inputs, &history, &[0.5, 0.91, 0.5], &[], 100);
+        let single_spike = year_end(3, &genomes, &inputs, &history, &[0.5, 0.91, 0.5], &[], 100, None);
         assert!(
             !single_spike.diversity_emergency,
             "a single year >90% must not trigger the emergency"
@@ -1090,5 +1781,203 @@ mod tests {
         let got = recombine_checked(2, &a, 4, &b, &parents, &mut r2);
         let want = recombine(&a, &b, &mut r3);
         assert_eq!(got, Some(want));
+    }
+
+    // --- R-6 C-1 golden 测试：旧实现逐字复刻作对照，新实现必须逐位一致 ---
+    // 旧 `assign_species`（C-1 前）：`distance()` + sqrt 比较。
+    fn reference_assign_species(genomes: &[Genome]) -> Vec<usize> {
+        let mut representatives: Vec<Genome> = Vec::new();
+        let mut out = Vec::with_capacity(genomes.len());
+        for g in genomes {
+            let mut found = None;
+            for (i, rep) in representatives.iter().enumerate() {
+                if g.distance(rep) <= SPECIES_DELTA_T {
+                    found = Some(i);
+                    break;
+                }
+            }
+            match found {
+                Some(i) => out.push(i),
+                None => {
+                    representatives.push(*g);
+                    out.push(representatives.len() - 1);
+                }
+            }
+        }
+        out
+    }
+
+    // 旧 `species_report` 的 Qst 部分（C-1 前）：每（维，物种）全人口过滤
+    // 扫描 + Vec 分配；其余部分（sizes/合并/主导占比）与新实现相同，照抄。
+    fn reference_species_report(genomes: &[Genome], assignment: &[usize]) -> SpeciesReport {
+        let n = genomes.len();
+        if n == 0 {
+            return SpeciesReport {
+                species_raw: 0,
+                species_merged: 0,
+                dominant_share: 0.0,
+                qst: 0.0,
+                sizes: Vec::new(),
+            };
+        }
+        let raw = assignment.iter().copied().max().map_or(0, |m| m + 1);
+        let mut sizes: Vec<usize> = vec![0; raw];
+        for &s in assignment {
+            sizes[s] += 1;
+        }
+        let mut merged = raw;
+        let mut merged_sizes = sizes.clone();
+        while merged > SPECIES_MAX {
+            let mut smallest = None;
+            for (i, &sz) in merged_sizes.iter().enumerate() {
+                if sz > 0 && smallest.map_or(true, |(_, s)| sz < s) {
+                    smallest = Some((i, sz));
+                }
+            }
+            let (idx, _) = smallest.expect("non-empty species must exist");
+            merged_sizes[idx] = 0;
+            merged -= 1;
+        }
+        let dominant = *merged_sizes.iter().max().unwrap_or(&0) as f32 / n as f32;
+        let arrays: Vec<[f32; 24]> = genomes.iter().map(Genome::as_array).collect();
+        let mut total_mean = [0.0f32; 24];
+        for a in &arrays {
+            for d in 0..24 {
+                total_mean[d] += a[d];
+            }
+        }
+        for d in 0..24 {
+            total_mean[d] /= n as f32;
+        }
+        let mut qst_sum = 0.0f32;
+        for d in 0..24 {
+            let mut vb = 0.0f32;
+            let mut vw = 0.0f32;
+            for s in 0..raw {
+                let members: Vec<usize> = assignment
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, &a)| a == s)
+                    .map(|(i, _)| i)
+                    .collect();
+                if members.is_empty() {
+                    continue;
+                }
+                let mut mean = 0.0f32;
+                for &i in &members {
+                    mean += arrays[i][d];
+                }
+                mean /= members.len() as f32;
+                let w = members.len() as f32 / n as f32;
+                vb += w * (mean - total_mean[d]) * (mean - total_mean[d]);
+                let mut within = 0.0f32;
+                for &i in &members {
+                    let diff = arrays[i][d] - mean;
+                    within += diff * diff;
+                }
+                vw += w * within / members.len() as f32;
+            }
+            let denom = vb + vw;
+            qst_sum += if denom > 0.0 { vb / denom } else { 0.0 };
+        }
+        SpeciesReport {
+            species_raw: raw,
+            species_merged: merged,
+            dominant_share: dominant,
+            qst: qst_sum / 24.0,
+            sizes: merged_sizes.into_iter().filter(|&s| s > 0).collect(),
+        }
+    }
+
+    fn r6_fixture_df(seed: u64, n: usize) -> Vec<Genome> {
+        let mut rng = system_rng(seed, DOMAIN_GENETICS);
+        (0..n).map(|_| sample_genome_df(&mut rng)).collect()
+    }
+
+    fn r6_fixture_uniform(seed: u64, n: usize) -> Vec<Genome> {
+        let mut rng = system_rng(seed, DOMAIN_GENETICS);
+        (0..n)
+            .map(|_| {
+                let mut g = Genome::default();
+                for v in g.p.iter_mut() {
+                    *v = rng.next_f64() as f32;
+                }
+                for v in g.r.iter_mut() {
+                    *v = rng.next_f64() as f32;
+                }
+                g
+            })
+            .collect()
+    }
+
+    #[test]
+    fn r6_golden_assign_species_bit_exact() {
+        // C-1c 平方比较 + 提前退出的把关测试：新旧划分必须逐位一致。
+        // 任一 fixture 有差异即去掉平方比较（只保留提前退出与去拷贝）。
+        for (seed, n) in [(20261214u64, 128usize), (7, 1000), (42, 2000), (99, 2000)] {
+            for genomes in [r6_fixture_df(seed, n), r6_fixture_uniform(seed, n)] {
+                assert_eq!(
+                    assign_species(&genomes),
+                    reference_assign_species(&genomes),
+                    "assign_species differs from reference (seed={seed}, n={n})"
+                );
+            }
+        }
+        // 边界：全同基因（距离 0）与空人口。
+        let same = vec![Genome::default(); 16];
+        assert_eq!(assign_species(&same), reference_assign_species(&same));
+        assert_eq!(assign_species(&[]), reference_assign_species(&[]));
+    }
+
+    #[test]
+    fn r6_golden_species_report_bit_exact() {
+        // C-1a 预分组 Qst 的把关测试：报告逐字段相等，且 qst 位相等。
+        for (seed, n) in [(20261214u64, 128usize), (7, 1000), (42, 2000)] {
+            for genomes in [r6_fixture_df(seed, n), r6_fixture_uniform(seed, n)] {
+                let assignment = assign_species(&genomes);
+                let new = species_report(&genomes, &assignment);
+                let old = reference_species_report(&genomes, &assignment);
+                assert_eq!(new, old, "species_report differs (seed={seed}, n={n})");
+                assert_eq!(
+                    new.qst.to_bits(),
+                    old.qst.to_bits(),
+                    "qst bits differ (seed={seed}, n={n}): new={} old={}",
+                    new.qst,
+                    old.qst
+                );
+            }
+        }
+        let same = vec![Genome::default(); 16];
+        let a = assign_species(&same);
+        assert_eq!(species_report(&same, &a), reference_species_report(&same, &a));
+        assert_eq!(
+            species_report(&[], &[]),
+            reference_species_report(&[], &[])
+        );
+    }
+
+    #[test]
+    fn r6_golden_year_end_with_report_matches_year_end() {
+        // C-1b/C-1d 去重的把关测试：预计算路径与 wrapper 输出必须完全一致。
+        let genomes = r6_fixture_df(20261214, 128);
+        let inputs = vec![example_fitness_input(); 128];
+        let history: Vec<Vec<f32>> = vec![vec![]; 128];
+        let f_years: Vec<f32> = inputs.iter().map(f_year).collect();
+        let assignment = assign_species(&genomes);
+        let species = species_report(&genomes, &assignment);
+        let a = year_end(1, &genomes, &inputs, &history, &[0.5], &[], 100, None);
+        let b = year_end_with_report(
+            1,
+            &genomes,
+            &f_years,
+            &history,
+            &[0.5],
+            &[],
+            100,
+            &assignment,
+            species,
+            None,
+        );
+        assert_eq!(a, b, "year_end_with_report must match year_end exactly");
     }
 }

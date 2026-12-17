@@ -1,0 +1,10 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 17s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 1 test
+R6_PROFILE_GENETICS n=50000 S1_assign_report=494.394ms S2_inputs_fyear=76.019ms S3_flife_fadj_ranks=395.039ms S4_yearend_pool=234.892ms S5_push_clone=95.104ms S6_nextgen=199.610ms S7_backflow_tally=123.865ms TOTAL=1618.923ms
+test r6_profile_genetics_tmp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 18.51s
+

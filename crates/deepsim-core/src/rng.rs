@@ -280,6 +280,10 @@ pub const DRAW_AI_ACTION: u32 = 2; // AI 决策：动作采样（ε-greedy）
 pub const DRAW_SOCIAL_IMITATE: u32 = 3; // 社会：是否模仿邻居
 pub const DRAW_EVENT_TRIGGER: u32 = 4; // 事件：个体事件触发
 pub const DRAW_GENETIC_MUTATE: u32 = 5; // 遗传：变异开关
+pub const DRAW_HERO_SIRE: u32 = 6; // 遗传：英雄父本池保留槽位抽取（R-2 研究 D2；
+// 轮换制选父本身是确定性顺序、不消耗本抽取，本位为 ×1.5 保留抽取
+// 变体预留——同一 `(root, entity_id, tick, draw_index)` 在任何调用
+// 顺序下返回同一值，见 `entity_draw` 的 R-RNG-4 契约）
 
 /// Counter-based 实体抽取：v2 唯一允许的实体随机方式。
 ///

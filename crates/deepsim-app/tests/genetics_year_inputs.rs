@@ -4,7 +4,8 @@
 //! 三年三结，验证：
 //! - 年结适应度输入取模拟内真实累计值（生存天数、子女数、关系数、
 //!   新颖度），财富/声望为 0 是无经济/声望系统的诚实局限；
-//! - 回流候选为 8 个 H1 英雄的真实 `f_adj`（首年计划仍为空，触发须满 3 年）；
+//! - 回流候选为 8 个 H1 英雄的真实 `F_life` 与种内排名（首年计划仍为空，
+//!   触发须满 3 年）；
 //! - 下一代的父母谱系已记录，且没有一对父母是三代内近亲（自交退化
 //!   路径除外）；近亲拒绝计数是确定性的（同种子两次跑相等）。
 //! - 跑满 3 年：选父本循环第 3 年起读的是第 2 代谱系（每代 7 条祖先，
@@ -17,27 +18,47 @@ use common::{FullSim, HERO_COUNT, ROOT};
 use deepsim_core::genetics::Genome;
 use deepsim_sim::tick::TickHooks;
 
+/// R-2 合成触发 rig（与 `backflow_injection_...` 同款）：英雄 0 全 0 基因组
+/// + 10 年 ×5.0 的 F_life 历史，17 个非英雄槽（8..24）每年前刷成全 0，
+/// 使英雄 0 所在物种规模 18、F_life 稳居第 1，3 年后必触发。
+fn backflow_rig_sim(threads: usize) -> FullSim {
+    let mut sim = FullSim::new(128, ROOT, threads);
+    sim.f_life_history[0] = vec![5.0; 10];
+    sim
+}
+
+/// 跑 rig 满 3 年（每年前刷新全 0 槽，再推 100,000 tick、调一次年结）。
+fn run_backflow_rig_3y(sim: &mut FullSim) {
+    for _ in 0..3 {
+        sim.genomes[0] = Genome::from_array([0.0; 24]);
+        for i in 8..25 {
+            sim.genomes[i] = Genome::from_array([0.0; 24]);
+        }
+        sim.world.advance_ticks(100_000);
+        sim.genetics();
+    }
+}
+
 #[test]
 fn backflow_injection_replaces_weakest_children_with_hero_offspring() {
     // R-2 注入接线验证（合成触发）：自然触发在 5 种子 × 10 年里为 0
     // （见 STAGE4-REWORK-R1246 R-2 节），注入路径须另行验证。
-    // 把英雄 0 的基因组换成全 0（与 DF 人群距离约 2.45 > δ_t=1.08，
-    // 自成物种、规模 1），并给它 10 年、每年 5.0 的 F_life 历史，
-    // 使 f_adj ≈ 40，远高于种群均值 +1σ；跑 3 年后 years_above=3，
-    // 第 3 年回流计划非空，注入须把最弱父母的孩子换成英雄 0 的后代。
-    let mut sim = FullSim::new(128, ROOT, 1);
-    sim.genomes[0] = Genome::from_array([0.0; 24]);
-    sim.f_life_history[0] = vec![5.0; 10];
-    for _ in 0..3 {
-        sim.world.advance_ticks(100_000);
-        sim.genetics();
-    }
-    assert_eq!(sim.hero_years_above[0], 3, "rigged hero 0 must be above mean+sigma for 3 years");
-    assert!(
-        sim.hero_years_above[1..].iter().all(|&y| y < 3),
-        "no other hero may trigger: {:?}",
-        sim.hero_years_above
-    );
+    // 种内排名触发（R-2 b4）：英雄 0 须有 ≥10 人的同物种才能触发
+    // （规模 1 的英雄恒为其物种第 1 名，守卫规则挡自动触发）。把英雄 0
+    // 的基因组换成全 0，并给它 10 年、每年 5.0 的 F_life 历史（F_life
+    // 上限 21.64）；每年前再把 17 个非英雄槽（8..24）刷成全 0 基因组
+    // （与英雄 0 同基因、距离 0），使英雄 0 所在物种规模 18、英雄 0
+    // 稳居第 1。英雄 1..7 保持 DF 基因组（不刷——刷成同基因会人为
+    // 制造 F_life 打平、按 id 排进前 25% 的假触发）。
+    // 跑 3 年后 years_above=3，第 3 年回流计划非空，注入须把最弱父母
+    // 的孩子换成英雄 0 的后代。
+    let mut sim = backflow_rig_sim(1);
+    run_backflow_rig_3y(&mut sim);
+    assert_eq!(sim.hero_years_above[0], 3, "rigged hero 0 must rank top-25% in its species for 3 years");
+    // 其他英雄也可能触发（奠基选拔挑的本就是各物种最新颖者，F_life
+    // 排名靠前是设计使然）；计划按 F_life 降序分配、英雄 0（21.64）
+    // 先拿满 5% 配额，故计划口径只钉英雄 0——不钉其他英雄的 years_above。
+    println!("rig hero_years_above={:?}", sim.hero_years_above);
     let r3 = &sim.year_reports[2];
     assert_eq!(r3.births, 120, "births = 128 - 8 persisting heroes (R-2)");
     assert!(!r3.backflow.is_empty(), "year 3 backflow plan must be non-empty after 3 years above");
@@ -62,6 +83,55 @@ fn backflow_injection_replaces_weakest_children_with_hero_offspring() {
     println!(
         "backflow injection: hero_years_above={:?} year3 backflow={:?} children_with_hero0_parent={injected}",
         sim.hero_years_above, r3.backflow,
+    );
+}
+
+#[test]
+fn full_system_backflow_multiyear_determinism_n7() {
+    // N7 多年 FullSim 回流 D2（R-2 研究 §8）：合成触发 rig 下直接调
+    // `genetics()` 3 次，1 线程 vs 4 线程逐位一致；第 3 年计划非空、
+    // 注入 ≥6。注：年结边界测试只跑 1 年（触发须满 3 年，对回流逻辑
+    // 不敏感——N7 补这个缺口）；`genetics()` 本身是单线程顺序逻辑，
+    // 线程数只影响 tick 处理，故本测试同时也是“同一种子、不同线程数
+    // 下年结确定性”的把关（1 游戏年完整回放的确定性另由
+    // `full_system_replay` 覆盖，见 STAGE4-REWORK-R2.md §7）。
+    let mut sim1 = backflow_rig_sim(1);
+    run_backflow_rig_3y(&mut sim1);
+    let mut sim4 = backflow_rig_sim(4);
+    run_backflow_rig_3y(&mut sim4);
+    assert_eq!(sim1.genomes, sim4.genomes, "3-year genomes must be bit-identical across thread counts");
+    assert_eq!(
+        sim1.year_reports[2].backflow, sim4.year_reports[2].backflow,
+        "year-3 backflow plan must be identical across thread counts"
+    );
+    assert_eq!(
+        sim1.last_year_backflow_injected, sim4.last_year_backflow_injected,
+        "year-3 injected count must be identical across thread counts"
+    );
+    assert_eq!(
+        sim1.kinship_rejections, sim4.kinship_rejections,
+        "kinship rejections must be identical across thread counts"
+    );
+    assert_eq!(
+        sim1.lineage_masks, sim4.lineage_masks,
+        "lineage masks must be identical across thread counts"
+    );
+    let r3 = &sim1.year_reports[2];
+    assert!(!r3.backflow.is_empty(), "year-3 backflow plan must be non-empty (rigged trigger)");
+    assert!(
+        sim1.last_year_backflow_injected >= 6,
+        "year-3 injected must be >= 6 (5% cap), got {}",
+        sim1.last_year_backflow_injected
+    );
+    println!(
+        "N7: year3 backflow={:?} injected={} kinship_rejections={} lineage_any_end={:.4}",
+        r3.backflow,
+        sim1.last_year_backflow_injected,
+        sim1.kinship_rejections,
+        {
+            let n = sim1.lineage_masks.len().max(1) as f32;
+            sim1.lineage_masks.iter().filter(|&&m| m != 0).count() as f32 / n
+        },
     );
 }
 

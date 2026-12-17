@@ -648,7 +648,7 @@ fn module3_genetics_single_call_timing() {
     // 只量耗时：fresh sim 上直接调一次 TickHooks::genetics()，tick=0，
     // 生存天数为 0——不是一次真实年结语义运行；年结语义由
     // full_system_replay 的年结边界测试覆盖。
-    for n in [1_000usize, 10_000, 50_000] {
+    for n in [1_000usize, 10_000, 50_000, 100_000] {
         let mut times_ms: Vec<f64> = Vec::with_capacity(3);
         for _ in 0..3 {
             let mut sim = FullSim::new(n, ROOT, 1);
