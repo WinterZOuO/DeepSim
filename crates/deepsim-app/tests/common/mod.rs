@@ -75,8 +75,8 @@ use deepsim_core::obs::{
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
 use deepsim_core::reward::{production_reward, RewardInput};
 use deepsim_core::rng::{
-    derive_seed, entity_draw, SimRng, DOMAIN_GENETICS, DRAW_AI_ACTION, DRAW_AI_DIRECTION,
-    DRAW_SOCIAL_IMITATE,
+    derive_seed, entity_draw, nextgen_stream, SimRng, DOMAIN_GENETICS, DRAW_AI_ACTION,
+    DRAW_AI_DIRECTION, DRAW_SOCIAL_IMITATE,
 };
 use deepsim_nn::dream::{window_for, IDLE_BUDGET_FRACTION};
 use deepsim_nn::{
@@ -194,6 +194,148 @@ fn par_map_chunks<T: Send, F: Fn(usize) -> T + Sync + Send>(n: usize, f: F) -> V
         }
         out
     })
+}
+
+/// 下一代 RNG 流拆分的固定块数（R-6 第 3 层，2026-12-18 用户裁决）：
+/// 非英雄槽按 1024 块分流（A 组 C3 方案；不用 C 组固定 4 块）。
+/// 选 1024 块的理由：(1) 每子代成本差异大（锦标赛重试最多 8 次、
+/// 近亲拒绝、均匀/单点交叉抽取数不同），4 个大块的线程间负载不均
+/// 风险高，1024 个小块按线程均分后方差被摊平；(2) 块数与线程数、
+/// 机器核数无关——换 8 核基线机不须重定基线；(3) 与本文件既有
+/// `PAR_CHUNK = 1024` 的分块惯例一致。块边界只依赖槽位下标：
+/// `block_size = ceil((n − HERO_COUNT) / 1024)`，块数 ≤ 1024；
+/// 每块流由 `nextgen_stream(root, year, block)` 派生，与线程数无关，
+/// 1 线程与 N 线程跑同一块得同一子代（D2 安全）。
+const NEXTGEN_BLOCKS: usize = 1024;
+
+/// 下一代单个非英雄槽的孩子生成（R-6 第 3 层）。
+///
+/// 与旧串行循环逐字相同的抽取与写盘语义，只是 RNG 由调用方按块传入
+/// （旧串行循环用单条 `genetics_rng`；现按块分流，见 `nextgen_stream`）：
+/// 最多 8 次重试——每轮锦标赛选两个父本（各 3 次 `next_bounded`），
+/// 自交（pa == pb）不占近亲拒绝计数、直接重试；三代内近亲拒绝计数 +1
+/// 后重试；成功则 `recombine_with_mutation` 生成孩子；8 次全失败则
+/// 父本自交退化路径（锦标赛再选一个父本 + 自身重组）。返回
+/// （孩子基因组、血统掩码、父母槽位、孩子出生 id、孩子谱系、
+/// 父母对、本槽近亲拒绝次数）。出生 id `birth_base + i` 与槽位
+/// 下标绑定、与 RNG 无关，故并行与串行一致。
+#[allow(clippy::too_many_arguments)]
+fn nextgen_child(
+    i: usize,
+    genomes: &[Genome],
+    lineage: &[Lineage],
+    lineage_masks: &[u32],
+    tournament_fitness: &[f32],
+    birth_base: u64,
+    p_mut_year: f64,
+    rng: &mut SimRng,
+) -> (Genome, u32, Parents, u64, Lineage, (usize, usize), usize) {
+    let mut child: Option<Genome> = None;
+    let mut pair = (0usize, 0usize);
+    let mut kinship_rejections = 0usize;
+    for _ in 0..8 {
+        let pa = tournament_select(tournament_fitness, rng);
+        let pb = tournament_select(tournament_fitness, rng);
+        if pa == pb {
+            continue; // 自交须走退化路径，不占一次近亲拒绝计数
+        }
+        if lineage[pa].shares_within_3(&lineage[pb]) {
+            kinship_rejections += 1;
+            continue;
+        }
+        child = Some(recombine_with_mutation(
+            &genomes[pa],
+            &genomes[pb],
+            rng,
+            p_mut_year,
+        ));
+        pair = (pa, pb);
+        break;
+    }
+    let (c, (pa, pb)) = match child {
+        Some(c) => (c, pair),
+        None => {
+            // 8 次重试仍无无关配对：父本自交（单亲克隆口径，方向 4 §2.5）。
+            let pa = tournament_select(tournament_fitness, rng);
+            (
+                recombine_with_mutation(&genomes[pa], &genomes[pa], rng, p_mut_year),
+                (pa, pa),
+            )
+        }
+    };
+    let mask = lineage_masks[pa] | lineage_masks[pb];
+    let child_birth = birth_base + i as u64;
+    let child_lineage = Lineage::child_of(child_birth, &lineage[pa], &lineage[pb]);
+    (
+        c,
+        mask,
+        [Some(pa as u32), Some(pb as u32)],
+        child_birth,
+        child_lineage,
+        (pa, pb),
+        kinship_rejections,
+    )
+}
+
+/// 下一代一个固定块的输出（R-6 第 3 层）：块内各槽位的孩子生成结果，
+/// 按槽位下标顺序排列；块间按块号顺序拼接即得完整下一代。
+struct NextgenBlockOut {
+    genomes: Vec<Genome>,
+    masks: Vec<u32>,
+    parents: Vec<Parents>,
+    births: Vec<u64>,
+    lineages: Vec<Lineage>,
+    pairs: Vec<(usize, usize)>,
+    kinship_rejections: usize,
+}
+
+/// 跑下一代的一个固定块（R-6 第 3 层）：`start..end` 为非英雄槽位
+/// （已扣掉英雄槽），流由 `nextgen_stream(root, year, block)` 派生，
+/// 与线程数无关。块内顺序与旧串行循环一致（槽位下标升序）。
+#[allow(clippy::too_many_arguments)]
+fn nextgen_block(
+    root: u64,
+    year: u32,
+    block: u64,
+    start: usize,
+    end: usize,
+    genomes: &[Genome],
+    lineage: &[Lineage],
+    lineage_masks: &[u32],
+    tournament_fitness: &[f32],
+    birth_base: u64,
+    p_mut_year: f64,
+) -> NextgenBlockOut {
+    let mut rng = nextgen_stream(root, year, block);
+    let mut out = NextgenBlockOut {
+        genomes: Vec::with_capacity(end - start),
+        masks: Vec::with_capacity(end - start),
+        parents: Vec::with_capacity(end - start),
+        births: Vec::with_capacity(end - start),
+        lineages: Vec::with_capacity(end - start),
+        pairs: Vec::with_capacity(end - start),
+        kinship_rejections: 0,
+    };
+    for i in start..end {
+        let (c, mask, par, birth, lin, pair, rej) = nextgen_child(
+            i,
+            genomes,
+            lineage,
+            lineage_masks,
+            tournament_fitness,
+            birth_base,
+            p_mut_year,
+            &mut rng,
+        );
+        out.genomes.push(c);
+        out.masks.push(mask);
+        out.parents.push(par);
+        out.births.push(birth);
+        out.lineages.push(lin);
+        out.pairs.push(pair);
+        out.kinship_rejections += rej;
+    }
+    out
 }
 
 /// L8 存档接线：触发时把快照交给异步存档线程（`request_save` 只发队列，
@@ -2085,8 +2227,14 @@ impl TickHooks for FullSim {
         let mut born = vec![false; self.n];
         let birth_base = self.next_birth_id;
         let mut fresh_birth = birth_base + self.n as u64;
-        for i in 0..self.n {
-            if i < HERO_COUNT {
+        // R-6 第 3 层：英雄槽（0..8）仍串行走 `genetics_rng`——退役/
+        // 继承有顺序状态（hero_age/hero_seq/next_hero_seq/hero_deaths/
+        // fresh_birth），且每代至多 8 个槽、成本可忽略；英雄抽取在
+        // 年结内最先消耗 `genetics_rng`，故与旧串行循环逐位相同。
+        // 非英雄槽见下面的固定块分流并行（块级作用域仅为保留原缩进
+        // 层次，无其他含义）。
+        for i in 0..HERO_COUNT.min(self.n) {
+            {
                 let h = i;
                 if self.hero_age[h] + 1 >= HERO_MAX_AGE_YEARS {
                     // 退役 + 继承。
@@ -2153,53 +2301,99 @@ impl TickHooks for FullSim {
                     pairs.push((h, h));
                     self.hero_age[h] += 1;
                 }
-                continue;
             }
-            let mut child: Option<Genome> = None;
-            let mut pair = (0usize, 0usize);
-            for _ in 0..8 {
-                let pa = tournament_select(&tournament_fitness, &mut self.genetics_rng);
-                let pb = tournament_select(&tournament_fitness, &mut self.genetics_rng);
-                if pa == pb {
-                    continue; // 自交须走退化路径，不占一次近亲拒绝计数
-                }
-                if self.lineage[pa].shares_within_3(&self.lineage[pb]) {
-                    self.kinship_rejections += 1;
-                    continue;
-                }
-                child = Some(recombine_with_mutation(
-                    &self.genomes[pa],
-                    &self.genomes[pb],
-                    &mut self.genetics_rng,
-                    p_mut_year,
-                ));
-                pair = (pa, pb);
-                break;
-            }
-            let (c, (pa, pb)) = match child {
-                Some(c) => (c, pair),
-                None => {
-                    // 8 次重试仍无无关配对：父本自交（单亲克隆口径，方向 4 §2.5）。
-                    let pa = tournament_select(&tournament_fitness, &mut self.genetics_rng);
-                    (
-                        recombine_with_mutation(
-                            &self.genomes[pa],
-                            &self.genomes[pa],
-                            &mut self.genetics_rng,
-                            p_mut_year,
-                        ),
-                        (pa, pa),
-                    )
-                }
+        }
+        // R-6 第 3 层：非英雄槽按固定 1024 块分流并行（见 `NEXTGEN_BLOCKS`
+        // 与 `nextgen_block`）。每块用 `nextgen_stream(root, year, block)`
+        // 派生确定性子流，块边界只依赖槽位下标、与线程数无关；块间按
+        // 块号顺序拼接，`next` / `next_masks` / … 的最终顺序与串行一致。
+        // `kinship_rejections` 按块求和（计数与顺序无关）。
+        // 英雄槽已在上面串行处理（`next` 前 8 项）；本段只处理
+        // `HERO_COUNT..n`，各槽 `born` 全为 true。
+        let hero_n = HERO_COUNT.min(self.n);
+        if hero_n < self.n {
+            let count = self.n - hero_n;
+            let block_size = count.div_ceil(NEXTGEN_BLOCKS);
+            let num_blocks = count.div_ceil(block_size);
+            // 工作线程数取 `available_parallelism`（与本函数上方的
+            // `par_map_chunks` 同款——genetics() 内的并行 helper 一律
+            // 按可用核数跑，不看 `self.threads`；`threads` 字段只控
+            // tick 热路径（physics/decay 等）。这点对第 3 层是决定性
+            // 的：计时口径的 sim 建为 `threads=1`（见 `module3_probes`
+            // 与 P0-1 计时测试），若按 `self.threads` 取工作线程，
+            // 计时跑的仍是串行块序列、第 3 层零收益。D2 不受影响：
+            // 块流只依赖块号，与工作线程数无关，1 核机（并行度 1）
+            // 走串行路径亦得同一子代（见 `nextgen_stream`）。
+            let workers = std::thread::available_parallelism()
+                .map(|v| v.get())
+                .unwrap_or(4)
+                .max(1)
+                .min(num_blocks);
+            let root = self.root;
+            let n = self.n;
+            let genomes = &self.genomes;
+            let lineage = &self.lineage;
+            let lineage_masks = &self.lineage_masks;
+            let tournament_fitness = &tournament_fitness;
+            // 块按线程连续切分（与本文件 physics/decay 的分片同款）；
+            // 每块的流只依赖块号，与分给哪个线程无关，故 1 线程与
+            // N 线程结果相同（D2 安全）。并行度 <= 1（单核机）时走同一
+            // 块序列的串行路径，不开 scope。
+            let blocks: Vec<NextgenBlockOut> = if workers <= 1 {
+                (0..num_blocks)
+                    .map(|b| {
+                        let start = hero_n + b * block_size;
+                        let end = (start + block_size).min(self.n);
+                        nextgen_block(
+                            root, year, b as u64, start, end, genomes, lineage,
+                            lineage_masks, tournament_fitness, birth_base, p_mut_year,
+                        )
+                    })
+                    .collect()
+            } else {
+                let per_worker = num_blocks.div_ceil(workers);
+                std::thread::scope(|s| {
+                    let mut handles = Vec::with_capacity(workers);
+                    for w in 0..workers {
+                        let start_block = w * per_worker;
+                        let end_block = ((w + 1) * per_worker).min(num_blocks);
+                        if start_block >= end_block {
+                            break;
+                        }
+                        handles.push(s.spawn(move || {
+                            let mut outs = Vec::with_capacity(end_block - start_block);
+                            for b in start_block..end_block {
+                                let start = hero_n + b * block_size;
+                                let end = (start + block_size).min(n);
+                                outs.push(nextgen_block(
+                                    root, year, b as u64, start, end, genomes, lineage,
+                                    lineage_masks, tournament_fitness, birth_base, p_mut_year,
+                                ));
+                            }
+                            outs
+                        }));
+                    }
+                    let mut blocks = Vec::with_capacity(num_blocks);
+                    for h in handles {
+                        blocks.extend(h.join().expect("nextgen worker panicked"));
+                    }
+                    blocks
+                })
             };
-            next_masks[i] = self.lineage_masks[pa] | self.lineage_masks[pb];
-            next.push(c);
-            next_parents.push([Some(pa as u32), Some(pb as u32)]);
-            let child_birth = birth_base + i as u64;
-            next_birth.push(child_birth);
-            next_lineage.push(Lineage::child_of(child_birth, &self.lineage[pa], &self.lineage[pb]));
-            pairs.push((pa, pb));
-            born[i] = true;
+            let mut slot = hero_n;
+            for out in blocks {
+                self.kinship_rejections += out.kinship_rejections;
+                let len = out.genomes.len();
+                next.extend(out.genomes);
+                next_masks[slot..slot + len].copy_from_slice(&out.masks);
+                next_parents.extend(out.parents);
+                next_birth.extend(out.births);
+                next_lineage.extend(out.lineages);
+                pairs.extend(out.pairs);
+                born[slot..slot + len].fill(true);
+                slot += len;
+            }
+            debug_assert_eq!(slot, self.n, "nextgen blocks must cover all non-hero slots");
         }
         // R-2：回流注入接进 FullSim 年结。按 `report.backflow`（已含
         // 血统刹车/U-1 上限）把相应数量的孩子换成英雄后代：每位英雄的

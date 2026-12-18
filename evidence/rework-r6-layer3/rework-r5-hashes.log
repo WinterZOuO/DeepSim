@@ -1,0 +1,17 @@
+load before rework_r5_hash:  10:01:58 up 12 min,  0 user,  load average: 2.52, 2.44, 1.36
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 14s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+
+running 4 tests
+test rework_r5_hash_100k_d2_replay_hero_q_on has been running for over 60 seconds
+test rework_r5_hash_full_system_d2_hero_q_on has been running for over 60 seconds
+test rework_r5_hash_same_seed_replay_hero_q_on has been running for over 60 seconds
+test rework_r5_hash_year_boundary_hero_q_on has been running for over 60 seconds
+R5 HASH same-seed replay hero-Q on: run1=0xcda6f09e181d437a run2=0xcda6f09e181d437a (off baseline 0x95e516a2e54b1b8c)
+test rework_r5_hash_same_seed_replay_hero_q_on ... ok
+R5 HASH full-system D2 hero-Q on: 1-thread=0x93d6c8ed945c2838 4-thread=0x93d6c8ed945c2838 (off baseline 0xe5e357cc5ea4656e)
+test rework_r5_hash_full_system_d2_hero_q_on ... ok
+R5 HASH year boundary hero-Q on: 1-thread=0x4ea4da3afeeebcf0 4-thread=0x4ea4da3afeeebcf0 elapsed=1245.6s (off baseline 0xf19cf99a67204f18)
+test rework_r5_hash_year_boundary_hero_q_on ... ok
+R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=4190.7s

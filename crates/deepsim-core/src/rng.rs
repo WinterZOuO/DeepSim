@@ -124,6 +124,8 @@ impl SimRng {
 // prime `0x100000001b3`）。2026-12-14 用 Python 独立重算，11 个值逐个核对无误
 // （见 `domain_constants_match_fnv1a` 测试，CI 内自检）；阶段 3 模块 2 增补
 // 第 12 个域 `"nn_weights"`，同样经 Python 独立重算（`0xb636dcfdaf26df57`）。
+// 阶段 4 重修 R-6 第 3 层增补第 13 个域 `"nextgen"`，同样经 Python 独立重算
+// （`0x7fc4fa8bb15d7bd2`；同一脚本复核 "genetics"/"physics" 与既有常量逐位一致）。
 // 新增域必须先在上表加一行（字符串 + 算出的哈希），禁止在代码里写临时常量。
 
 /// FNV-1a 64-bit offset basis。
@@ -158,8 +160,15 @@ pub const DOMAIN_HERO: u64 = 0x0a4d_fbcc_5f62_4df9;
 /// `derive_seed` 是纯函数，既有流的种子一律不变（见 `domain_constants_match_fnv1a`）。
 pub const DOMAIN_NN_WEIGHTS: u64 = 0xb636_dcfd_af26_df57;
 
-/// 全部 12 个域常量（域名，值），供域表测试逐对比较用。
-pub const DOMAINS: [(&str, u64); 12] = [
+/// 域 `"nextgen"`（阶段 4 重修 R-6 第 3 层：下一代 RNG 流拆分，2026-12-18
+/// 用户裁决；FNV-1a("nextgen") = `0x7fc4fa8bb15d7bd2`，经 Python 独立重算，
+/// 同一脚本复核 "genetics"/"physics" 与既有常量逐位一致）。
+/// 下一代循环按固定 1024 块分流，每块流由此域派生（见 `nextgen_stream`）；
+/// 新增域只加常量，不改已有域的任何值、不动任何已有派生路径。
+pub const DOMAIN_NEXTGEN: u64 = 0x7fc4_fa8b_b15d_7bd2;
+
+/// 全部 13 个域常量（域名，值），供域表测试逐对比较用。
+pub const DOMAINS: [(&str, u64); 13] = [
     ("physics", DOMAIN_PHYSICS),
     ("ai", DOMAIN_AI),
     ("genetics", DOMAIN_GENETICS),
@@ -172,6 +181,7 @@ pub const DOMAINS: [(&str, u64); 12] = [
     ("social", DOMAIN_SOCIAL),
     ("hero", DOMAIN_HERO),
     ("nn_weights", DOMAIN_NN_WEIGHTS),
+    ("nextgen", DOMAIN_NEXTGEN),
 ];
 
 // ---------------------------------------------------------------------------
@@ -198,6 +208,21 @@ pub fn system_rng(root: u64, domain: u64) -> SimRng {
 pub fn chunk_stream(root: u64, chunk_x: u32, chunk_y: u32) -> SimRng {
     let index = ((chunk_x as u64) << 32) | chunk_y as u64;
     SimRng::from_seed(derive_seed(root, DOMAIN_CHUNK, index))
+}
+
+/// 无状态下一代块流（阶段 4 重修 R-6 第 3 层，2026-12-18 用户裁决）：
+/// 下一代循环按固定 1024 块分流，第 `block` 块的流由此派生。
+/// index 把 `(year, block)` 各 32 位拼进一个 u64：高 32 位是游戏年
+/// （`tick / 100_000`），低 32 位是块号（< 1024）。`derive_seed`
+/// 在固定 `(root, domain)` 下是 index 的双射，故不同 (年, 块) 永不
+/// 碰撞；块边界只依赖槽位下标，不依赖线程数——1 线程与 N 线程跑
+/// 同一块得同一子代（D2 安全）。注意：本流取代了原来单条顺序
+/// `genetics_rng` 在非英雄槽上的抽取，子代基因因此改变、回放哈希
+/// 须重定基线（见蓝图 §3.2 勘误）；英雄槽仍走串行 `genetics_rng`，
+/// 注入阶段亦然（见 `FullSim::genetics`）。
+pub fn nextgen_stream(root: u64, year: u32, block: u64) -> SimRng {
+    let index = ((year as u64) << 32) | block;
+    SimRng::from_seed(derive_seed(root, DOMAIN_NEXTGEN, index))
 }
 
 // ---------------------------------------------------------------------------
@@ -323,8 +348,9 @@ mod tests {
 
     #[test]
     fn domain_constants_match_fnv1a() {
-        // 12 个域常量逐个等于其域名字符串的 FNV-1a 哈希（2026-12-14 Python
-        // 独立重算一致）；域常量本身若两域同值，本测试失败。
+        // 13 个域常量逐个等于其域名字符串的 FNV-1a 哈希（2026-12-14 Python
+        // 独立重算一致；"nextgen" 2026-12-18 同脚本重算一致）；域常量本身
+        // 若两域同值，本测试失败。
         for (name, value) in DOMAINS {
             assert_eq!(fnv1a_64(name), value, "domain {name} constant mismatch");
         }
@@ -336,6 +362,36 @@ mod tests {
                     DOMAINS[i].0, DOMAINS[j].0
                 );
             }
+        }
+    }
+
+    #[test]
+    fn nextgen_stream_golden() {
+        // 下一代块流派生 golden（R-6 第 3 层）：同一 (root, 年, 块) 两次
+        // 派生同一流（前 4 个输出逐位相同）；不同年 / 不同块的流不同
+        // （首输出即不同）；流本身是合法 SimRng（next_f64 在 [0,1) 内）。
+        let root = 20261214u64;
+        let a1 = nextgen_stream(root, 3, 7);
+        let a2 = nextgen_stream(root, 3, 7);
+        let b = nextgen_stream(root, 3, 8);
+        let c = nextgen_stream(root, 4, 7);
+        let mut r1 = a1;
+        let mut r2 = a2;
+        let mut rb = b;
+        let mut rc = c;
+        // 先各自取满 4 个输出再比较（比较时不推进流，否则比较本身
+        // 会让流以不同速率前进、比较失效）。
+        let outs1: Vec<u64> = (0..4).map(|_| r1.next_u64()).collect();
+        let outs2: Vec<u64> = (0..4).map(|_| r2.next_u64()).collect();
+        let outsb: Vec<u64> = (0..4).map(|_| rb.next_u64()).collect();
+        let outsc: Vec<u64> = (0..4).map(|_| rc.next_u64()).collect();
+        assert_eq!(outs1, outs2, "same (root, year, block) must derive the same stream");
+        assert_ne!(outs1, outsb, "different block must derive a different stream");
+        assert_ne!(outs1, outsc, "different year must derive a different stream");
+        let mut r = nextgen_stream(root, 1, 0);
+        for _ in 0..100 {
+            let f = r.next_f64();
+            assert!(f >= 0.0 && f < 1.0, "nextgen stream next_f64 out of [0,1): {f}");
         }
     }
 

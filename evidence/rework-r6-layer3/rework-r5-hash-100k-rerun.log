@@ -1,0 +1,13 @@
+load before 100k rerun:  11:39:57 up 1 min,  0 user,  load average: 1.79, 0.54, 0.19
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.20s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+
+running 1 test
+test rework_r5_hash_100k_d2_replay_hero_q_on has been running for over 60 seconds
+R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=3684.4s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xc2ad2809d99a52bb run2=0xc2ad2809d99a52bb total_elapsed=5653.0s (off baseline 0x6047409e10705b33)
+test rework_r5_hash_100k_d2_replay_hero_q_on ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 5653.14s
+
+HASH100K_EXIT=0 load after:  13:14:20 up  1:35,  0 user,  load average: 1.10, 1.17, 1.51

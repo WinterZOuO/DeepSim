@@ -1,0 +1,6 @@
+load before timing:  09:40:35 up 22 min,  0 user,  load average: 0.91, 1.11, 0.97
+               total        used        free      shared  buff/cache   available
+Mem:            7997        4117        2413          28        1772        3880
+Swap:           1023         492         531
+load after timing group1:  09:40:45 up 22 min,  0 user,  load average: 1.00, 1.13, 0.97
+load after timing group2:  09:40:53 up 22 min,  0 user,  load average: 1.24, 1.17, 0.99
