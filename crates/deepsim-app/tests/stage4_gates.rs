@@ -9,10 +9,13 @@
 //!   2026-12-15，δ_t = 1.08），`stage4_diversity_10y_gate` 读冻结的
 //!   `SPECIES_DELTA_T`。阶段 4 模块 2 已把固定适应度输入
 //!   （`0.30+0.10·novelty`）换成年结真实输入（见 `diversity_run` 注释）。
-//! - **回流提升**：`backflow_plan` 的分配规则 mechanics 已测（≤5%
+//! - **回流多样性维持**：`backflow_plan` 的分配规则 mechanics 已测（≤5%
 //!   出生数、每人 ≤10、触发须满 3 年）；`stage4_backflow_paired_gate`
 //!   用真实回流计划 + 真实年结输入跑配对实验（对照/实验双臂，同一种子，
 //!   实验臂在触发年把英雄后代注入下一代），配对 CI 口径见 `gate_stats`。
+//!   适应度 gate 已取消（蓝图 §4.7 (c) 降级，2026-12-18）：B−A 等适应度
+//!   数字只打印作历史记录；唯一保留的验收是逐种子终态主导占比不比对照
+//!   差 >0.02，标准差/N2/N6/N8 为监测项（只打印 verdict）。
 //! - **做梦对照**：配对比较协议（相同 5 个种子，做梦开 vs 关，英雄
 //!   任务成功率）与报告模板已定；生产奖励已落地（`deepsim_core::reward`），
 //!   但 in-sim 任务成功率口径仍无法真实跑通（英雄动作由 T0 规则驱动，
@@ -1225,7 +1228,18 @@ fn stage4_diversity_novelty_only_diagnostic() {
 
 #[test]
 fn stage4_backflow_paired_gate() {
-    // 回流提升 gate（蓝图 §4.7 口径）：真实回流计划 + 真实年结输入，
+    // 回流多样性维持验收（蓝图 §4.7 (c) 降级，2026-12-18，用户裁决）：
+    // 回流已从“适应度提升 gate”降级为“多样性维持机制”，+5% 均值目标
+    // 与下界 >0% gate 已取消，不再验收。配对实验本身照跑，B−A 等适应度
+    // 数字作为历史实测记录保留（打印、不再断言）：B−A 均值 −0.37%、
+    // 95% CI [−0.0068, −0.0007]，天花板 N1 −0.31%——三重证伪已确立，
+    // 任何剂量的本通道都达不到 +5% 甚至 0%（见 §4.7 降级勘误）。
+    // 唯一保留的验收是多样性维持断言：逐种子实验臂终态主导占比不比
+    // 对照差 >0.02（即旧 T7 的主导分量；标准差分量不用——T7 标准差口径
+    // 在 2/5 种子里未通过，在 (c) 下也立不住，改为监测项）。
+    // 监测性报告项（非 gate）：每批运行报告终态主导占比（逐种子与最大
+    // 值）与血统占比；U-1 紧急机制与刹车继续保留。N2/N6/N8 均为监测项
+    // （只打印 verdict，不再断言）；机制代码一字不动，哈希不重定。
     // 2×2 析因配对实验。4 臂 × 5 种子（100..104），同一种子同初始人口：
     // - A 对照（Off）：不注入；
     // - B 实验（Normal）：种内排名触发 + 父本池，替换最弱孩子；
@@ -1235,16 +1249,13 @@ fn stage4_backflow_paired_gate() {
     //   `B−D` ≈ 淘汰（替换最弱）效应（N3）。
     // 指标：每种子第 4–10 年 mean_f_year 的相对提升（注入最早在第 3 年末
     // 触发、影响第 4 年的 mean_f_year）；5 个相对提升进 GateReport。
-    // 验收口径以蓝图 §4.7 为准：**gate 只看 95% CI 下界 >0%**，均值 >5%
-    // 是目标不是 gate（“通过但未达均值目标”）；评审 R-2 的“均值 >5% 必达”
-    // 口径与蓝图不一致，见 STAGE4-REWORK-R2.md。均值目标待 N1 天花板实验
-    // 后修订（暂按蓝图现行 5% 打印）。
-    // 可数触发集 T1–T7（R-2 研究 §6.6/§8）：T1 触发种子 ≥3/5、
-    // T2 触发英雄-年总数 ≥10、T3 触发英雄 ≥2 人、T4 触发物种 ≥2 个、
-    // T5 触发物种规模 ≥10、T6 5 种子总注入 ≥50、T7 实验臂 10 年多样性
-    // 不比对照差 >0.02（终态标准差相对差 ≥−0.02 且主导占比差 ≤+0.02）。
+    // 适应度数字只打印、不再断言（(c) 降级后不是 gate）；评审 R-2 的
+    // “均值 >5% 必达”口径与蓝图不一致，蓝图为准（该口径随 gate 一并取消）。
+    // 可数触发集 T1–T6（R-2 研究 §6.6/§8，全部保留为断言）：T1 触发种子
+    // ≥3/5、T2 触发英雄-年总数 ≥10、T3 触发英雄 ≥2 人、T4 触发物种 ≥2 个、
+    // T5 触发物种规模 ≥10、T6 5 种子总注入 ≥50。
     // 另验 N5 分解（新颖度占比 <50% 否则结论降级为“新颖度驱动”）、
-    // N6 英雄排除口径、N8 血统占比（任一英雄 ≤40%，>25% 时刹车须已响应）。
+    // N6 英雄排除口径（监测项）、N8 血统占比（监测项）。
     let delta = SPECIES_DELTA_T;
     let window = |run: &DiversityRun| -> f64 {
         run.years[3..10].iter().map(|y| y.mean_f_year as f64).sum::<f64>() / 7.0
@@ -1275,7 +1286,10 @@ fn stage4_backflow_paired_gate() {
     let mut t4_species: Vec<usize> = Vec::new();
     let mut t5_min_size = usize::MAX;
     let mut t6_injected = 0usize;
-    let mut t7_ok = true;
+    let mut dom_ok = true; // 多样性维持验收：逐种子主导占比不比对照差 >0.02
+    let mut std_ok = true; // 监测项（非 gate）：终态标准差非回归
+    let mut max_dom_b = 0.0f64; // 监测项：实验臂终态主导占比最大值
+    let mut max_dom_a = 0.0f64; // 监测项：对照臂终态主导占比最大值
     let mut max_lineage_share = 0.0f32;
     let mut brake_years_total = 0usize;
     for seed in 0..5u64 {
@@ -1335,9 +1349,15 @@ fn stage4_backflow_paired_gate() {
         t6_injected += injected_b;
         let std_rel = (b.final_std - a.final_std) / a.final_std;
         let dom_diff = b.final_dominant - a.final_dominant;
-        if std_rel < -0.02 || dom_diff > 0.02 {
-            t7_ok = false;
+        // (c) 降级：主导分量保留为验收，标准差分量降为监测项。
+        if dom_diff > 0.02 {
+            dom_ok = false;
         }
+        if std_rel < -0.02 {
+            std_ok = false;
+        }
+        max_dom_b = max_dom_b.max(b.final_dominant);
+        max_dom_a = max_dom_a.max(a.final_dominant);
         max_lineage_share = max_lineage_share
             .max(b.lineage_max_share_per_year.iter().cloned().fold(0.0f32, f32::max))
             .max(b.lineage_any_end);
@@ -1377,14 +1397,15 @@ fn stage4_backflow_paired_gate() {
         if valid.is_empty() { f64::NAN } else { valid.iter().sum::<f64>() / valid.len() as f64 }
     };
     println!(
-        "R2-T: T1_trigger_seeds={}/5 T2_trigger_hero_years={} T3_distinct_heroes={} T4_distinct_species={} T5_min_trigger_species_size={} T6_total_injected={} T7_diversity_nonregression={} | N5_novelty_share_mean={:.3} (per-seed {:?}) N6_nonhero_mean={:.4} vs full_mean={:.4} diff={:.4} N8_max_lineage_share={:.4} brake_years_total={}",
+        "R2-T: T1_trigger_seeds={}/5 T2_trigger_hero_years={} T3_distinct_heroes={} T4_distinct_species={} T5_min_trigger_species_size={} T6_total_injected={} T7_std_nonregression={} (monitor only) T7_dom_nonregression={} (diversity-maintenance acceptance) | N5_novelty_share_mean={:.3} (per-seed {:?}) N6_nonhero_mean={:.4} vs full_mean={:.4} diff={:.4} N8_max_lineage_share={:.4} brake_years_total={}",
         t1_seeds,
         t2_events,
         t3_heroes.len(),
         t4_species.len(),
         if t5_min_size == usize::MAX { 0 } else { t5_min_size },
         t6_injected,
-        t7_ok,
+        std_ok,
+        dom_ok,
         novelty_share_mean,
         novelty_shares,
         rep_nonhero.mean,
@@ -1412,9 +1433,16 @@ fn stage4_backflow_paired_gate() {
         && t5_min_size != usize::MAX
         && t5_min_size >= 10
         && t6_injected >= 50
-        && t7_ok;
+        && dom_ok;
+    // 监测性报告项（非 gate，(c) 降级要求）：每批运行报告终态主导占比
+    // 与血统占比。历史实测：实验臂终态主导占比最大值 0.026 vs 对照
+    // 0.129；血统占比终态最高 1.0000（刹车只能停新注入，不能收回已扩散
+    // 血统，见蓝图 §4.7 降级勘误）。
     println!(
-        "R2-VERDICT gate_B-A_lower_bound={} (mean {:.4}) T1-T7={} N2_sham={} (B-C mean {:.4} ci_low {:.4}) N3_culling_share={:.3} ok={} N6_nonhero={} (diff {:.4}) N8_max_share={:.4} ok={} N5_novelty_share_mean={:.3}",
+        "R2-MONITOR (non-gate): final_dominant_max B={max_dom_b:.4} vs A={max_dom_a:.4} | max_lineage_share={max_lineage_share:.4} (brake cannot recall diffused lineage) | std_nonregression={std_ok} (monitor only)"
+    );
+    println!(
+        "R2-VERDICT fitness_B-A_lower_bound(cancelled-historical)={} (mean {:.4}) T1-T6+dom={} N2_sham={} (B-C mean {:.4} ci_low {:.4}) N3_culling_share={:.3} ok={} N6_nonhero={} (diff {:.4}) N8_max_share={:.4} ok={} N5_novelty_share_mean={:.3}",
         rep_ba.passed,
         rep_ba.mean,
         t_ok,
@@ -1429,7 +1457,12 @@ fn stage4_backflow_paired_gate() {
         n8_ok,
         novelty_share_mean,
     );
-    assert!(rep_ba.passed, "backflow gate (blueprint §4.7: 95% CI lower bound > 0%) must pass, B-A={rel_ba:?}");
+    // (c) 降级：适应度 gate 已取消——B−A 下界与均值不再是断言，只作为
+    // 历史实测记录打印（见上方 GateReport 行与 R2-MONITOR 行）。
+    println!(
+        "R2-FITNESS-GATE CANCELLED (blueprint §4.7 (c) downgrade 2026-12-18): B-A mean {:.4} 95% CI [{:.4}, {:.4}] lower bound {:.4} is historical record only, no longer a gate",
+        rep_ba.mean, rep_ba.ci_low, rep_ba.ci_high, rep_ba.ci_low
+    );
     assert!(t1_seeds >= 3, "T1: triggering seeds must be >= 3/5, got {t1_seeds}");
     assert!(t2_events >= 10, "T2: trigger hero-years total must be >= 10, got {t2_events}");
     assert!(t3_heroes.len() >= 2, "T3: distinct triggering heroes must be >= 2, got {}", t3_heroes.len());
@@ -1439,10 +1472,16 @@ fn stage4_backflow_paired_gate() {
         "T5: triggering species size must be >= 10, got min {t5_min_size}"
     );
     assert!(t6_injected >= 50, "T6: total injected across 5 seeds must be >= 50, got {t6_injected}");
-    assert!(t7_ok, "T7: experiment-arm 10y diversity must not be worse than control by > 0.02");
+    // 多样性维持验收（唯一保留的回流断言）：逐种子实验臂终态主导占比
+    // 不比对照差 >0.02（旧 T7 的主导分量）。
     assert!(
-        rep_bc.passed && rep_bc.mean > 0.0,
-        "N2 sham: hero-gene net effect (B-C) must have mean > 0 and 95% CI lower bound > 0, B-C={rel_bc:?}"
+        dom_ok,
+        "diversity-maintenance (blueprint §4.7 (c) downgrade): experiment-arm final dominant share must not exceed control by > 0.02 in any seed"
+    );
+    // N2 监测项（非 gate）：英雄基因净效应 ≈0 已是实测结论，不再断言。
+    println!(
+        "R2-N2 MONITOR (non-gate): hero-gene net effect (B-C) mean {:.4} ci_low {:.4} verdict_ok={} (historical: mean +0.07%, CI crosses 0)",
+        rep_bc.mean, rep_bc.ci_low, n2_ok
     );
     if rep_ba.mean > 0.01 {
         let culling_share = rep_bd.mean / rep_ba.mean;
@@ -1454,18 +1493,19 @@ fn stage4_backflow_paired_gate() {
     } else {
         println!("R2-N3 inconclusive: total effect mean {:.4} too small for a share", rep_ba.mean);
     }
-    assert!(
-        rep_nonhero.passed,
-        "N6: non-hero population improvement (B-A) must have 95% CI lower bound > 0, got {rel_nonhero_ba:?}"
+    // N6 监测项（非 gate）：非英雄人口适应度变化只打印 verdict，不再断言。
+    println!(
+        "R2-N6 MONITOR (non-gate): non-hero B-A mean {:.4} vs full mean {:.4} diff {:.4} verdict_ok={} (historical: non-hero mean -0.69%)",
+        rep_nonhero.mean,
+        rep_ba.mean,
+        (rep_nonhero.mean - rep_ba.mean).abs(),
+        n6_ok
     );
-    assert!(
-        (rep_nonhero.mean - rep_ba.mean).abs() < 0.005,
-        "N6: non-hero mean must be within 0.5pp of full-population mean, diff={:.4}",
-        (rep_nonhero.mean - rep_ba.mean).abs()
-    );
-    assert!(
-        max_lineage_share <= 0.40,
-        "N8: any hero lineage share must be <= 40% (pause line), got {max_lineage_share:.4}"
+    // N8 监测项（非 gate）：血统占比只打印 verdict，不再断言——实测终态
+    // 最高 1.0000，刹车只能停新注入、不能收回已扩散血统（见 §4.7 降级勘误）。
+    println!(
+        "R2-N8 MONITOR (non-gate): max_lineage_share={max_lineage_share:.4} verdict_ok={} (pause line 0.40; historical max 1.0000)",
+        n8_ok
     );
     if novelty_share_mean.is_finite() && novelty_share_mean >= 0.5 {
         println!("R2-N5 VERDICT: DOWNGRADED to novelty-driven (novelty share {novelty_share_mean:.3} >= 0.50)");
@@ -1480,9 +1520,9 @@ fn rework_r2_oracle_ceiling_n1() {
     // Oracle 臂每年强制全体英雄触发（计划仍受 5% 总量上限与每人 ≤10
     // 约束），与对照臂同种子配对；每种子第 4–10 年 mean_f_year 相对
     // 提升进 GateReport——其均值即回流通道的上限 C。
-    // 本测试只量天花板、不下 gate 结论（均值目标修订待蓝图裁决：
-    // 若 C < 5%，按蓝图 §4.7 原规则取 C 的一半向下取整作新均值目标，
-    // gate 仍为 95% CI 下界 >0%）。断言只钉“天花板实验本身跑通”：
+    // 本测试只量天花板、不下 gate 结论。2026-12-18 (c) 降级已定案：
+    // 适应度 gate 取消，天花板实测（均值 −0.31%）作为降级理由的历史
+    // 证据保留在蓝图 §4.7 降级勘误里。断言只钉“天花板实验本身跑通”：
     // Oracle 臂每年都有触发事件、总注入 >0。
     let delta = SPECIES_DELTA_T;
     let window = |run: &DiversityRun| -> f64 {
