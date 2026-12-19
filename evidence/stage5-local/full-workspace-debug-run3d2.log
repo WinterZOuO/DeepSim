@@ -1,0 +1,25 @@
+=== I-4 ROUND 3D2 (rework_r5_dream: 4 hash tests) loadavg at start: 1.23 1.07 0.68 5/442 2451 ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.89s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+
+running 4 tests
+test rework_r5_hash_100k_d2_replay_hero_q_on ... R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=3701.0s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xc2ad2809d99a52bb run2=0xc2ad2809d99a52bb total_elapsed=5671.3s (off baseline 0x6047409e10705b33)
+ok
+test rework_r5_hash_full_system_d2_hero_q_on ... R5 HASH full-system D2 hero-Q on: 1-thread=0x93d6c8ed945c2838 4-thread=0x93d6c8ed945c2838 (off baseline 0xe5e357cc5ea4656e)
+ok
+test rework_r5_hash_same_seed_replay_hero_q_on ... R5 HASH same-seed replay hero-Q on: run1=0xcda6f09e181d437a run2=0xcda6f09e181d437a (off baseline 0x95e516a2e54b1b8c)
+ok
+test rework_r5_hash_year_boundary_hero_q_on ... R5 HASH year boundary hero-Q on: 1-thread=0x4ea4da3afeeebcf0 4-thread=0x4ea4da3afeeebcf0 elapsed=734.6s (off baseline 0xf19cf99a67204f18)
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 6600.73s
+
+=== I-4 ROUND 3D2 CARGO EXIT: 0 ; loadavg at end: 1.16 1.29 1.17 2/438 1642131 ===
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+test rework_r5_hash_100k_d2_replay_hero_q_on ... R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=3701.0s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xc2ad2809d99a52bb run2=0xc2ad2809d99a52bb total_elapsed=5671.3s (off baseline 0x6047409e10705b33)
+test rework_r5_hash_full_system_d2_hero_q_on ... R5 HASH full-system D2 hero-Q on: 1-thread=0x93d6c8ed945c2838 4-thread=0x93d6c8ed945c2838 (off baseline 0xe5e357cc5ea4656e)
+test rework_r5_hash_same_seed_replay_hero_q_on ... R5 HASH same-seed replay hero-Q on: run1=0xcda6f09e181d437a run2=0xcda6f09e181d437a (off baseline 0x95e516a2e54b1b8c)
+test rework_r5_hash_year_boundary_hero_q_on ... R5 HASH year boundary hero-Q on: 1-thread=0x4ea4da3afeeebcf0 4-thread=0x4ea4da3afeeebcf0 elapsed=734.6s (off baseline 0xf19cf99a67204f18)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 6600.73s

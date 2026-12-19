@@ -1,0 +1,65 @@
+=== I-2 loadavg at start: 1.24 1.93 2.00 7/447 3270734 ===
+--- TEMP CHANGE: MAX_VISIBLE_HOT 5,000 -> 10,000 ---
+27:pub const MAX_VISIBLE_HOT: usize = 10_000;
+146:                if visible_hot >= MAX_VISIBLE_HOT {
+311:        assert_eq!(MAX_VISIBLE_HOT + MAX_VISIBLE_COLD, 12_000);
+--- [2/2] demo_100k release, cap 10,000 (probe; assert on visible_hot==5,000 is EXPECTED to fail after printing) ---
+   Compiling deepsim-render v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-render)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 11m 02s
+     Running tests/demo_100k.rs (target/release/build/deepsim-app/be085bff61cba5cd/out/demo_100k-be085bff61cba5cd)
+
+running 2 tests
+test demo_100k_4_threads ... DEMO_100K threads=4 ticks=250 total=100000 (hot 10000 + cold 40000 + cheap 50000)
+DEMO_100K tick mean=18.792ms p50=17.530ms p95=28.653ms max=43.783ms
+DEMO_100K sim mean=17.972ms p50=16.771ms p95=27.909ms max=42.161ms (sim part only)
+DEMO_100K extract p95=1.258ms script p95=128.904µs (headless, no GPU frame)
+DEMO_100K end state: hot=10000 cold=40000 visible=17000 (hot 10000 / cold 7000) overflow_dropped=83000 dirty=282 draws main=12/total=13 max_write_calls=1
+DEMO_100K events_fired=252 tasks_completed=1 physics_total=2500000 perception_total=315000 decision_total=250000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=80000
+DEMO_100K tick0 sim=18.392ms tick=21.066ms | tick200 (L7) sim=40.636ms tick=42.328ms
+DEMO_100K slowest tick 177: sim=42.161ms tick=42.911ms
+DEMO_100K slowest tick 192: sim=42.060ms tick=43.783ms
+DEMO_100K slowest tick 193: sim=41.389ms tick=43.098ms
+DEMO_100K slowest tick 203: sim=41.199ms tick=43.023ms
+DEMO_100K slowest tick 200: sim=40.636ms tick=42.328ms
+
+thread 'demo_100k_4_threads' (3276083) panicked at crates/deepsim-app/tests/demo_100k.rs:384:5:
+assertion `left == right` failed: visible must hit the 12,000 extract cap
+  left: 17000
+ right: 12000
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test demo_100k_single_thread ... DEMO_100K threads=1 ticks=250 total=100000 (hot 10000 + cold 40000 + cheap 50000)
+DEMO_100K tick mean=20.222ms p50=20.717ms p95=27.003ms max=34.566ms
+DEMO_100K sim mean=19.295ms p50=19.756ms p95=25.577ms max=33.102ms (sim part only)
+DEMO_100K extract p95=1.288ms script p95=100.731µs (headless, no GPU frame)
+DEMO_100K end state: hot=10000 cold=40000 visible=17000 (hot 10000 / cold 7000) overflow_dropped=83000 dirty=282 draws main=12/total=13 max_write_calls=1
+DEMO_100K events_fired=252 tasks_completed=1 physics_total=2500000 perception_total=315000 decision_total=250000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=80000
+DEMO_100K tick0 sim=17.158ms tick=20.316ms | tick200 (L7) sim=21.924ms tick=22.840ms
+DEMO_100K slowest tick 239: sim=33.102ms tick=34.566ms
+DEMO_100K slowest tick 105: sim=32.741ms tick=33.756ms
+DEMO_100K slowest tick 155: sim=32.592ms tick=34.140ms
+DEMO_100K slowest tick 156: sim=30.692ms tick=32.165ms
+DEMO_100K slowest tick 238: sim=30.348ms tick=31.837ms
+
+thread 'demo_100k_single_thread' (3280089) panicked at crates/deepsim-app/tests/demo_100k.rs:384:5:
+assertion `left == right` failed: visible must hit the 12,000 extract cap
+  left: 17000
+ right: 12000
+FAILED
+
+failures:
+
+failures:
+    demo_100k_4_threads
+    demo_100k_single_thread
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.52s
+
+error: test failed, to rerun pass `-p deepsim-app --test demo_100k`
+--- REVERT ---
+27:pub const MAX_VISIBLE_HOT: usize = 5_000;
+146:                if visible_hot >= MAX_VISIBLE_HOT {
+311:        assert_eq!(MAX_VISIBLE_HOT + MAX_VISIBLE_COLD, 12_000);
+EXTRACT-REVERTED-CLEAN
+=== I-2 DONE; loadavg: 1.09 1.10 1.35 3/442 3280134 ===

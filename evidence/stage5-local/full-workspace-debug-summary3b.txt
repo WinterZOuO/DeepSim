@@ -1,0 +1,12 @@
+     Running tests/genetics_year_inputs.rs (target/debug/build/deepsim-app/ab65e40bac636014/out/genetics_year_inputs-ab65e40bac636014)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/l8_async_save.rs (target/debug/build/deepsim-app/3dfd38bdf6446b8a/out/l8_async_save-3dfd38bdf6446b8a)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 104.62s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+thread 'module3_dream_on_off_rerun' (3611) panicked at crates/deepsim-app/tests/module3_probes.rs:142:9:
+FAILED
+thread 'module3_dream_single_step' (4735) panicked at crates/deepsim-app/tests/module3_probes.rs:527:9:
+FAILED
+thread 'module3_genetics_single_call_timing' (4782) panicked at crates/deepsim-app/tests/module3_probes.rs:800:13:
+FAILED
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1640.27s

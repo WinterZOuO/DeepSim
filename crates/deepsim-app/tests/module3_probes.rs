@@ -16,6 +16,9 @@
 //!   L3b 内的“OBS 组装”与“GEMM 本体”。
 //! - `module3_dream_single_step`：单步 H1 batch 64 / H2 batch 128 重测
 //!   （与 bench 同款：50 步，p95 <5 ms / <10 ms）。
+//! - `module3_dream_step_tiers`（阶段 5 I-1 / B9，方向 3 U-5）：单做梦步
+//!   wall-clock 2/5/10 ms 三档表——每档 50 步逐墙计时 + 预算内完成步数
+//!   （每档 5 次重复取中位数）；只报告、不设通过线。
 //! - `module3_memory_100k_rss`：100k 口径整机内存峰值 RSS（release <120 MB）。
 //! - `module3_save_load_100k_benchmark`：基准场景存档/加载（100k + 100 英雄，
 //!   `deepsim_save::benchmark_snapshot`）×3 次，大小 ≤8 MB、存档/加载 <2 s。
@@ -552,6 +555,136 @@ fn module3_dream_single_step() {
         let (m, p50, p95, mx) = stats_ms(&durs);
         println!("MODULE3_DREAM_H2_STEP tier=H2 batch=128 steps=50 mean={m:.3} ms p50={p50:.3} ms p95={p95:.3} ms max={mx:.3} ms (pass line p95 < 10 ms/step, blueprint §4.7)");
         assert!(p95 < 10.0, "H2 dream step p95 must be < 10 ms, got {p95:.3} ms");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 做梦单步 wall-clock 三档表（阶段 5 I-1 / B9，方向 3 U-5）
+// ---------------------------------------------------------------------------
+//
+// 口径：与 `module3_dream_single_step` 同款 setup（Flex 单线程后端，
+// 合成回放：H1 1,024 条 / H2 2,048 条，3 步热身不计）。每档 B ∈ {2, 5, 10} ms：
+//   (A) 50 步逐墙计时：mean / p50 / p95 / max；
+//   (B) 预算内完成步数：从 t0 起连续调 `train_step`，直至墙钟耗满 B ms，
+//       计完成步数；每档 5 次重复，取中位数（min–max 亦报）。
+// 本测试只报告、不设通过线：三档表是方向 3 U-5 的实测表，不是验收线。
+// 本机口径（4 核共享 VM），不得当作目标机/基线机数字引用。
+//
+// 2026-12-19 本机实测（evidence/stage5-local/dream-step-tiers-release.log，
+//   release，跑前 load 0.69；构建 7m28s，测试本体 0.57s）：
+//   档    H1（batch 64）单步 mean/p50/p95/max（ms）   预算内完成步数（中位，5 次）
+//   2ms   0.663 / 0.598 / 1.008 / 1.831            4（4–4）
+//   5ms   0.587 / 0.585 / 0.651 / 1.119            9（9–9）
+//   10ms  0.581 / 0.585 / 0.608 / 0.634            18（17–19）
+//   档    H2（batch 128）单步 mean/p50/p95/max（ms）  预算内完成步数（中位，5 次）
+//   2ms   1.737 / 1.632 / 2.881 / 3.574            2（2–2）
+//   5ms   1.663 / 1.662 / 1.709 / 2.410            3（3–4）
+//   10ms  1.650 / 1.661 / 1.733 / 1.769            7（7–7）
+//   读法：完成步数计“deadline 前已开始的步数”，末步可超窗；干净装入约
+//   H1：2ms 3 步、5ms 8 步、10ms 17 步；H2：2ms 1 步、5ms 3 步、10ms 6 步。
+//   2ms 档 p95 偏高是首档进程内热身尾（H1 1.008、H2 2.881），5/10ms 档
+//   p95 落在阶段 4 单档区间内（H1 0.523–0.665、H2 1.425–1.785 ms）。
+
+/// 在 `budget_ms` 墙钟内连续跑 `train_step`，返回完成步数。
+/// 令牌桶给 `u64::MAX`（不限流），只量墙钟预算内能跑几步。
+fn dream_steps_within_ms(
+    hero: &mut Hero,
+    device: &deepsim_nn::Device,
+    rng: &mut deepsim_core::rng::SimRng,
+    budget_ms: u64,
+) -> usize {
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut budget = TokenBucket::new(u64::MAX);
+    let t0 = Instant::now();
+    let mut n = 0usize;
+    while t0.elapsed() < Duration::from_millis(budget_ms) {
+        let out = train_step(hero, device, rng, &cancel, &mut budget);
+        assert!(out.completed);
+        black_box(out);
+        n += 1;
+    }
+    n
+}
+
+#[test]
+fn module3_dream_step_tiers() {
+    for tier_ms in [2u64, 5, 10] {
+        // H1 batch 64。
+        {
+            let device = deepsim_nn::Device::flex();
+            let trunk = std::sync::Arc::new(SharedBrain::new(&device));
+            let mut hero = Hero::new_h1(&device, 1, trunk, ROOT);
+            for t in dream_synthetic_transitions(1_024) {
+                hero.replay.push(t);
+            }
+            let mut rng = deepsim_core::rng::SimRng::from_seed(
+                deepsim_core::rng::derive_seed(ROOT, deepsim_core::rng::DOMAIN_DREAM, 0),
+            );
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let mut budget = TokenBucket::new(u64::MAX);
+            for _ in 0..3 {
+                let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+                assert!(out.completed);
+                black_box(out);
+            }
+            let mut durs: Vec<Duration> = Vec::with_capacity(50);
+            for _ in 0..50 {
+                let t0 = Instant::now();
+                let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+                durs.push(t0.elapsed());
+                assert!(out.completed);
+                black_box(out);
+            }
+            let (m, p50, p95, mx) = stats_ms(&durs);
+            let mut counts: Vec<f64> = Vec::with_capacity(5);
+            for _ in 0..5 {
+                counts.push(dream_steps_within_ms(&mut hero, &device, &mut rng, tier_ms) as f64);
+            }
+            let med = median_f64(counts.clone());
+            let min = counts.iter().cloned().fold(f64::INFINITY, f64::min);
+            let max = counts.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            println!(
+                "MODULE3_DREAM_TIER tier={tier_ms}ms H1 batch=64 step mean={m:.3} ms p50={p50:.3} ms p95={p95:.3} ms max={mx:.3} ms | completed_in_budget median={med:.0} steps min={min:.0} max={max:.0} (5 reps)"
+            );
+        }
+        // H2 batch 128。
+        {
+            let device = deepsim_nn::Device::flex();
+            let trunk = std::sync::Arc::new(SharedBrain::new(&device));
+            let mut hero = Hero::new_h2(&device, 2, trunk);
+            for t in dream_synthetic_transitions(2_048) {
+                hero.replay.push(t);
+            }
+            let mut rng = deepsim_core::rng::SimRng::from_seed(
+                deepsim_core::rng::derive_seed(ROOT, deepsim_core::rng::DOMAIN_DREAM, 1),
+            );
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let mut budget = TokenBucket::new(u64::MAX);
+            for _ in 0..3 {
+                let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+                assert!(out.completed);
+                black_box(out);
+            }
+            let mut durs: Vec<Duration> = Vec::with_capacity(50);
+            for _ in 0..50 {
+                let t0 = Instant::now();
+                let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+                durs.push(t0.elapsed());
+                assert!(out.completed);
+                black_box(out);
+            }
+            let (m, p50, p95, mx) = stats_ms(&durs);
+            let mut counts: Vec<f64> = Vec::with_capacity(5);
+            for _ in 0..5 {
+                counts.push(dream_steps_within_ms(&mut hero, &device, &mut rng, tier_ms) as f64);
+            }
+            let med = median_f64(counts.clone());
+            let min = counts.iter().cloned().fold(f64::INFINITY, f64::min);
+            let max = counts.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            println!(
+                "MODULE3_DREAM_TIER tier={tier_ms}ms H2 batch=128 step mean={m:.3} ms p50={p50:.3} ms p95={p95:.3} ms max={mx:.3} ms | completed_in_budget median={med:.0} steps min={min:.0} max={max:.0} (5 reps)"
+            );
+        }
     }
 }
 

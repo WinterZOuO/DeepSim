@@ -1,0 +1,69 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.48s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/aa4ea0bab8ff9c7b/out/stage4_gates-aa4ea0bab8ff9c7b)
+
+running 1 test
+test novelty_saturation_monitor ... NOVELTY_MONITOR seed=0 final_std=0.2467 final_merged=8 final_dominant=0.0430
+NOVELTY_MONITOR seed=0 year=1 std=0.1596 merged=8 dominant=0.7740 mean_f_year=0.3696 qst=0.1893 novelty_sat=0.0270 novelty_std=0.1613 boundary=0.0000
+NOVELTY_MONITOR seed=0 year=2 std=0.1873 merged=8 dominant=0.5310 mean_f_year=0.5188 qst=0.3042 novelty_sat=0.1140 novelty_std=0.1291 boundary=0.0015
+NOVELTY_MONITOR seed=0 year=3 std=0.1976 merged=8 dominant=0.4060 mean_f_year=0.5216 qst=0.3988 novelty_sat=0.2130 novelty_std=0.1254 boundary=0.0033
+NOVELTY_MONITOR seed=0 year=4 std=0.2043 merged=8 dominant=0.3220 mean_f_year=0.5266 qst=0.4784 novelty_sat=0.3150 novelty_std=0.1172 boundary=0.0052
+NOVELTY_MONITOR seed=0 year=5 std=0.2125 merged=8 dominant=0.2440 mean_f_year=0.5284 qst=0.5359 novelty_sat=0.4510 novelty_std=0.1015 boundary=0.0080
+NOVELTY_MONITOR seed=0 year=6 std=0.2187 merged=8 dominant=0.2050 mean_f_year=0.5341 qst=0.6157 novelty_sat=0.5600 novelty_std=0.0907 boundary=0.0108
+NOVELTY_MONITOR seed=0 year=7 std=0.2226 merged=8 dominant=0.1510 mean_f_year=0.5346 qst=0.6754 novelty_sat=0.6480 novelty_std=0.0761 boundary=0.0120
+NOVELTY_MONITOR seed=0 year=8 std=0.2302 merged=8 dominant=0.1190 mean_f_year=0.5371 qst=0.7214 novelty_sat=0.7290 novelty_std=0.0643 boundary=0.0164
+NOVELTY_MONITOR seed=0 year=9 std=0.2361 merged=8 dominant=0.0750 mean_f_year=0.5381 qst=0.7768 novelty_sat=0.8200 novelty_std=0.0532 boundary=0.0199
+NOVELTY_MONITOR seed=0 year=10 std=0.2411 merged=8 dominant=0.0610 mean_f_year=0.5390 qst=0.7963 novelty_sat=0.8430 novelty_std=0.0526 boundary=0.0221
+NOVELTY_MONITOR_SUMMARY seed=0 year10_novelty_sat=0.8430 year10_novelty_std=0.0526 qst_year1=0.1893 qst_year10=0.7963 qst_trend=+0.6069 max_dominant=0.7740
+NOVELTY_MONITOR seed=1 final_std=0.2482 final_merged=8 final_dominant=0.0480
+NOVELTY_MONITOR seed=1 year=1 std=0.1592 merged=8 dominant=0.6940 mean_f_year=0.3696 qst=0.1923 novelty_sat=0.0230 novelty_std=0.1618 boundary=0.0000
+NOVELTY_MONITOR seed=1 year=2 std=0.1839 merged=8 dominant=0.4690 mean_f_year=0.5225 qst=0.3015 novelty_sat=0.0890 novelty_std=0.1269 boundary=0.0015
+NOVELTY_MONITOR seed=1 year=3 std=0.1940 merged=8 dominant=0.3490 mean_f_year=0.5230 qst=0.3873 novelty_sat=0.1860 novelty_std=0.1249 boundary=0.0033
+NOVELTY_MONITOR seed=1 year=4 std=0.2030 merged=8 dominant=0.2710 mean_f_year=0.5248 qst=0.4479 novelty_sat=0.2950 novelty_std=0.1146 boundary=0.0041
+NOVELTY_MONITOR seed=1 year=5 std=0.2122 merged=8 dominant=0.2080 mean_f_year=0.5260 qst=0.5109 novelty_sat=0.3830 novelty_std=0.1008 boundary=0.0056
+NOVELTY_MONITOR seed=1 year=6 std=0.2212 merged=8 dominant=0.1590 mean_f_year=0.5343 qst=0.6016 novelty_sat=0.5470 novelty_std=0.0899 boundary=0.0068
+NOVELTY_MONITOR seed=1 year=7 std=0.2311 merged=8 dominant=0.1000 mean_f_year=0.5353 qst=0.6877 novelty_sat=0.6670 novelty_std=0.0685 boundary=0.0111
+NOVELTY_MONITOR seed=1 year=8 std=0.2364 merged=8 dominant=0.0670 mean_f_year=0.5365 qst=0.7249 novelty_sat=0.7600 novelty_std=0.0579 boundary=0.0145
+NOVELTY_MONITOR seed=1 year=9 std=0.2427 merged=8 dominant=0.0710 mean_f_year=0.5355 qst=0.7697 novelty_sat=0.7970 novelty_std=0.0495 boundary=0.0182
+NOVELTY_MONITOR seed=1 year=10 std=0.2467 merged=8 dominant=0.0450 mean_f_year=0.5368 qst=0.7905 novelty_sat=0.8250 novelty_std=0.0464 boundary=0.0264
+NOVELTY_MONITOR_SUMMARY seed=1 year10_novelty_sat=0.8250 year10_novelty_std=0.0464 qst_year1=0.1923 qst_year10=0.7905 qst_trend=+0.5982 max_dominant=0.6940
+NOVELTY_MONITOR seed=2 final_std=0.2404 final_merged=8 final_dominant=0.1290
+NOVELTY_MONITOR seed=2 year=1 std=0.1584 merged=8 dominant=0.9570 mean_f_year=0.3696 qst=0.0800 novelty_sat=0.0260 novelty_std=0.1614 boundary=0.0000
+NOVELTY_MONITOR seed=2 year=2 std=0.1816 merged=8 dominant=0.8380 mean_f_year=0.5192 qst=0.2001 novelty_sat=0.1110 novelty_std=0.1309 boundary=0.0006
+NOVELTY_MONITOR seed=2 year=3 std=0.1897 merged=8 dominant=0.7600 mean_f_year=0.5204 qst=0.2623 novelty_sat=0.1770 novelty_std=0.1234 boundary=0.0014
+NOVELTY_MONITOR seed=2 year=4 std=0.2007 merged=8 dominant=0.6290 mean_f_year=0.5251 qst=0.3750 novelty_sat=0.2880 novelty_std=0.1111 boundary=0.0030
+NOVELTY_MONITOR seed=2 year=5 std=0.2122 merged=8 dominant=0.4810 mean_f_year=0.5321 qst=0.4779 novelty_sat=0.4220 novelty_std=0.0989 boundary=0.0050
+NOVELTY_MONITOR seed=2 year=6 std=0.2215 merged=8 dominant=0.3600 mean_f_year=0.5285 qst=0.5725 novelty_sat=0.5730 novelty_std=0.0829 boundary=0.0068
+NOVELTY_MONITOR seed=2 year=7 std=0.2292 merged=8 dominant=0.2580 mean_f_year=0.5324 qst=0.6389 novelty_sat=0.6760 novelty_std=0.0677 boundary=0.0094
+NOVELTY_MONITOR seed=2 year=8 std=0.2328 merged=8 dominant=0.2120 mean_f_year=0.5367 qst=0.6946 novelty_sat=0.7490 novelty_std=0.0604 boundary=0.0114
+NOVELTY_MONITOR seed=2 year=9 std=0.2385 merged=8 dominant=0.1440 mean_f_year=0.5346 qst=0.7614 novelty_sat=0.8130 novelty_std=0.0539 boundary=0.0131
+NOVELTY_MONITOR seed=2 year=10 std=0.2398 merged=8 dominant=0.1260 mean_f_year=0.5364 qst=0.7771 novelty_sat=0.8410 novelty_std=0.0486 boundary=0.0174
+NOVELTY_MONITOR_SUMMARY seed=2 year10_novelty_sat=0.8410 year10_novelty_std=0.0486 qst_year1=0.0800 qst_year10=0.7771 qst_trend=+0.6971 max_dominant=0.9570
+NOVELTY_MONITOR seed=3 final_std=0.2592 final_merged=8 final_dominant=0.0540
+NOVELTY_MONITOR seed=3 year=1 std=0.1570 merged=8 dominant=0.6690 mean_f_year=0.3685 qst=0.1722 novelty_sat=0.0260 novelty_std=0.1590 boundary=0.0000
+NOVELTY_MONITOR seed=3 year=2 std=0.1867 merged=8 dominant=0.4110 mean_f_year=0.5161 qst=0.3123 novelty_sat=0.0940 novelty_std=0.1265 boundary=0.0014
+NOVELTY_MONITOR seed=3 year=3 std=0.1968 merged=8 dominant=0.3610 mean_f_year=0.5239 qst=0.3622 novelty_sat=0.1600 novelty_std=0.1287 boundary=0.0044
+NOVELTY_MONITOR seed=3 year=4 std=0.2062 merged=8 dominant=0.3110 mean_f_year=0.5237 qst=0.4134 novelty_sat=0.2570 novelty_std=0.1162 boundary=0.0068
+NOVELTY_MONITOR seed=3 year=5 std=0.2187 merged=8 dominant=0.2340 mean_f_year=0.5264 qst=0.5003 novelty_sat=0.3580 novelty_std=0.1118 boundary=0.0108
+NOVELTY_MONITOR seed=3 year=6 std=0.2264 merged=8 dominant=0.1960 mean_f_year=0.5314 qst=0.5630 novelty_sat=0.4710 novelty_std=0.0951 boundary=0.0119
+NOVELTY_MONITOR seed=3 year=7 std=0.2344 merged=8 dominant=0.1520 mean_f_year=0.5324 qst=0.6211 novelty_sat=0.5950 novelty_std=0.0840 boundary=0.0141
+NOVELTY_MONITOR seed=3 year=8 std=0.2428 merged=8 dominant=0.1060 mean_f_year=0.5369 qst=0.6752 novelty_sat=0.6800 novelty_std=0.0670 boundary=0.0136
+NOVELTY_MONITOR seed=3 year=9 std=0.2490 merged=8 dominant=0.0730 mean_f_year=0.5358 qst=0.7328 novelty_sat=0.7690 novelty_std=0.0586 boundary=0.0155
+NOVELTY_MONITOR seed=3 year=10 std=0.2543 merged=8 dominant=0.0550 mean_f_year=0.5393 qst=0.7635 novelty_sat=0.8350 novelty_std=0.0514 boundary=0.0164
+NOVELTY_MONITOR_SUMMARY seed=3 year10_novelty_sat=0.8350 year10_novelty_std=0.0514 qst_year1=0.1722 qst_year10=0.7635 qst_trend=+0.5913 max_dominant=0.6690
+NOVELTY_MONITOR seed=4 final_std=0.2483 final_merged=8 final_dominant=0.0160
+NOVELTY_MONITOR seed=4 year=1 std=0.1581 merged=8 dominant=0.3870 mean_f_year=0.3700 qst=0.2242 novelty_sat=0.0310 novelty_std=0.1610 boundary=0.0000
+NOVELTY_MONITOR seed=4 year=2 std=0.1881 merged=8 dominant=0.1920 mean_f_year=0.5201 qst=0.3567 novelty_sat=0.1360 novelty_std=0.1328 boundary=0.0012
+NOVELTY_MONITOR seed=4 year=3 std=0.2010 merged=8 dominant=0.1470 mean_f_year=0.5262 qst=0.4399 novelty_sat=0.2260 novelty_std=0.1261 boundary=0.0024
+NOVELTY_MONITOR seed=4 year=4 std=0.2127 merged=8 dominant=0.1100 mean_f_year=0.5302 qst=0.5029 novelty_sat=0.3520 novelty_std=0.1155 boundary=0.0056
+NOVELTY_MONITOR seed=4 year=5 std=0.2226 merged=8 dominant=0.0620 mean_f_year=0.5296 qst=0.5656 novelty_sat=0.4530 novelty_std=0.0943 boundary=0.0086
+NOVELTY_MONITOR seed=4 year=6 std=0.2316 merged=8 dominant=0.0520 mean_f_year=0.5333 qst=0.6291 novelty_sat=0.5870 novelty_std=0.0811 boundary=0.0148
+NOVELTY_MONITOR seed=4 year=7 std=0.2356 merged=8 dominant=0.0290 mean_f_year=0.5361 qst=0.6875 novelty_sat=0.6670 novelty_std=0.0749 boundary=0.0158
+NOVELTY_MONITOR seed=4 year=8 std=0.2422 merged=8 dominant=0.0380 mean_f_year=0.5337 qst=0.7304 novelty_sat=0.7590 novelty_std=0.0658 boundary=0.0199
+NOVELTY_MONITOR seed=4 year=9 std=0.2451 merged=8 dominant=0.0260 mean_f_year=0.5386 qst=0.7686 novelty_sat=0.8050 novelty_std=0.0574 boundary=0.0245
+NOVELTY_MONITOR seed=4 year=10 std=0.2469 merged=8 dominant=0.0180 mean_f_year=0.5391 qst=0.7898 novelty_sat=0.8630 novelty_std=0.0479 boundary=0.0259
+NOVELTY_MONITOR_SUMMARY seed=4 year10_novelty_sat=0.8630 year10_novelty_std=0.0479 qst_year1=0.2242 qst_year10=0.7898 qst_trend=+0.5656 max_dominant=0.3870
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 4.23s
+

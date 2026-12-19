@@ -1066,6 +1066,42 @@ fn stage4_diversity_10y_gate() {
 }
 
 #[test]
+fn novelty_saturation_monitor() {
+    // 阶段 5 I-3 / D3（P1-5）：Novelty′ 饱和监控落地。
+    // 口径：与 `stage4_diversity_10y_gate` 同款 gate 运行（A2 FounderCentroid、
+    // 冻结 F_year 权重、1,000 人 × 10 年 × 5 种子 100–104、回流关），
+    // 逐年报告 Novelty′=1 占比（novelty_sat）、Novelty′ 标准差、Qst、
+    // 主导占比与合并物种数。
+    // 监控项，不设通过/失败线（验收表 D3：无既有线，不得编造）：本测试
+    // 只打印、不下 gate 结论；任何一年的数值都不触发失败。
+    // 报告格式：每种子先印逐年表，再印汇总（第 10 年 sat/std、Qst 首→末年
+    // 趋势、各年主导最大值）；阶段 5 报告的 D3 节照此格式接。
+    let delta = SPECIES_DELTA_T;
+    for seed in 0..5u64 {
+        let run = diversity_run(100 + seed, 1_000, 10, delta, false, false);
+        println!(
+            "NOVELTY_MONITOR seed={seed} final_std={:.4} final_merged={} final_dominant={:.4}",
+            run.final_std, run.final_merged, run.final_dominant
+        );
+        for (y, yr) in run.years.iter().enumerate() {
+            println!(
+                "NOVELTY_MONITOR seed={seed} year={} std={:.4} merged={} dominant={:.4} mean_f_year={:.4} qst={:.4} novelty_sat={:.4} novelty_std={:.4} boundary={:.4}",
+                y + 1, yr.std, yr.merged, yr.dominant, yr.mean_f_year, yr.qst, yr.novelty_sat, yr.novelty_std, yr.boundary_pileup,
+            );
+        }
+        let first_qst = run.years.first().map(|y| y.qst).unwrap_or(0.0);
+        let last_qst = run.years.last().map(|y| y.qst).unwrap_or(0.0);
+        let last_sat = run.years.last().map(|y| y.novelty_sat).unwrap_or(0.0);
+        let last_std = run.years.last().map(|y| y.novelty_std).unwrap_or(0.0);
+        let max_dom = run.years.iter().map(|y| y.dominant).fold(0.0f64, f64::max);
+        println!(
+            "NOVELTY_MONITOR_SUMMARY seed={seed} year10_novelty_sat={last_sat:.4} year10_novelty_std={last_std:.4} qst_year1={first_qst:.4} qst_year10={last_qst:.4} qst_trend={:+.4} max_dominant={max_dom:.4}",
+            last_qst - first_qst,
+        );
+    }
+}
+
+#[test]
 #[ignore]
 fn r1_seed104_diagnostic() {
     // R-1 研究步骤 1：最差种子 104 的崩溃机理诊断（基线 SpeciesRep

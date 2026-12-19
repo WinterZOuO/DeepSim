@@ -1,0 +1,2 @@
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 575.55s

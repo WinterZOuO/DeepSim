@@ -1,0 +1,36 @@
+     Running unittests src/lib.rs (target/debug/build/deepsim-core/7f86559c3dd74d56/out/deepsim_core-7f86559c3dd74d56)
+test result: ok. 87 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.63s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/a58657e1209d8215/out/deepsim_nn-a58657e1209d8215)
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 310.94s
+     Running tests/t2_g1.rs (target/debug/build/deepsim-nn/c4a52f3ba4d66b11/out/t2_g1-c4a52f3ba4d66b11)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.90s
+     Running unittests src/lib.rs (target/debug/build/deepsim-render/ba735d8efbdcab88/out/deepsim_render-ba735d8efbdcab88)
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running unittests src/lib.rs (target/debug/build/deepsim-save/662690feea0d92fc/out/deepsim_save-662690feea0d92fc)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.67s
+     Running unittests src/lib.rs (target/debug/build/deepsim-script/77790d951880e30b/out/deepsim_script-77790d951880e30b)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running unittests src/lib.rs (target/debug/build/deepsim-sim/f4aa527d8be6994a/out/deepsim_sim-f4aa527d8be6994a)
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.34s
+     Running tests/jitter.rs (target/debug/build/deepsim-sim/253957f19d5679a6/out/jitter-253957f19d5679a6)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/lib.rs (target/debug/build/deepsim-snapshot/383a1ee8ef407e88/out/deepsim_snapshot-383a1ee8ef407e88)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm/674bd72faf27f463/out/deepsim_wasm-674bd72faf27f463)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/roundtrip.rs (target/debug/build/deepsim-wasm/06f0c742ab508fdb/out/roundtrip-06f0c742ab508fdb)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.74s
+     Running tests/snapshot_pull.rs (target/debug/build/deepsim-wasm/8dfda975aca8e602/out/snapshot_pull-8dfda975aca8e602)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.95s
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm-guest/44ec11ccd2642a50/out/deepsim_wasm_guest-44ec11ccd2642a50)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/deepsim-wasm-guest-core/508621f2adc50747/out/deepsim_wasm_guest_core-508621f2adc50747)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

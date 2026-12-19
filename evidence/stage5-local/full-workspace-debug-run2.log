@@ -1,0 +1,58 @@
+=== I-4 ROUND 2 (complete, --no-fail-fast) loadavg at start: 0.97 1.48 1.63 7/445 719014 ===
+               total        used        free      shared  buff/cache   available
+Mem:            7997        6668         248          66        1441        1329
+=== SCOPE: same as round 1 (full workspace debug, --skip module3_100k_one_year); round 1 stopped early at l8_async_save (cargo fail-fast default, exit 101) after 9 binaries; round 2 uses --no-fail-fast so every binary runs ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.12s
+     Running unittests src/lib.rs (target/debug/build/deepsim-app/e15e53cd35d896fd/out/deepsim_app-e15e53cd35d896fd)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/deepsim-app/8d240a5a1b2aa288/out/deepsim_app-8d240a5a1b2aa288)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/demo_100k.rs (target/debug/build/deepsim-app/27102f717f039ff5/out/demo_100k-27102f717f039ff5)
+
+running 2 tests
+test demo_100k_4_threads has been running for over 60 seconds
+test demo_100k_single_thread has been running for over 60 seconds
+test demo_100k_4_threads ... ok
+test demo_100k_single_thread ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 90.39s
+
+     Running tests/demo_50k.rs (target/debug/build/deepsim-app/85674d8e8bf2d42c/out/demo_50k-85674d8e8bf2d42c)
+
+running 2 tests
+test demo_50k_single_thread ... ok
+test demo_50k_4_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 39.86s
+
+     Running tests/determinism.rs (target/debug/build/deepsim-app/6942ad56e66c447d/out/determinism-6942ad56e66c447d)
+
+running 2 tests
+test spawn_invariance_with_hecs_world ... ok
+test d2_double_run_1_thread_vs_n_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests/dream_isolation.rs (target/debug/build/deepsim-app/7f1b921c8ed18597/out/dream_isolation-7f1b921c8ed18597)
+
+running 1 test
+test dream_on_hash_equals_dream_off ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.63s
+
+     Running tests/full_system_replay.rs (target/debug/build/deepsim-app/0249af659a46cabe/out/full_system_replay-0249af659a46cabe)
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads has been running for over 60 seconds
+test full_system_genetics_year_boundary has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash has been running for over 60 seconds
+test full_system_replay_same_seed_same_hash ... ok
+test full_system_double_run_1_thread_vs_n_threads ... ok

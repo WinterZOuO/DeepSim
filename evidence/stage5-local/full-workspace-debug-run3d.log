@@ -1,0 +1,19 @@
+=== I-4 ROUND 3D (app: rework_r5_dream) loadavg at start: 1.73 2.17 2.10 3/455 27020 ===
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 25s
+     Running tests/rework_r5_dream.rs (target/debug/build/deepsim-app/5d920066c67f4e89/out/rework_r5_dream-5d920066c67f4e89)
+
+running 8 tests
+test rework_r5_dream_control_paired_gate ... R5 seed=0 root=20261214 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[7, 0, 16, 17, 6, 0, 0, 0, 1679, 15, 0, 0, 0, 0, 640, 12] collect_elapsed=186.9s
+R5 seed=0 hero=0 trained steps=100 discarded=0 first_loss=0.008983 last_loss=0.002041 loss_ema=0.004936 version=1 hash=0x8e3ef3a574c
+R5 seed=0 hero=1 trained steps=100 discarded=0 first_loss=0.025458 last_loss=0.001923 loss_ema=0.002322 version=1 hash=0x8d1291b13d9
+R5 seed=0 hero=2 trained steps=100 discarded=0 first_loss=0.038722 last_loss=0.004531 loss_ema=0.003702 version=1 hash=0x8c1e2d5fc84
+R5 seed=0 hero=3 trained steps=100 discarded=0 first_loss=0.014176 last_loss=0.003949 loss_ema=0.005982 version=1 hash=0x8c904a52141
+R5 seed=0 hero=4 trained steps=100 discarded=0 first_loss=0.034810 last_loss=0.000867 loss_ema=0.003333 version=1 hash=0x8c0eeedf5f6
+R5 seed=0 hero=5 trained steps=100 discarded=0 first_loss=0.066046 last_loss=0.004679 loss_ema=0.006870 version=1 hash=0x8b9bdc73d6b
+R5 seed=0 hero=6 trained steps=100 discarded=0 first_loss=0.009184 last_loss=0.000549 loss_ema=0.000591 version=1 hash=0x8a6ab2d0fde
+R5 seed=0 hero=7 trained steps=100 discarded=0 first_loss=0.038704 last_loss=0.006968 loss_ema=0.006212 version=1 hash=0x8e10191a8a5
+R5 seed=0 train_elapsed=216.0s
+R5 seed=0 ON  rate=0.4949 success=392/792 tasks per_kind(EAT (0, 400) SOCIALIZE (392, 392)) per_hero=[0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495] ai_kind_hist=[0, 0, 0, 0, 0, 2400, 0, 0] decisions=2400 eval_elapsed=181.0s
+R5 seed=0 OFF rate=0.3520 success=232/659 tasks per_kind(EAT (85, 333) SOCIALIZE (147, 326)) per_hero=[0.494949494949495, 0.0, 0.0, 0.494949494949495, 0.494949494949495, 0.5050505050505051, 0.4069767441860465, 0.0] ai_kind_hist=[348, 670, 0, 0, 495, 887, 0, 0] decisions=2400 eval_elapsed=179.3s
+R5 seed=0 diff=+0.1429 (ON 0.4949 - OFF 0.3520) total_elapsed=576.3s

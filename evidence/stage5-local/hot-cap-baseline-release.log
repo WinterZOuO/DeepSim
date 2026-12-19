@@ -1,0 +1,37 @@
+=== I-2 loadavg at start: 1.24 1.93 2.00 7/447 3270734 ===
+--- [1/2] demo_100k release, cap 5,000 (baseline) ---
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 7m 04s
+     Running tests/demo_100k.rs (target/release/build/deepsim-app/be085bff61cba5cd/out/demo_100k-be085bff61cba5cd)
+
+running 2 tests
+test demo_100k_4_threads ... DEMO_100K threads=4 ticks=250 total=100000 (hot 10000 + cold 40000 + cheap 50000)
+DEMO_100K tick mean=18.256ms p50=17.440ms p95=21.022ms max=108.686ms
+DEMO_100K sim mean=17.557ms p50=16.719ms p95=19.859ms max=107.977ms (sim part only)
+DEMO_100K extract p95=765.897µs script p95=73.450µs (headless, no GPU frame)
+DEMO_100K end state: hot=10000 cold=40000 visible=12000 (hot 5000 / cold 7000) overflow_dropped=88000 dirty=143 draws main=12/total=13 max_write_calls=1
+DEMO_100K events_fired=252 tasks_completed=1 physics_total=2500000 perception_total=315000 decision_total=250000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=80000
+DEMO_100K tick0 sim=19.032ms tick=21.218ms | tick200 (L7) sim=17.330ms tick=17.975ms
+DEMO_100K slowest tick 224: sim=107.977ms tick=108.686ms
+DEMO_100K slowest tick 223: sim=56.544ms tick=57.262ms
+DEMO_100K slowest tick 225: sim=41.302ms tick=42.141ms
+DEMO_100K slowest tick 233: sim=25.086ms tick=25.768ms
+DEMO_100K slowest tick 234: sim=24.968ms tick=25.681ms
+ok
+test demo_100k_single_thread ... DEMO_100K threads=1 ticks=250 total=100000 (hot 10000 + cold 40000 + cheap 50000)
+DEMO_100K tick mean=16.452ms p50=16.350ms p95=17.416ms max=20.954ms
+DEMO_100K sim mean=15.795ms p50=15.708ms p95=16.705ms max=20.119ms (sim part only)
+DEMO_100K extract p95=689.333µs script p95=40.681µs (headless, no GPU frame)
+DEMO_100K end state: hot=10000 cold=40000 visible=12000 (hot 5000 / cold 7000) overflow_dropped=88000 dirty=143 draws main=12/total=13 max_write_calls=1
+DEMO_100K events_fired=252 tasks_completed=1 physics_total=2500000 perception_total=315000 decision_total=250000 path_processed_total=750 social_pairs_total=300 cold_scanned_total=80000
+DEMO_100K tick0 sim=17.100ms tick=19.437ms | tick200 (L7) sim=17.025ms tick=17.659ms
+DEMO_100K slowest tick 157: sim=20.119ms tick=20.954ms
+DEMO_100K slowest tick 31: sim=19.086ms tick=20.026ms
+DEMO_100K slowest tick 19: sim=19.030ms tick=19.672ms
+DEMO_100K slowest tick 217: sim=18.733ms tick=19.463ms
+DEMO_100K slowest tick 32: sim=18.444ms tick=19.113ms
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.30s
+
+=== I-2 DONE; loadavg: 1.09 1.10 1.35 3/442 3280134 ===

@@ -1,0 +1,15 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 7m 28s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/6551388484b12058/out/module3_probes-6551388484b12058)
+
+running 1 test
+test module3_dream_step_tiers ... MODULE3_DREAM_TIER tier=2ms H1 batch=64 step mean=0.663 ms p50=0.598 ms p95=1.008 ms max=1.831 ms | completed_in_budget median=4 steps min=4 max=4 (5 reps)
+MODULE3_DREAM_TIER tier=2ms H2 batch=128 step mean=1.737 ms p50=1.632 ms p95=2.881 ms max=3.574 ms | completed_in_budget median=2 steps min=2 max=2 (5 reps)
+MODULE3_DREAM_TIER tier=5ms H1 batch=64 step mean=0.587 ms p50=0.585 ms p95=0.651 ms max=1.119 ms | completed_in_budget median=9 steps min=9 max=9 (5 reps)
+MODULE3_DREAM_TIER tier=5ms H2 batch=128 step mean=1.663 ms p50=1.662 ms p95=1.709 ms max=2.410 ms | completed_in_budget median=3 steps min=3 max=4 (5 reps)
+MODULE3_DREAM_TIER tier=10ms H1 batch=64 step mean=0.581 ms p50=0.585 ms p95=0.608 ms max=0.634 ms | completed_in_budget median=18 steps min=17 max=19 (5 reps)
+MODULE3_DREAM_TIER tier=10ms H2 batch=128 step mean=1.650 ms p50=1.661 ms p95=1.733 ms max=1.769 ms | completed_in_budget median=7 steps min=7 max=7 (5 reps)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.57s
+

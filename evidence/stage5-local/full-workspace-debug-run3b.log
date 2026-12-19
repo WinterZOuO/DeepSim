@@ -1,0 +1,111 @@
+=== I-4 ROUND 3B (app: genetics_year_inputs, l8_async_save, rework_p01_timing, module3_probes, stage4_gates) loadavg at start: 5.12 3.50 1.50 2/432 2582 ===
+   Compiling deepsim-render v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-render)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 09s
+     Running tests/genetics_year_inputs.rs (target/debug/build/deepsim-app/ab65e40bac636014/out/genetics_year_inputs-ab65e40bac636014)
+
+running 3 tests
+test backflow_injection_replaces_weakest_children_with_hero_offspring ... rig hero_years_above=[3, 0, 0, 0, 3, 0, 3, 0]
+backflow injection: hero_years_above=[3, 0, 0, 0, 3, 0, 3, 0] year3 backflow=[(0, 6, 0.59018177)] children_with_hero0_parent=12
+ok
+test full_system_backflow_multiyear_determinism_n7 ... N7: year3 backflow=[(0, 6, 0.59018177)] injected=6 kinship_rejections=42 lineage_any_end=0.8750
+ok
+test year_end_uses_real_inputs_and_kinship_checked_births ... year1 mean_f_year=0.3686 raw_species=19 merged=8 dominant=0.1328 backflow=[] | year2 mean_f_year=0.5108 raw_species=26 merged=8 dominant=0.1406 backflow=[] | year3 mean_f_year=0.5175 raw_species=30 merged=8 dominant=0.1016 backflow=[(3, 6, 0.24427499)] | kinship_rejections=53 heroes_years_above=[1, 3, 3, 3, 3, 1, 3, 3]
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/l8_async_save.rs (target/debug/build/deepsim-app/3dfd38bdf6446b8a/out/l8_async_save-3dfd38bdf6446b8a)
+
+running 2 tests
+test l8_async_save_does_not_block_tick_and_roundtrips ... L8 save tick: wall=173002 us (median=171697 us, p95=180433 us); sync save of same-size snapshot=12171 us (21429 bytes)
+L8 async save OK: 21427 bytes, header tick=500 seed=20261214 hash=0x196e7c50d5683d38
+ok
+test save_benchmark_snapshot_size_and_timing ... benchmark save: 5243752 bytes (5.000831604003906 MiB), save=607114 us, load=147482 us, payload_len=9170136
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 104.62s
+
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+
+running 9 tests
+test module3_dream_on_off_rerun ... 
+thread 'module3_dream_on_off_rerun' (3611) panicked at crates/deepsim-app/tests/module3_probes.rs:142:9:
+dream-on run must actually train (steps_done > 0), got 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test module3_dream_single_step ... MODULE3_DREAM_H1_STEP tier=H1 batch=64 steps=50 mean=38.304 ms p50=37.008 ms p95=38.430 ms max=74.962 ms (pass line p95 < 5 ms/step, blueprint §4.7)
+
+thread 'module3_dream_single_step' (4735) panicked at crates/deepsim-app/tests/module3_probes.rs:527:9:
+H1 dream step p95 must be < 5 ms, got 38.430 ms
+FAILED
+test module3_dream_step_tiers ... MODULE3_DREAM_TIER tier=2ms H1 batch=64 step mean=38.980 ms p50=36.926 ms p95=50.344 ms max=50.756 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+MODULE3_DREAM_TIER tier=2ms H2 batch=128 step mean=129.726 ms p50=129.519 ms p95=133.016 ms max=136.026 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+MODULE3_DREAM_TIER tier=5ms H1 batch=64 step mean=37.158 ms p50=37.108 ms p95=37.831 ms max=38.179 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+MODULE3_DREAM_TIER tier=5ms H2 batch=128 step mean=129.955 ms p50=129.330 ms p95=134.280 ms max=140.000 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+MODULE3_DREAM_TIER tier=10ms H1 batch=64 step mean=38.042 ms p50=37.473 ms p95=41.753 ms max=44.493 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+MODULE3_DREAM_TIER tier=10ms H2 batch=128 step mean=129.623 ms p50=129.339 ms p95=131.623 ms max=142.034 ms | completed_in_budget median=1 steps min=1 max=1 (5 reps)
+ok
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[10.456503000000001, 10.80157, 55.690615] median=10.802 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[118.927295, 119.454256, 128.140311] median=119.454 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[632.674158, 634.4217610000001, 699.1298879999999] median=634.422 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+
+thread 'module3_genetics_single_call_timing' (4782) panicked at crates/deepsim-app/tests/module3_probes.rs:800:13:
+genetics single call 50k median must be <= 100 ms, got 634.422 ms (times: [632.674158, 634.4217610000001, 699.1298879999999])
+FAILED
+test module3_hot20k_layered ... MODULE3_LAYERED_E2E agents=20000-hot ticks=200 total mean=367.362 ms p50=370.011 ms p95=384.550 ms max=486.685 ms
+MODULE3_LAYERED_PHASE L0_physics: n=200 mean=0.588 ms p50=0.576 ms p95=0.625 ms max=1.629 ms share_of_mean=0.2%
+MODULE3_LAYERED_PHASE L1_decay: n=200 mean=1.604 ms p50=1.573 ms p95=1.773 ms max=3.455 ms share_of_mean=0.4%
+MODULE3_LAYERED_PHASE L2_perception: n=200 mean=12.250 ms p50=18.809 ms p95=20.496 ms max=32.155 ms share_of_mean=3.3%
+MODULE3_LAYERED_PHASE L3_decide: n=200 mean=166.624 ms p50=164.819 ms p95=175.566 ms max=219.816 ms share_of_mean=45.4%
+MODULE3_LAYERED_PHASE L3b_nn_infer(assembly+GEMM): n=200 mean=186.026 ms p50=184.188 ms p95=191.092 ms max=242.665 ms share_of_mean=50.6%
+MODULE3_LAYERED_PHASE L4_pathfind: n=200 mean=0.195 ms p50=0.192 ms p95=0.235 ms max=0.283 ms share_of_mean=0.1%
+MODULE3_LAYERED_PHASE outer(cheap+enqueue+clock+migrate): n=200 mean=0.010 ms p50=0.010 ms p95=0.013 ms max=0.022 ms share_of_mean=0.0%
+MODULE3_LAYERED_PHASE step_total_check: n=200 mean=367.362 ms p50=370.011 ms p95=384.550 ms max=486.685 ms share_of_mean=100.0%
+MODULE3_LAYERED_RARE social_calls=3 cold_calls=2 genetics_calls=0 save_calls=0 social_total_ms=16.255 cold_total_ms=17.686
+MODULE3_LAYERED_GEMM2K entities=2000 calls=20 mean=179.862 ms p50=178.984 ms p95=190.059 ms max=190.059 ms
+MODULE3_LAYERED_SPLIT nn_infer_mean=186.026 ms - gemm2000_mean=179.862 ms = assembly_est=6.164 ms (OBS assembly + hero transition recording, per 2000-entity batch)
+ok
+test module3_hot20k_probe_twice ... MODULE3_HOT20K_GEMM_BURN_REF rep=1 entities=20000 calls=20 mean=4044.348 ms p50=4035.393 ms p95=4148.595 ms max=4148.595 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=1 sorted=[1798.4008999999999, 1798.862733, 1799.2188879999999, 1799.568763, 1799.637616, 1800.721322, 1801.095123, 1801.630717, 1802.22553, 1802.676937, 1803.2799819999998, 1803.4366369999998, 1805.4038289999999, 1807.480666, 1807.8275660000002, 1810.145976, 1827.254631, 1829.401282, 1833.080874, 1864.2450529999999]
+MODULE3_HOT20K_GEMM rep=1 entities=20000 calls=20 mean=1809.780 ms p50=1803.280 ms p95=1864.245 ms max=1864.245 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=1 agents=20000-hot ticks=200 mean=363.784 ms p50=367.940 ms p95=372.843 ms max=425.035 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=1 gemm_mean=1809.780 ms gemm_p95=1864.245 ms e2e_mean=363.784 ms e2e_p95=372.843 ms
+MODULE3_HOT20K_GEMM_BURN_REF rep=2 entities=20000 calls=20 mean=4051.920 ms p50=4026.034 ms p95=4447.457 ms max=4447.457 ms backend="burn-shared-mlp (flex, no autodiff)" (reference only, no pass line)
+MODULE3_HOT20K_GEMM_RAW_MS rep=2 sorted=[1800.664327, 1801.062634, 1801.975124, 1802.498859, 1804.381075, 1804.4638389999998, 1806.0105800000001, 1806.12393, 1807.06355, 1807.282549, 1808.826666, 1809.366246, 1810.4824609999998, 1811.6515949999998, 1816.6474419999997, 1836.718914, 1863.032854, 1865.6310629999998, 1880.936401, 1883.8250560000001]
+MODULE3_HOT20K_GEMM rep=2 entities=20000 calls=20 mean=1821.432 ms p50=1808.827 ms p95=1883.825 ms max=1883.825 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7)
+MODULE3_HOT20K_E2E rep=2 agents=20000-hot ticks=200 mean=365.640 ms p50=369.518 ms p95=375.819 ms max=426.138 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+MODULE3_HOT20K_SUMMARY rep=2 gemm_mean=1821.432 ms gemm_p95=1883.825 ms e2e_mean=365.640 ms e2e_p95=375.819 ms
+MODULE3_HOT20K_SUMMARY_ALL gemm_p95s=[1864.2450529999999, 1883.8250560000001] e2e_p95s=[372.842757, 375.818583] (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; report-only, no assert — the bench keeps the assertions)
+ok
+test module3_memory_100k_rss ... MODULE3_MEMORY_100K peak VmHWM=111.3 MB (limit < 120 MB, isolated calibre: this test alone in its process; profile=debug (report only))
+ok
+test module3_qst_lag_year_zero_and_previous_year ... ok
+test module3_save_load_100k_benchmark ... MODULE3_SAVE_LOAD rep=1 bytes=5243752 (5.001 MiB) save=591770 us (591.8 ms) load=137440 us (137.4 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=2 bytes=5243752 (5.001 MiB) save=585505 us (585.5 ms) load=125662 us (125.7 ms) (lines: size <= 8 MB, save/load < 2 s)
+MODULE3_SAVE_LOAD rep=3 bytes=5243752 (5.001 MiB) save=586611 us (586.6 ms) load=127060 us (127.1 ms) (lines: size <= 8 MB, save/load < 2 s)
+ok
+
+failures:
+
+failures:
+    module3_dream_on_off_rerun
+    module3_dream_single_step
+    module3_genetics_single_call_timing
+
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1640.27s
+
+error: test failed, to rerun pass `-p deepsim-app --test module3_probes`
+=== I-4 ROUND 3B CARGO EXIT: 101 ; loadavg at end: 1.08 1.12 1.19 2/435 5626 ===
+     Running tests/genetics_year_inputs.rs (target/debug/build/deepsim-app/ab65e40bac636014/out/genetics_year_inputs-ab65e40bac636014)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/l8_async_save.rs (target/debug/build/deepsim-app/3dfd38bdf6446b8a/out/l8_async_save-3dfd38bdf6446b8a)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 104.62s
+     Running tests/module3_probes.rs (target/debug/build/deepsim-app/010267789ab5bb38/out/module3_probes-010267789ab5bb38)
+thread 'module3_dream_on_off_rerun' (3611) panicked at crates/deepsim-app/tests/module3_probes.rs:142:9:
+FAILED
+thread 'module3_dream_single_step' (4735) panicked at crates/deepsim-app/tests/module3_probes.rs:527:9:
+FAILED
+thread 'module3_genetics_single_call_timing' (4782) panicked at crates/deepsim-app/tests/module3_probes.rs:800:13:
+FAILED
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1640.27s

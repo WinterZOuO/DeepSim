@@ -1,0 +1,31 @@
+flops_probe (rebuilt 2026-12-19, stage 5 I-7; 20000 rows, 1.06496 GFLOP)
+  [avx2 ceiling checksum inf]
+  [avx2 ceiling checksum inf]
+  [avx2 ceiling checksum inf]
+  [avx2 ceiling checksum inf]
+  [avx2 ceiling checksum inf]
+pure AVX2 FMA ceiling: median 26.8 GFLOPS (runs: 23.1 26.8 26.9 26.8 27.1)
+  [avx512 ceiling checksum inf]
+  [avx512 ceiling checksum inf]
+  [avx512 ceiling checksum inf]
+  [avx512 ceiling checksum inf]
+  [avx512 ceiling checksum inf]
+pure AVX512 FMA ceiling: median 54.5 GFLOPS (runs: 54.7 54.5 53.8 54.8 54.4)
+  [rowwise checksum 502617.960003]
+  [rowwise checksum 502617.960003]
+  [rowwise checksum 502617.960003]
+  [rowwise checksum 502617.960003]
+  [rowwise checksum 502617.960003]
+rowwise 20k: median 61.1 ms (17.4 GFLOPS effective) (runs: 62.9 73.0 60.7 61.1 60.8)
+  [blocked8 checksum 502617.960003]
+  [blocked8 checksum 502617.960003]
+  [blocked8 checksum 502617.960003]
+  [blocked8 checksum 502617.960003]
+  [blocked8 checksum 502617.960003]
+blocked8 20k: median 14.9 ms (71.7 GFLOPS effective) (runs: 14.9 14.9 14.9 14.8 14.8)
+  [rowwise512 checksum 502617.960003]
+  [rowwise512 checksum 502617.960003]
+  [rowwise512 checksum 502617.960003]
+  [rowwise512 checksum 502617.960003]
+  [rowwise512 checksum 502617.960003]
+rowwise512 20k: median 69.5 ms (15.3 GFLOPS effective) (runs: 67.0 67.0 69.5 118.6 96.0)
