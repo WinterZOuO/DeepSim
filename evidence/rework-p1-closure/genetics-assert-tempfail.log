@@ -1,0 +1,22 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 8m 54s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/6551388484b12058/out/module3_probes-6551388484b12058)
+
+running 1 test
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[1.32758, 1.377506, 2.120319] median=1.378 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[10.812352, 13.39267, 15.230837000000001] median=13.393 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[59.073293, 91.081915, 100.67590999999999] median=91.082 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+
+thread 'module3_genetics_single_call_timing' (3397) panicked at crates/deepsim-app/tests/module3_probes.rs:667:13:
+genetics single call 50k median must be <= 100 ms, got 91.082 ms (times: [59.073293, 91.081915, 100.67590999999999])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    module3_genetics_single_call_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.59s
+
+error: test failed, to rerun pass `-p deepsim-app --test module3_probes`

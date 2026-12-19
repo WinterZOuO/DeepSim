@@ -178,6 +178,8 @@ OBS 组装；省掉后 L3b 只剩 GEMM 本体（约 3.0 ms）+ 0.16 ms 组装余
 `evidence/rework-r3/full-system-replay-run1.log`（3 通过，128.23 s）。
 `physics_total` 两侧均为 9,920,050（与修复前一致）。
 
+> **基線更新注（2026-12-19，P1-1）：** 上表 100k D2/回放值 `0x6047409e10705b33` 為 R-3 當時實測值，當時與基線一致；該 hero-Q-off 基線其後因 379c3ef（`hash()` 加入 `founder_centroid` 哨兵）+ a321fbd（奠基英雄跨物種選拔重排基因組）重定為 `0x907cfc762f41b68b`（重審 v2/v3 獨立復現，1 vs 4 線程一致 + 同種子回放一致）；勿與 hero-Q-on 基線 `0xc2ad2809d99a52bb` 混用。本表數字保留為 R-3 當時記錄，不改寫。
+
 ### 3.2 改动面测试（release，thin-LTO，`CARGO_BUILD_JOBS=1`）
 
 | 目标 | 结果 |

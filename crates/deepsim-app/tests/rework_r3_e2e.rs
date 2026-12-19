@@ -125,5 +125,14 @@ fn rework_r3_e2e_eight_runs() {
         println!("REWORK_R3_HOT20K_SUMMARY rep={rep} gemm_mean={gm:.3} ms gemm_p95={gp:.3} ms e2e_mean={em:.3} ms e2e_p95={ep:.3} ms");
     }
     let n_pass = e2e_p95s.iter().filter(|p| **p < 45.0).count();
-    println!("REWORK_R3_HOT20K_SUMMARY_ALL gemm_p95s={gemm_p95s:?} e2e_p95s={e2e_p95s:?} e2e_pass={n_pass}/8 (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; report-only, no assert — the bench keeps the assertions)");
+    println!("REWORK_R3_HOT20K_SUMMARY_ALL gemm_p95s={gemm_p95s:?} e2e_p95s={e2e_p95s:?} e2e_pass={n_pass}/8 (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; e2e asserts median < 45 ms, GEMM report-only — the bench keeps the GEMM assertions)");
+    // P1-2（2026-12-19）：e2e 改為中位數口徑斷言，超線會響。GEMM 仍 report-only
+    //（本機 7/8 >30 ms，見 STAGE4-REVIEW-v3.md；bench 保留 GEMM 斷言）。
+    let mut e2e_sorted = e2e_p95s.clone();
+    e2e_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let e2e_median = e2e_sorted[e2e_sorted.len() / 2];
+    assert!(
+        e2e_median < 45.0,
+        "e2e p95 median over 8 reps must be < 45 ms, got {e2e_median:.3} ms (all reps: {e2e_p95s:?})"
+    );
 }

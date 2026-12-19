@@ -661,6 +661,14 @@ fn module3_genetics_single_call_timing() {
             "MODULE3_GENETICS_SINGLE_CALL agents={n} times_ms={times_ms:?} median={:.3} ms (blueprint §9: genetics <= 100 ms/call, amortizable)",
             times_ms[times_ms.len() / 2]
         );
+        // P1-2（2026-12-19）：50k 口徑加中位數斷言，超線會響。
+        if n == 50_000 {
+            let median_50k = times_ms[times_ms.len() / 2];
+            assert!(
+                median_50k <= 100.0,
+                "genetics single call 50k median must be <= 100 ms, got {median_50k:.3} ms (times: {times_ms:?})"
+            );
+        }
     }
 }
 
