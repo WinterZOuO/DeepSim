@@ -1,0 +1,16 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `release` profile [optimized] target(s) in 8m 30s
+     Running tests/rework_p01_timing.rs (target/release/build/deepsim-app/6538a37207dd927d/out/rework_p01_timing-6538a37207dd927d)
+
+running 1 test
+test rework_p01_genetics_single_call_timing_5x ... P01_GENETICS_SINGLE_CALL agents=1000 times_ms=[2.4269830000000003, 1.294692, 1.46641, 1.227012, 1.461684] sorted_ms=[1.227012, 1.294692, 1.461684, 1.46641, 2.4269830000000003] median=1.462 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=10000 times_ms=[13.568642, 14.614672, 10.26812, 12.063033, 11.337965] sorted_ms=[10.26812, 11.337965, 12.063033, 13.568642, 14.614672] median=12.063 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=50000 times_ms=[69.773971, 59.97137, 67.732507, 62.444, 59.666351] sorted_ms=[59.666351, 59.97137, 62.444, 67.732507, 69.773971] median=62.444 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=100000 times_ms=[111.472748, 107.568568, 144.770458, 185.18631, 162.505072] sorted_ms=[107.568568, 111.472748, 144.770458, 162.505072, 185.18631] median=144.770 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.91s
+

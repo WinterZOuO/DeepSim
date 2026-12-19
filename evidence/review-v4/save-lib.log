@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.91s
+     Running unittests src/lib.rs (target/debug/build/deepsim-save/94c179ae2af50dd6/out/deepsim_save-94c179ae2af50dd6)
+
+running 6 tests
+test async_save::tests::async_saver_writes_and_reports_outcome ... ok
+test tests::benchmark_snapshot_s06_rng_order_reproduces_fixture ... ok
+test tests::benchmark_snapshot_size_matches_s06_fixture ... ok
+test tests::header_is_52_bytes_and_roundtrips ... ok
+test tests::q32_32_roundtrips_f32_positions ... ok
+test tests::worst_case_snapshot_size_within_12mb ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+

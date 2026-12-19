@@ -1,0 +1,12 @@
+    Finished `release` profile [optimized] target(s) in 1.73s
+     Running tests/module3_probes.rs (target/release/build/deepsim-app/1e5873bafab0fadf/out/module3_probes-1e5873bafab0fadf)
+
+running 1 test
+test module3_genetics_single_call_timing ... MODULE3_GENETICS_SINGLE_CALL agents=1000 times_ms=[1.4091850000000001, 1.890787, 2.490468] median=1.891 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=10000 times_ms=[20.799206, 24.485729000000003, 26.430648] median=24.486 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[110.49172, 123.47138000000001, 128.034929] median=123.471 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=100000 times_ms=[192.07325, 217.08647, 336.2609] median=217.086 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 6.66s
+

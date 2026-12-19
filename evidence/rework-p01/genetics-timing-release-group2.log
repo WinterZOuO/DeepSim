@@ -1,0 +1,12 @@
+    Finished `release` profile [optimized] target(s) in 7.11s
+     Running tests/rework_p01_timing.rs (target/release/build/deepsim-app/6538a37207dd927d/out/rework_p01_timing-6538a37207dd927d)
+
+running 1 test
+P01_GENETICS_SINGLE_CALL agents=1000 times_ms=[1.9103169999999998, 1.302906, 1.512199, 1.304117, 1.164989] sorted_ms=[1.164989, 1.302906, 1.304117, 1.512199, 1.9103169999999998] median=1.304 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=10000 times_ms=[21.103383, 21.99408, 21.416783, 21.316342, 21.057964] sorted_ms=[21.057964, 21.103383, 21.316342, 21.416783, 21.99408] median=21.316 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=50000 times_ms=[104.644334, 108.54541900000001, 107.606089, 108.862434, 101.78736500000001] sorted_ms=[101.78736500000001, 104.644334, 107.606089, 108.54541900000001, 108.862434] median=107.606 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+P01_GENETICS_SINGLE_CALL agents=100000 times_ms=[228.19209700000002, 295.906496, 360.969184, 340.742436, 298.478696] sorted_ms=[228.19209700000002, 295.906496, 298.478696, 340.742436, 360.969184] median=298.479 ms (R-6B口径: 5次取中位数; blueprint §9: genetics <= 100 ms/call, amortizable)
+test rework_p01_genetics_single_call_timing_5x ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.41s
+

@@ -1,0 +1,75 @@
+    Finished `release` profile [optimized] target(s) in 7.54s
+     Running tests/rework_r5_dream.rs (target/release/build/deepsim-app/89d605ab91b25a14/out/rework_r5_dream-89d605ab91b25a14)
+
+running 1 test
+test rework_r5_dream_control_paired_gate ... R5 seed=0 root=20261214 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[7, 0, 16, 17, 6, 0, 0, 0, 1679, 15, 0, 0, 0, 0, 640, 12] collect_elapsed=11.3s
+R5 seed=0 hero=0 trained steps=100 discarded=0 first_loss=0.008983 last_loss=0.002041 loss_ema=0.004936 version=1 hash=0x8e3ef3a574c
+R5 seed=0 hero=1 trained steps=100 discarded=0 first_loss=0.025458 last_loss=0.001923 loss_ema=0.002322 version=1 hash=0x8d1291b13d9
+R5 seed=0 hero=2 trained steps=100 discarded=0 first_loss=0.038722 last_loss=0.004531 loss_ema=0.003702 version=1 hash=0x8c1e2d5fc84
+R5 seed=0 hero=3 trained steps=100 discarded=0 first_loss=0.014176 last_loss=0.003949 loss_ema=0.005982 version=1 hash=0x8c904a52141
+R5 seed=0 hero=4 trained steps=100 discarded=0 first_loss=0.034810 last_loss=0.000867 loss_ema=0.003333 version=1 hash=0x8c0eeedf5f6
+R5 seed=0 hero=5 trained steps=100 discarded=0 first_loss=0.066046 last_loss=0.004679 loss_ema=0.006870 version=1 hash=0x8b9bdc73d6b
+R5 seed=0 hero=6 trained steps=100 discarded=0 first_loss=0.009184 last_loss=0.000549 loss_ema=0.000591 version=1 hash=0x8a6ab2d0fde
+R5 seed=0 hero=7 trained steps=100 discarded=0 first_loss=0.038704 last_loss=0.006968 loss_ema=0.006212 version=1 hash=0x8e10191a8a5
+R5 seed=0 train_elapsed=11.7s
+R5 seed=0 ON  rate=0.4949 success=392/792 tasks per_kind(EAT (0, 400) SOCIALIZE (392, 392)) per_hero=[0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495] ai_kind_hist=[0, 0, 0, 0, 0, 2400, 0, 0] decisions=2400 eval_elapsed=10.5s
+R5 seed=0 OFF rate=0.3520 success=232/659 tasks per_kind(EAT (85, 333) SOCIALIZE (147, 326)) per_hero=[0.494949494949495, 0.0, 0.0, 0.494949494949495, 0.494949494949495, 0.5050505050505051, 0.4069767441860465, 0.0] ai_kind_hist=[348, 670, 0, 0, 495, 887, 0, 0] decisions=2400 eval_elapsed=10.5s
+R5 seed=0 diff=+0.1429 (ON 0.4949 - OFF 0.3520) total_elapsed=32.7s
+R5 seed=1 root=20261215 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[13, 0, 11, 20, 13, 0, 0, 0, 2012, 12, 0, 0, 0, 0, 294, 17] collect_elapsed=10.5s
+R5 seed=1 hero=0 trained steps=100 discarded=0 first_loss=0.011109 last_loss=0.003239 loss_ema=0.003663 version=1 hash=0x8c39e971e75
+R5 seed=1 hero=1 trained steps=100 discarded=0 first_loss=0.007447 last_loss=0.005284 loss_ema=0.005911 version=1 hash=0x8f5ea74a886
+R5 seed=1 hero=2 trained steps=100 discarded=0 first_loss=0.042970 last_loss=0.003562 loss_ema=0.003691 version=1 hash=0x8b445432a60
+R5 seed=1 hero=3 trained steps=100 discarded=0 first_loss=0.032930 last_loss=0.008019 loss_ema=0.007655 version=1 hash=0x8be0a57ef66
+R5 seed=1 hero=4 trained steps=100 discarded=0 first_loss=0.042187 last_loss=0.003153 loss_ema=0.003021 version=1 hash=0x8e1d61ce737
+R5 seed=1 hero=5 trained steps=100 discarded=0 first_loss=0.012390 last_loss=0.009285 loss_ema=0.006287 version=1 hash=0x8b758659f4a
+R5 seed=1 hero=6 trained steps=100 discarded=0 first_loss=0.043850 last_loss=0.001980 loss_ema=0.004003 version=1 hash=0x8a7ad5541dd
+R5 seed=1 hero=7 trained steps=100 discarded=0 first_loss=0.031662 last_loss=0.006757 loss_ema=0.006946 version=1 hash=0x8bbd5c24d90
+R5 seed=1 train_elapsed=10.9s
+R5 seed=1 ON  rate=0.4659 success=355/762 tasks per_kind(EAT (12, 385) SOCIALIZE (343, 377)) per_hero=[0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.17391304347826086, 0.494949494949495] ai_kind_hist=[0, 230, 0, 0, 70, 2100, 0, 0] decisions=2400 eval_elapsed=10.7s
+R5 seed=1 OFF rate=0.3666 success=246/671 tasks per_kind(EAT (36, 338) SOCIALIZE (210, 333)) per_hero=[0.38095238095238093, 0.494949494949495, 0.14925373134328357, 0.494949494949495, 0.0, 0.36904761904761907, 0.325, 0.494949494949495] ai_kind_hist=[241, 662, 0, 0, 219, 1278, 0, 0] decisions=2400 eval_elapsed=10.5s
+R5 seed=1 diff=+0.0993 (ON 0.4659 - OFF 0.3666) total_elapsed=32.1s
+R5 seed=2 root=20261216 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[17, 0, 13, 12, 18, 0, 0, 0, 2217, 10, 0, 0, 0, 0, 81, 24] collect_elapsed=10.4s
+R5 seed=2 hero=0 trained steps=100 discarded=0 first_loss=0.029239 last_loss=0.005180 loss_ema=0.006859 version=1 hash=0x8a74c0e4b31
+R5 seed=2 hero=1 trained steps=100 discarded=0 first_loss=0.013809 last_loss=0.004012 loss_ema=0.004059 version=1 hash=0x8bf87b79ffe
+R5 seed=2 hero=2 trained steps=100 discarded=0 first_loss=0.027394 last_loss=0.013541 loss_ema=0.014652 version=1 hash=0x8ab36b4f850
+R5 seed=2 hero=3 trained steps=100 discarded=0 first_loss=0.049535 last_loss=0.002625 loss_ema=0.004963 version=1 hash=0x8e7538a30b4
+R5 seed=2 hero=4 trained steps=100 discarded=0 first_loss=0.038618 last_loss=0.000993 loss_ema=0.002644 version=1 hash=0x896307b8440
+R5 seed=2 hero=5 trained steps=100 discarded=0 first_loss=0.018808 last_loss=0.002127 loss_ema=0.003934 version=1 hash=0x8bb547f35c8
+R5 seed=2 hero=6 trained steps=100 discarded=0 first_loss=0.136346 last_loss=0.014878 loss_ema=0.013019 version=1 hash=0x880a4a3c994
+R5 seed=2 hero=7 trained steps=100 discarded=0 first_loss=0.033157 last_loss=0.008142 loss_ema=0.003944 version=1 hash=0x8b3b46cd8bc
+R5 seed=2 train_elapsed=10.8s
+R5 seed=2 ON  rate=0.4968 success=394/793 tasks per_kind(EAT (48, 400) SOCIALIZE (346, 393)) per_hero=[0.494949494949495, 0.494949494949495, 0.494949494949495, 0.51, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495] ai_kind_hist=[0, 0, 0, 0, 285, 2115, 0, 0] decisions=2400 eval_elapsed=10.6s
+R5 seed=2 OFF rate=0.1098 success=57/519 tasks per_kind(EAT (40, 263) SOCIALIZE (17, 256)) per_hero=[0.13432835820895522, 0.12121212121212122, 0.0, 0.43956043956043955, 0.0, 0.0, 0.0, 0.0] ai_kind_hist=[1046, 1020, 0, 0, 233, 101, 0, 0] decisions=2400 eval_elapsed=10.5s
+R5 seed=2 diff=+0.3870 (ON 0.4968 - OFF 0.1098) total_elapsed=31.8s
+R5 seed=3 root=20261217 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[18, 0, 21, 10, 14, 0, 0, 0, 2139, 18, 0, 0, 0, 0, 152, 20] collect_elapsed=10.4s
+R5 seed=3 hero=0 trained steps=100 discarded=0 first_loss=0.040976 last_loss=0.001599 loss_ema=0.004262 version=1 hash=0x8c42e5136da
+R5 seed=3 hero=1 trained steps=100 discarded=0 first_loss=0.037020 last_loss=0.015178 loss_ema=0.011465 version=1 hash=0x8b4b19b2f8f
+R5 seed=3 hero=2 trained steps=100 discarded=0 first_loss=0.025952 last_loss=0.002614 loss_ema=0.002703 version=1 hash=0x8ab58065a01
+R5 seed=3 hero=3 trained steps=100 discarded=0 first_loss=0.077439 last_loss=0.013270 loss_ema=0.013613 version=1 hash=0x8c8207af6a5
+R5 seed=3 hero=4 trained steps=100 discarded=0 first_loss=0.044335 last_loss=0.000162 loss_ema=0.000537 version=1 hash=0x8c6a1cf4b83
+R5 seed=3 hero=5 trained steps=100 discarded=0 first_loss=0.017324 last_loss=0.019709 loss_ema=0.014100 version=1 hash=0x8d5471ae9ef
+R5 seed=3 hero=6 trained steps=100 discarded=0 first_loss=0.044099 last_loss=0.014550 loss_ema=0.014744 version=1 hash=0x8b52fa9702a
+R5 seed=3 hero=7 trained steps=100 discarded=0 first_loss=0.016400 last_loss=0.004068 loss_ema=0.004431 version=1 hash=0x8b8a7ac019c
+R5 seed=3 train_elapsed=10.7s
+R5 seed=3 ON  rate=0.4949 success=392/792 tasks per_kind(EAT (0, 400) SOCIALIZE (392, 392)) per_hero=[0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495] ai_kind_hist=[0, 0, 0, 0, 0, 2400, 0, 0] decisions=2400 eval_elapsed=10.4s
+R5 seed=3 OFF rate=0.3537 success=232/656 tasks per_kind(EAT (232, 332) SOCIALIZE (0, 324)) per_hero=[0.5050505050505051, 0.5050505050505051, 0.0, 0.0, 0.3855421686746988, 0.5050505050505051, 0.0, 0.5050505050505051] ai_kind_hist=[241, 780, 0, 0, 1379, 0, 0, 0] decisions=2400 eval_elapsed=10.4s
+R5 seed=3 diff=+0.1413 (ON 0.4949 - OFF 0.3537) total_elapsed=31.5s
+R5 seed=4 root=20261218 collected transitions per hero=[299, 299, 299, 299, 299, 299, 299, 299] total=2392 action_hist=[15, 0, 15, 17, 16, 0, 0, 0, 1916, 10, 0, 0, 0, 0, 389, 14] collect_elapsed=10.4s
+R5 seed=4 hero=0 trained steps=100 discarded=0 first_loss=0.045790 last_loss=0.000618 loss_ema=0.001743 version=1 hash=0x8bc92778db9
+R5 seed=4 hero=1 trained steps=100 discarded=0 first_loss=0.098502 last_loss=0.018413 loss_ema=0.023986 version=1 hash=0x8c965e33bf6
+R5 seed=4 hero=2 trained steps=100 discarded=0 first_loss=0.017890 last_loss=0.001228 loss_ema=0.001163 version=1 hash=0x8aadc16aa82
+R5 seed=4 hero=3 trained steps=100 discarded=0 first_loss=0.030153 last_loss=0.001546 loss_ema=0.001457 version=1 hash=0x8d131b3e8a6
+R5 seed=4 hero=4 trained steps=100 discarded=0 first_loss=0.070252 last_loss=0.003867 loss_ema=0.002501 version=1 hash=0x8e8c3aa58b8
+R5 seed=4 hero=5 trained steps=100 discarded=0 first_loss=0.007857 last_loss=0.002634 loss_ema=0.003892 version=1 hash=0x8ba97b9c337
+R5 seed=4 hero=6 trained steps=100 discarded=0 first_loss=0.047700 last_loss=0.001354 loss_ema=0.003335 version=1 hash=0x8b8a2df01db
+R5 seed=4 hero=7 trained steps=100 discarded=0 first_loss=0.065611 last_loss=0.002468 loss_ema=0.003696 version=1 hash=0x8b02275e6c5
+R5 seed=4 train_elapsed=10.7s
+R5 seed=4 ON  rate=0.4975 success=394/792 tasks per_kind(EAT (100, 400) SOCIALIZE (294, 392)) per_hero=[0.494949494949495, 0.5050505050505051, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.494949494949495, 0.5050505050505051, 0.494949494949495] ai_kind_hist=[0, 0, 0, 0, 600, 1800, 0, 0] decisions=2400 eval_elapsed=10.4s
+R5 seed=4 OFF rate=0.2525 success=150/594 tasks per_kind(EAT (52, 301) SOCIALIZE (98, 293)) per_hero=[0.0, 0.5050505050505051, 0.03278688524590164, 0.0, 0.0, 0.494949494949495, 0.494949494949495, 0.0] ai_kind_hist=[300, 1191, 0, 0, 309, 600, 0, 0] decisions=2400 eval_elapsed=10.4s
+R5 seed=4 diff=+0.2449 (ON 0.4975 - OFF 0.2525) total_elapsed=31.5s
+R5 GATE on_rates=[0.494949494949495, 0.4658792650918635, 0.4968474148802018, 0.494949494949495, 0.49747474747474746] off_rates=[0.3520485584218513, 0.36661698956780925, 0.10982658959537572, 0.35365853658536583, 0.25252525252525254] total_elapsed=159.6s
+做梦对照英雄重复任务成功率提升: mean=0.2031 95% CI=[0.0591, 0.3471] n=5 gate下界>0.0000 （通过）
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 159.61s
+

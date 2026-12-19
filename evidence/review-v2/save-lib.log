@@ -1,0 +1,17 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.50s
+     Running unittests src/lib.rs (target/debug/build/deepsim-save/94c179ae2af50dd6/out/deepsim_save-94c179ae2af50dd6)
+
+running 6 tests
+test async_save::tests::async_saver_writes_and_reports_outcome ... ok
+test tests::benchmark_snapshot_s06_rng_order_reproduces_fixture ... ok
+test tests::benchmark_snapshot_size_matches_s06_fixture ... ok
+test tests::header_is_52_bytes_and_roundtrips ... ok
+test tests::q32_32_roundtrips_f32_positions ... ok
+test tests::worst_case_snapshot_size_within_12mb ... WORST_CASE_SAVE compressed=7608563 B (7.256 MiB) payload_len=14871336 B payload_crc=0x5117ff9f10d19733 save=1409639 us (1409.6 ms) load=346873 us (346.9 ms) (lines: size <= 12 MB, save < 200 ms, load < 100 ms)
+ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.32s
+

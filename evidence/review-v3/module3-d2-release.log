@@ -1,0 +1,10 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 6m 38s
+     Running tests/module3_replay.rs (target/release/build/deepsim-app/d6285ce6b9d0096a/out/module3_replay-d6285ce6b9d0096a)
+
+running 1 test
+test module3_d2_100k_1000_ticks ... MODULE3_D2_100K OK: hash=0x907cfc762f41b68b (1 vs 4 threads, 100k x 1000 ticks, physics_total_1t=9920050 physics_total_4t=9920050)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 49.34s
+

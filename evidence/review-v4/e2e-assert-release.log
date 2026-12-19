@@ -1,0 +1,34 @@
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+    Finished `release` profile [optimized] target(s) in 6m 33s
+     Running tests/rework_r3_e2e.rs (target/release/build/deepsim-app/1cf8bd3d4d63d883/out/rework_r3_e2e-1cf8bd3d4d63d883)
+
+running 1 test
+test rework_r3_e2e_eight_runs ... REWORK_R3_HOT20K_GEMM rep=1 entities=20000 calls=20 mean=29.414 ms p50=28.933 ms p95=33.430 ms max=33.430 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=1 agents=20000-hot ticks=200 mean=25.476 ms p50=25.469 ms p95=28.495 ms max=36.407 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=1 gemm_mean=29.414 ms gemm_p95=33.430 ms e2e_mean=25.476 ms e2e_p95=28.495 ms
+REWORK_R3_HOT20K_GEMM rep=2 entities=20000 calls=20 mean=30.427 ms p50=30.212 ms p95=32.641 ms max=32.641 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=2 agents=20000-hot ticks=200 mean=25.805 ms p50=25.853 ms p95=28.434 ms max=38.372 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=2 gemm_mean=30.427 ms gemm_p95=32.641 ms e2e_mean=25.805 ms e2e_p95=28.434 ms
+REWORK_R3_HOT20K_GEMM rep=3 entities=20000 calls=20 mean=30.053 ms p50=29.854 ms p95=32.541 ms max=32.541 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=3 agents=20000-hot ticks=200 mean=26.607 ms p50=25.349 ms p95=28.621 ms max=86.925 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=3 gemm_mean=30.053 ms gemm_p95=32.541 ms e2e_mean=26.607 ms e2e_p95=28.621 ms
+REWORK_R3_HOT20K_GEMM rep=4 entities=20000 calls=20 mean=29.293 ms p50=29.276 ms p95=29.718 ms max=29.718 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=4 agents=20000-hot ticks=200 mean=26.132 ms p50=25.046 ms p95=32.817 ms max=50.550 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=4 gemm_mean=29.293 ms gemm_p95=29.718 ms e2e_mean=26.132 ms e2e_p95=32.817 ms
+REWORK_R3_HOT20K_GEMM rep=5 entities=20000 calls=20 mean=34.188 ms p50=34.181 ms p95=34.639 ms max=34.639 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=5 agents=20000-hot ticks=200 mean=31.448 ms p50=30.191 ms p95=40.801 ms max=53.447 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=5 gemm_mean=34.188 ms gemm_p95=34.639 ms e2e_mean=31.448 ms e2e_p95=40.801 ms
+REWORK_R3_HOT20K_GEMM rep=6 entities=20000 calls=20 mean=35.214 ms p50=34.481 ms p95=39.525 ms max=39.525 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=6 agents=20000-hot ticks=200 mean=26.541 ms p50=26.145 ms p95=30.051 ms max=51.326 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=6 gemm_mean=35.214 ms gemm_p95=39.525 ms e2e_mean=26.541 ms e2e_p95=30.051 ms
+REWORK_R3_HOT20K_GEMM rep=7 entities=20000 calls=20 mean=29.154 ms p50=28.995 ms p95=29.927 ms max=29.927 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=7 agents=20000-hot ticks=200 mean=25.175 ms p50=24.884 ms p95=27.721 ms max=51.883 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=7 gemm_mean=29.154 ms gemm_p95=29.927 ms e2e_mean=25.175 ms e2e_p95=27.721 ms
+REWORK_R3_HOT20K_GEMM rep=8 entities=20000 calls=20 mean=29.959 ms p50=29.821 ms p95=31.506 ms max=31.506 ms backend="direct-gemm (avx512=true avx2=true)" (pass line p95 < 30 ms/tick, blueprint §4.7; R-3 does not touch GEMM)
+REWORK_R3_HOT20K_E2E rep=8 agents=20000-hot ticks=200 mean=25.014 ms p50=25.124 ms p95=27.332 ms max=28.535 ms (pass line p95 < 45 ms/tick, blueprint §4.7, sim part only)
+REWORK_R3_HOT20K_SUMMARY rep=8 gemm_mean=29.959 ms gemm_p95=31.506 ms e2e_mean=25.014 ms e2e_p95=27.332 ms
+REWORK_R3_HOT20K_SUMMARY_ALL gemm_p95s=[33.429593, 32.64067, 32.541381, 29.717908, 34.639458, 39.525462999999995, 29.927092, 31.506318999999998] e2e_p95s=[28.494533999999998, 28.434223000000003, 28.620963999999997, 32.816714, 40.800636000000004, 30.050737, 27.720794, 27.332210999999997] e2e_pass=8/8 (lines: GEMM p95 < 30 ms, e2e p95 < 45 ms; e2e asserts median < 45 ms, GEMM report-only — the bench keeps the GEMM assertions)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.67s
+

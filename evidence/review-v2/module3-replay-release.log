@@ -1,0 +1,9 @@
+    Finished `release` profile [optimized] target(s) in 7.07s
+     Running tests/module3_replay.rs (target/release/build/deepsim-app/d6285ce6b9d0096a/out/module3_replay-d6285ce6b9d0096a)
+
+running 1 test
+test module3_replay_100k_same_seed ... MODULE3_REPLAY_100K OK: hash=0x907cfc762f41b68b (100k x 1000 ticks, twice, 1 thread)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 31.91s
+

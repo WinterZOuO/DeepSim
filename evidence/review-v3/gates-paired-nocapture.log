@@ -1,0 +1,32 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.68s
+     Running tests/stage4_gates.rs (target/debug/build/deepsim-app/237e4de7ff38b67c/out/stage4_gates-237e4de7ff38b67c)
+
+running 1 test
+test stage4_backflow_paired_gate ... backflow-mech seed=0: mean_Rprime A=0.5544 B=0.5318 dRprime=-0.0226 mean_Noveltyprime A=0.9540 B=0.9709 dNovelty=+0.0169 dF_year=-0.0040
+backflow seed=0: A=0.5340 B=0.5300 C=0.5317 D=0.5333 B-A=-0.0074 B-C=-0.0032 B-D=-0.0062 D-A=-0.0012 nonhero_B-A=-0.0112 novelty_share=-0.424 triggers_B=18 injected_B=269 (plan [0, 0, 49, 49, 49, 24, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9900 brake_years_B=5 final_std A=0.2467 B=0.2473 final_dom A=0.0430 B=0.0240 emergency_B=[]
+backflow-mech seed=1: mean_Rprime A=0.5497 B=0.5432 dRprime=-0.0065 mean_Noveltyprime A=0.9532 B=0.9644 dNovelty=+0.0112 dF_year=-0.0005
+backflow seed=1: A=0.5327 B=0.5322 C=0.5314 D=0.5338 B-A=-0.0009 B-C=+0.0016 B-D=-0.0030 D-A=+0.0021 nonhero_B-A=-0.0038 novelty_share=-2.242 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2482 B=0.2410 final_dom A=0.0480 B=0.0200 emergency_B=[]
+backflow-mech seed=2: mean_Rprime A=0.5469 B=0.5366 dRprime=-0.0103 mean_Noveltyprime A=0.9554 B=0.9599 dNovelty=+0.0044 dF_year=-0.0021
+backflow seed=2: A=0.5323 B=0.5301 C=0.5289 D=0.5334 B-A=-0.0040 B-C=+0.0024 B-D=-0.0061 D-A=+0.0021 nonhero_B-A=-0.0065 novelty_share=-0.209 triggers_B=18 injected_B=269 (plan [0, 0, 49, 49, 49, 24, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9910 brake_years_B=5 final_std A=0.2404 B=0.2411 final_dom A=0.1290 B=0.0260 emergency_B=[]
+backflow-mech seed=3: mean_Rprime A=0.5510 B=0.5383 dRprime=-0.0127 mean_Noveltyprime A=0.9452 B=0.9652 dNovelty=+0.0199 dF_year=-0.0012
+backflow seed=3: A=0.5323 B=0.5311 C=0.5312 D=0.5335 B-A=-0.0022 B-C=-0.0002 B-D=-0.0046 D-A=+0.0024 nonhero_B-A=-0.0059 novelty_share=-1.682 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2592 B=0.2557 final_dom A=0.0540 B=0.0250 emergency_B=[]
+backflow-mech seed=4: mean_Rprime A=0.5544 B=0.5441 dRprime=-0.0103 mean_Noveltyprime A=0.9578 B=0.9617 dNovelty=+0.0039 dF_year=-0.0022
+backflow seed=4: A=0.5344 B=0.5322 C=0.5306 D=0.5337 B-A=-0.0041 B-C=+0.0030 B-D=-0.0028 D-A=-0.0013 nonhero_B-A=-0.0069 novelty_share=-0.179 triggers_B=13 injected_B=220 (plan [0, 0, 49, 49, 24, 0, 0, 0, 0, 0] pool [49, 49, 0, 0, 0, 0, 0, 0, 0, 0]) lineage_max_B=0.9920 brake_years_B=6 final_std A=0.2483 B=0.2302 final_dom A=0.0160 B=0.0170 emergency_B=[]
+回流 B−A（真实回流计划+年结真实输入）: mean=-0.0037 95% CI=[-0.0068, -0.0007] n=5 gate下界>0.0000 （未通过）
+回流 B−C（英雄基因净效应，N2）: mean=0.0007 95% CI=[-0.0024, 0.0038] n=5 gate下界>0.0000 （未通过）
+回流 B−D（淘汰效应，N3）: mean=-0.0045 95% CI=[-0.0066, -0.0025] n=5 gate下界>0.0000 （未通过）
+回流 D−A（随机替换下的英雄基因效应）: mean=0.0008 95% CI=[-0.0016, 0.0032] n=5 gate下界>0.0000 （未通过）
+回流 B−A（非英雄人口，N6）: mean=-0.0069 95% CI=[-0.0103, -0.0035] n=5 gate下界>0.0000 （未通过）
+R2-T: T1_trigger_seeds=5/5 T2_trigger_hero_years=75 T3_distinct_heroes=7 T4_distinct_species=6 T5_min_trigger_species_size=51 T6_total_injected=1198 T7_std_nonregression=false (monitor only) T7_dom_nonregression=true (diversity-maintenance acceptance) | N5_novelty_share_mean=-0.947 (per-seed [-0.42399903190846777, -2.241535038554089, -0.20896062513010283, -1.6822787720293326, -0.17941074239116006]) N6_nonhero_mean=-0.0069 vs full_mean=-0.0037 diff=0.0031 N8_max_lineage_share=1.0000 brake_years_total=28
+R2-MONITOR (non-gate): final_dominant_max B=0.0260 vs A=0.1290 | max_lineage_share=1.0000 (brake cannot recall diffused lineage) | std_nonregression=false (monitor only)
+R2-VERDICT fitness_B-A_lower_bound(cancelled-historical)=false (mean -0.0037) T1-T6+dom=true N2_sham=false (B-C mean 0.0007 ci_low -0.0024) N3_culling_share=NaN ok=false N6_nonhero=false (diff 0.0031) N8_max_share=1.0000 ok=false N5_novelty_share_mean=-0.947
+R2-FITNESS-GATE CANCELLED (blueprint §4.7 (c) downgrade 2026-12-18): B-A mean -0.0037 95% CI [-0.0068, -0.0007] lower bound -0.0068 is historical record only, no longer a gate
+R2-N2 MONITOR (non-gate): hero-gene net effect (B-C) mean 0.0007 ci_low -0.0024 verdict_ok=false (historical: mean +0.07%, CI crosses 0)
+R2-N3 inconclusive: total effect mean -0.0037 too small for a share
+R2-N6 MONITOR (non-gate): non-hero B-A mean -0.0069 vs full mean -0.0037 diff 0.0031 verdict_ok=false (historical: non-hero mean -0.69%)
+R2-N8 MONITOR (non-gate): max_lineage_share=1.0000 verdict_ok=false (pause line 0.40; historical max 1.0000)
+R2-N5 VERDICT: OK (novelty share -0.947 < 0.50)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 16.98s
+

@@ -1,0 +1,5 @@
+error: unexpected argument 'stage4_diversity_10y_gate' found
+
+Usage: cargo test [OPTIONS] [TESTNAME] [-- [ARGS]...]
+
+For more information, try '--help'.

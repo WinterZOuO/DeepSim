@@ -1,0 +1,7 @@
+load before:  05:55:47 up 20 min,  0 user,  load average: 0.85, 1.10, 1.06
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[107.193199, 113.593114, 174.586144] median=113.593 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[145.130536, 151.37248400000001, 182.90193399999998] median=151.372 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[110.49172, 123.47138000000001, 128.034929] median=123.471 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[102.788949, 105.273858, 105.368861] median=105.274 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[106.631846, 108.733811, 168.182383] median=108.734 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+load after:  05:56:27 up 20 min,  0 user,  load average: 0.92, 1.09, 1.06

@@ -1,0 +1,14 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+   Compiling deepsim-sim v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-sim)
+   Compiling deepsim-app v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-app)
+   Compiling deepsim-save v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-save)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.06s
+     Running tests/genetics_year_inputs.rs (target/debug/build/deepsim-app/baa39bf0a8dd19f1/out/genetics_year_inputs-baa39bf0a8dd19f1)
+
+running 3 tests
+test backflow_injection_replaces_weakest_children_with_hero_offspring ... ok
+test full_system_backflow_multiyear_determinism_n7 ... ok
+test year_end_uses_real_inputs_and_kinship_checked_births ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+

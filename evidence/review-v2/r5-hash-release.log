@@ -1,0 +1,16 @@
+    Finished `release` profile [optimized] target(s) in 1.34s
+     Running tests/rework_r5_dream.rs (target/release/build/deepsim-app/89d605ab91b25a14/out/rework_r5_dream-89d605ab91b25a14)
+
+running 4 tests
+test rework_r5_hash_100k_d2_replay_hero_q_on ... R5 HASH 100k D2 hero-Q on: 1-thread=0xc2ad2809d99a52bb 4-thread=0xc2ad2809d99a52bb elapsed=328.7s
+R5 HASH 100k same-seed replay hero-Q on: run1=0xc2ad2809d99a52bb run2=0xc2ad2809d99a52bb total_elapsed=510.4s (off baseline 0x6047409e10705b33)
+ok
+test rework_r5_hash_full_system_d2_hero_q_on ... R5 HASH full-system D2 hero-Q on: 1-thread=0x93d6c8ed945c2838 4-thread=0x93d6c8ed945c2838 (off baseline 0xe5e357cc5ea4656e)
+ok
+test rework_r5_hash_same_seed_replay_hero_q_on ... R5 HASH same-seed replay hero-Q on: run1=0xcda6f09e181d437a run2=0xcda6f09e181d437a (off baseline 0x95e516a2e54b1b8c)
+ok
+test rework_r5_hash_year_boundary_hero_q_on ... R5 HASH year boundary hero-Q on: 1-thread=0x9a27cf4aa7cb90f5 4-thread=0x9a27cf4aa7cb90f5 elapsed=184.5s (off baseline 0xf19cf99a67204f18)
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 711.49s
+

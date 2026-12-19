@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.51s
+     Running tests/full_system_replay.rs (target/debug/build/deepsim-app/568c5c155f71bead/out/full_system_replay-568c5c155f71bead)
+
+running 3 tests
+test full_system_double_run_1_thread_vs_n_threads ... ok
+test full_system_genetics_year_boundary ... ok
+test full_system_replay_same_seed_same_hash ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 914.66s
+

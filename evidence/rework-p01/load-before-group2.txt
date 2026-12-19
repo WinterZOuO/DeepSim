@@ -1,0 +1,5 @@
+ 06:27:58 up 52 min,  0 user,  load average: 1.25, 1.12, 1.13
+               total        used        free      shared  buff/cache   available
+Mem:            7997        2740        4103          51        1488        5256
+Swap:           1023         503         520
+ 06:28:18 up 52 min,  0 user,  load average: 1.57, 1.20, 1.15

@@ -1,0 +1,5 @@
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[101.441987, 108.451167, 110.21088800000001] median=108.451 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[101.01199199999999, 105.410463, 107.64711] median=105.410 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[110.96237500000001, 119.008281, 156.16625000000002] median=119.008 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[103.802229, 121.967783, 133.614373] median=121.968 ms (blueprint §9: genetics <= 100 ms/call, amortizable)
+MODULE3_GENETICS_SINGLE_CALL agents=50000 times_ms=[89.24683499999999, 101.123869, 108.18561799999999] median=101.124 ms (blueprint §9: genetics <= 100 ms/call, amortizable)

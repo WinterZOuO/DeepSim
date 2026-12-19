@@ -1,0 +1,48 @@
+   Compiling deepsim-nn v0.1.0 (/home/hatch/workspace/deepsim-v1.5/stage4/crates/deepsim-nn)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.47s
+     Running unittests src/lib.rs (target/debug/build/deepsim-nn/d1bb1161a0d889a7/out/deepsim_nn-d1bb1161a0d889a7)
+
+running 39 tests
+test brain::tests::param_count_is_26896 ... ok
+test brain::tests::weight_seed_matches_python_derivation ... ok
+test direct::tests::direct_packing_preserves_param_count ... ok
+test direct::tests::forward_into_matches_allocating_forward ... ok
+test direct::tests::forward_is_deterministic_on_same_path ... ok
+test direct::tests::forward_matches_burn_reference ... ok
+test dream::tests::hero_isolation_training_one_does_not_touch_shared_or_others ... ok
+test dream::tests::loss_trend_up_3_nights_only_on_strict_increase ... ok
+test dream::tests::scheduler_bounded_channel_drops_without_blocking ... ok
+test dream::tests::scheduler_thread_trains_and_publishes_weights ... ok
+test brain::tests::forward_shape_finite_and_deterministic_on_flex ... ok
+test brain::tests::forward_cubecl_cpu_deterministic_and_agrees_with_flex ... ok
+test dream::tests::t2_g1_single_step_p95 ... ok
+test dream::tests::t2_g2_gradient_check_adapter ... ok
+test dream::tests::t2_g3_l1_replay_determinism ... ok
+test dream::tests::t2_g2_gradient_check_brain ... ok
+test dream::tests::t2_g2_gradient_check_brain_h1e3_diagnostic ... ok
+test dream::tests::token_bucket_refills_each_second ... ok
+test dream::tests::train_step_big_td_discards_batch_and_rolls_back ... ok
+test dream::tests::train_step_cancel_between_substeps ... ok
+test dream::tests::t2_g4_dream_control_proxy ... ok
+test dream::tests::train_step_h1_completes_and_changes_weights ... ok
+test dream::tests::window_for_matches_blueprint ... ok
+test hero::tests::adapter_param_count_is_4656 ... ok
+test dream::tests::train_step_h2_completes_batch_128 ... ok
+test hero::tests::h1_hero_q_uses_trunk_hidden_plus_adapter ... ok
+test hero::tests::h2_hero_is_full_cow_with_own_weights ... ok
+test hero::tests::hero_epsilon_and_lr_decay_match_blueprint ... ok
+test hero::tests::roster_h2_cap_is_8_and_demote_after_30_days ... ok
+test hero::tests::roster_promotion_caps_at_50_and_evicts_lowest ... ok
+test hero::tests::soul_int8_roundtrip_error_bounded_by_half_scale ... ok
+test replay::tests::distill_split_filters_by_abs_td_and_fixes_eval_to_1000 ... ok
+test replay::tests::packed_transition_f16_size_and_roundtrip ... ok
+test replay::tests::replay_buffer_empty_samples_empty ... ok
+test replay::tests::replay_buffer_is_bounded_ring_and_samples_by_priority ... ok
+test replay::tests::split_distill_records_short_errors ... ok
+test replay::tests::distill_split_ok_and_roundtrips_through_file ... ok
+test brain::tests::forward_timing_print_both_backends has been running for over 60 seconds
+test dream::tests::t2_g4_loss_drop_h1 ... ok
+test brain::tests::forward_timing_print_both_backends ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 315.31s
+
