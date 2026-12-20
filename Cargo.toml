@@ -64,6 +64,12 @@ xxhash-rust = "=0.8.21"
 # 全图取并集会把 rayon 带回来）。S0-1 已实测该配置的特征树干净
 # （见 stage0/s01-burn/S01-RESULT.md §8）。
 burn = { version = "=0.22.1", default-features = false, features = ["std", "optim", "cpu", "cuda", "flex", "simd", "rl", "store"] }
+# 阶段 5 H-8（2026-12-20，用户裁决 (a) 纳入验收）：训练 checkpoint
+# 用 serde/serde_json（meta.json）+ bincode-next（回放，deepsim-save
+# 已用）。三者均已在主 Cargo.lock 中（serde 1.0.230 / serde_json
+# 1.0.157 / bincode-next 3.2.1），加为直接依赖只改依赖边，不拉新包版本。
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 
 # 蓝图 §2.7 / §3.4：确定性构建与性能构建只差 target-cpu（见 .cargo/config.toml），
 # profile 本身两档共用。

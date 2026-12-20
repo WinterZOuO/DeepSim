@@ -16,6 +16,7 @@
 //! 回放 buffer 不是模拟状态的一部分：它不进 `FullSim::hash`，做梦训练的
 //! 非确定性不得经此泄漏进模拟 tick 哈希（蓝图 §3.1 / §4.6）。
 
+use bincode_next::{Decode, Encode};
 use deepsim_core::obs::{legal_mask, ACTION_COUNT, OBS_DIM};
 use deepsim_core::rng::SimRng;
 use std::collections::VecDeque;
@@ -139,7 +140,7 @@ impl PackedTransition {
 }
 
 /// 单条 transition。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Encode, Decode)]
 pub struct Transition {
     /// 当前观测 OBS_V1（64 维）。
     pub s: [f32; OBS_DIM],
@@ -296,6 +297,62 @@ impl ReplayBuffer {
     pub fn iter(&self) -> impl Iterator<Item = &Transition> {
         self.items.iter()
     }
+
+    /// 导出 checkpoint 用回放状态：全部 transition（含逐条 `td_error`）
+    /// + 与 `items` 同序的 PER 优先级 + 当前最大优先级。
+    ///
+    /// 续训一致要求：PER 采样只读 `priorities`，`update_priorities`
+    /// 只改本 batch 的优先级与 `max_priority`；三者缺一则恢复后的
+    /// 采样序列与不间断训练分叉。故回放 checkpoint 须三者齐全。
+    pub fn to_checkpoint_data(&self) -> ReplayCheckpointData {
+        ReplayCheckpointData {
+            items: self.items.iter().cloned().collect(),
+            priorities: self.priorities.iter().copied().collect(),
+            max_priority: self.max_priority,
+        }
+    }
+
+    /// 由 checkpoint 数据重建回放 buffer（容量取调用方传入值；
+    /// 数据条数不得超过容量、transition 数与优先级数必须相等，
+    /// 否则返回错误——损坏的 checkpoint 不得静默截断后继续训）。
+    pub fn from_checkpoint_data(
+        capacity: usize,
+        data: ReplayCheckpointData,
+    ) -> Result<Self, String> {
+        if data.items.len() != data.priorities.len() {
+            return Err(format!(
+                "replay checkpoint corrupt: {} transitions but {} priorities",
+                data.items.len(),
+                data.priorities.len()
+            ));
+        }
+        if data.items.len() > capacity {
+            return Err(format!(
+                "replay checkpoint corrupt: {} transitions exceed capacity {}",
+                data.items.len(),
+                capacity
+            ));
+        }
+        Ok(Self {
+            capacity,
+            items: data.items.into(),
+            priorities: data.priorities.into(),
+            max_priority: data.max_priority,
+        })
+    }
+}
+
+/// 训练 checkpoint 的回放部分（`replay.bin`，bincode-next 编码）。
+/// 字段须与 [`ReplayBuffer`] 的内部状态一一对应（见
+/// [`ReplayBuffer::to_checkpoint_data`]）。
+#[derive(Clone, Debug, Encode, Decode)]
+pub struct ReplayCheckpointData {
+    /// 全部 transition（含逐条 `td_error`）。
+    pub items: Vec<Transition>,
+    /// 与 `items` 同序的 PER 优先级。
+    pub priorities: Vec<f32>,
+    /// 当前最大优先级（新 transition 的初始优先级来源）。
+    pub max_priority: f32,
 }
 
 /// 蒸馏导出的一条记录：`(s, q_teacher(s), td_error)`。

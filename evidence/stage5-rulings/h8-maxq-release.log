@@ -1,0 +1,10 @@
+    Finished `release` profile [optimized] target(s) in 5.08s
+     Running unittests src/lib.rs (target/release/build/deepsim-nn/e92b238215bd67e1/out/deepsim_nn-e92b238215bd67e1)
+
+running 1 test
+test dream::tests::max_q_monitor_600_steps ... max-Q curve (step, mean(max_a Q)): [(0, 0.15788507), (100, 0.34468773), (200, 0.5276476), (300, 0.69486815), (400, 0.8571872), (500, 1.0196234), (600, 1.1863372)]
+max-Q alert: true worst 500-step window: Some((0, 500, 5.45801))
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.30s
+

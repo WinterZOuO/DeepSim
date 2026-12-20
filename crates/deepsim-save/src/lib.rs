@@ -786,13 +786,18 @@ mod tests {
 
     #[test]
     fn worst_case_snapshot_size_within_12mb() {
-        // R-8：最坏场景重测（蓝图 §3.6 / §10 存档行：最坏场景压缩后 ≤12 MB，
-        // 保存 <200 ms、加载 <100 ms，各实测一次）。
+        // R-8：最坏场景重测（蓝图 §3.6 / §10 存档行：最坏场景压缩后 ≤12 MB）。
         // 口径：全热 100,000 实体 + 关系 400,000 条（4 条/实体上限）+
         // 英雄权重 1,000 个 × 2k int8（见 `worst_case_snapshot` 文档）。
-        // 时延只报告、不作本测试的断言（debug 下 zstd 按 -O0 编译，保存
-        // 可能超 200 ms 线；阶段 2 基准场景已有同款按 profile 分档断言的
-        // 先例。时延实测值见日志与 STAGE4-REWORK-R8.md §3）。
+        // 时延线（H-9 (a) 2026-12-20，用户裁决放宽“大存档”时延线）：
+        // 安静机口径——最坏场景保存 <250 ms、加载 <100 ms（基准场景线
+        // 不变：保存 <200 ms、加载 <100 ms，见 `l8_async_save` 测试）。
+        // 推导见 `STAGE5-RULINGS-H5-H9.md` §H-9（安静机最坏场景保存
+        // 中位数 150.5 ms、单次最高 155.0 ms → 250 ms 线约 1.61× 余量；
+        // 负载下数值只报告、不设线）。release 下断言；debug 下 zstd 按
+        // -O0 编译，保存可能超线，故 debug 只报告、不作断言（与阶段 2
+        // 基准场景按 profile 分档断言的先例一致）。时延实测值见日志与
+        // STAGE4-REWORK-R8.md §3。
         // 大小断言是硬线：压缩后 ≤12,000,000 B。
         use std::time::Instant;
         let snap = worst_case_snapshot();
@@ -809,7 +814,7 @@ mod tests {
         let (header, back) = load_snapshot(&bytes).unwrap();
         let load_us = t0.elapsed().as_micros();
         println!(
-            "WORST_CASE_SAVE compressed={} B ({:.3} MiB) payload_len={} B payload_crc={:#018x} save={} us ({:.1} ms) load={} us ({:.1} ms) (lines: size <= 12 MB, save < 200 ms, load < 100 ms)",
+            "WORST_CASE_SAVE compressed={} B ({:.3} MiB) payload_len={} B payload_crc={:#018x} save={} us ({:.1} ms) load={} us ({:.1} ms) (lines, quiet machine, H-9 (a): worst-case save < 250 ms, load < 100 ms)",
             bytes.len(),
             bytes.len() as f64 / 1_048_576.0,
             header.payload_len,
@@ -824,6 +829,19 @@ mod tests {
             "worst-case snapshot must be <= 12 MB, got {} bytes",
             bytes.len()
         );
+        // H-9 (a) 新线：release 下断言最坏场景时延（安静机口径）；
+        // debug 只报告（见本测试头注）。
+        #[cfg(not(debug_assertions))]
+        {
+            assert!(
+                save_us < 250_000,
+                "worst-case save must be < 250 ms (H-9 (a)), got {save_us} us"
+            );
+            assert!(
+                load_us < 100_000,
+                "worst-case load must be < 100 ms (H-9 (a)), got {load_us} us"
+            );
+        }
         assert_eq!(back, snap);
     }
 

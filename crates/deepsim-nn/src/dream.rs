@@ -343,6 +343,75 @@ impl StepOutcome {
     }
 }
 
+/// max-Q 漂移监控（蓝图 §4.7 正确性回归，H-8 (a) 2026-12-20 纳入
+/// 阶段 5 验收）。
+///
+/// 口径：`mean(max_a Q)`——固定探测集上每状态取 `max_a Q` 再平均——
+/// 每 100 步记录一次；**连续 500 步内上升 >50% 告警**并触发早停复核。
+/// 告警是“复核触发器”，不是训练失败：DQN 的 `max` 算子本就有 Q 值
+/// 高估倾向（蓝图 §4.4 接受该局限），监控的作用是把漂移量化出来，
+/// 不是把 Q 值钉死。
+///
+/// 上升倍率的定义：对步数差恰为 500 的两条记录（100 步间距下即相隔
+/// 5 条记录），`(later - earlier) / |earlier|`；`earlier == 0` 时无
+/// 基线可比，不计入（训练初期 Q 值近 0 时的相对倍率无意义，须由
+/// 调用方结合绝对值读数）。
+#[derive(Clone, Debug, Default)]
+pub struct MaxQMonitor {
+    /// `(步数, mean(max_a Q))`，按记录顺序。
+    records: Vec<(u64, f32)>,
+}
+
+impl MaxQMonitor {
+    /// 新建空监控。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 记录一步的 `mean(max_a Q)`（调用方每 100 步调一次；步数须
+    /// 单调递增，否则本次记录被忽略并返回 `false`）。
+    pub fn record(&mut self, step: u64, mean_max_q: f32) -> bool {
+        if let Some((last, _)) = self.records.last() {
+            if step <= *last {
+                return false;
+            }
+        }
+        self.records.push((step, mean_max_q));
+        true
+    }
+
+    /// 全部记录（只读）。
+    pub fn records(&self) -> &[(u64, f32)] {
+        &self.records
+    }
+
+    /// 是否告警：是否存在步数差恰为 500 的一对记录，其上升倍率 >50%。
+    pub fn alert(&self) -> bool {
+        self.worst_window().is_some_and(|(_, _, ratio)| ratio > 0.5)
+    }
+
+    /// 上升最大的 500 步窗口 `(起点步, 终点步, 上升倍率)`；无符合
+    /// 条件的窗口（记录不足或无正上升）时返回 `None`。
+    pub fn worst_window(&self) -> Option<(u64, u64, f32)> {
+        let mut worst: Option<(u64, u64, f32)> = None;
+        for (i, (s0, v0)) in self.records.iter().enumerate() {
+            for (s1, v1) in self.records.iter().skip(i + 1) {
+                if *s1 - *s0 != 500 {
+                    continue;
+                }
+                if *v0 == 0.0 {
+                    continue;
+                }
+                let ratio = (*v1 - *v0) / v0.abs();
+                if ratio > 0.0 && worst.is_none_or(|(_, _, r)| ratio > r) {
+                    worst = Some((*s0, *s1, ratio));
+                }
+            }
+        }
+        worst
+    }
+}
+
 /// DQN 单步（蓝图 §4.4）：γ=0.99、Huber δ=1.0、PER 采样、目标网络
 /// `max_a' Q(s',a';θ⁻)` 只在 `s'` 合法集内取、AdamW + LR 余弦衰减、
 /// 梯度裁剪 1.0（优化器内）、每 50 步目标网络硬同步、每 10 步存内存
@@ -2254,6 +2323,194 @@ mod tests {
         assert!(
             p95_2.as_secs_f64() * 1000.0 < 5.0,
             "H2 step p95 must be <5 ms, got {p95_2:.3?}"
+        );
+    }
+
+    // ---- H-8（2026-12-20，用户裁决 (a) 纳入阶段 5 验收）----
+
+    use crate::training_checkpoint::{load_training_checkpoint, save_training_checkpoint};
+
+    /// 固定探测集上的 `mean(max_a Q)`（蓝图 §4.7 max-Q 漂移监控口径）。
+    fn mean_max_q(hero: &Hero, device: &Device, probe: &[[f32; OBS_DIM]]) -> f32 {
+        let qs = hero.q_values(device, probe);
+        let n = qs.len() as f32;
+        qs.iter()
+            .map(|row| row.iter().cloned().fold(f32::NEG_INFINITY, f32::max))
+            .sum::<f32>()
+            / n
+    }
+
+    /// 本测试专用的 checkpoint 目录（进程 id 隔离；用完删除）。
+    fn ckpt_dir(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("deepsim-adam-ckpt-{}-{}", tag, std::process::id()))
+    }
+
+    #[test]
+    fn adam_resume_consistency_h1() {
+        // 蓝图 §4.7 正确性回归（H-8 (a)）：训 30 步→checkpoint→恢复→
+        // 再训 30 步，与不间断 60 步权重差 <1e-6。
+        // 口径：H1、同一回放（1,024 条合成 transition）、同一 RNG 流
+        // （`derive_seed(20261214, DOMAIN_DREAM, 0)`）、预算给足；
+        // checkpoint 走磁盘分件套（weights/target/optim/meta/replay），
+        // 不是内存克隆——内存克隆不存 Adam 状态，测不出回归。
+        let device = Device::flex();
+        let mut hero_a = test_hero_h1();
+        let mut hero_b = test_hero_h1();
+        fill_replay(&mut hero_a, 1_024);
+        fill_replay(&mut hero_b, 1_024);
+        let mut rng_a = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 0));
+        let mut rng_b = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 0));
+        let cancel = AtomicBool::new(false);
+        let mut budget_a = TokenBucket::new(u64::MAX);
+        let mut budget_b = TokenBucket::new(u64::MAX);
+        // A 臂：不间断 60 步。
+        for _ in 0..60 {
+            let out = train_step(&mut hero_a, &device, &mut rng_a, &cancel, &mut budget_a);
+            assert!(out.completed, "arm A step must complete: {out:?}");
+        }
+        assert_eq!(hero_a.steps_done, 60);
+        // B 臂：30 步后 checkpoint 到磁盘。
+        for _ in 0..30 {
+            let out = train_step(&mut hero_b, &device, &mut rng_b, &cancel, &mut budget_b);
+            assert!(out.completed, "arm B step must complete: {out:?}");
+        }
+        assert_eq!(hero_b.steps_done, 30);
+        let dir = ckpt_dir("h1");
+        let _ = std::fs::remove_dir_all(&dir);
+        save_training_checkpoint(&hero_b, 20261214, &dir)
+            .expect("save training checkpoint");
+        for name in ["weights.bpk", "target.bpk", "optim.bpk", "meta.json", "replay.bin"] {
+            assert!(dir.join(name).is_file(), "checkpoint file missing: {name}");
+        }
+        // 全新英雄 + 磁盘恢复：恢复出的权重须与保存时逐位相同。
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero_c = load_training_checkpoint(&device, trunk, &dir)
+            .expect("load training checkpoint");
+        let wb = hero_b.initial_snapshot().weights;
+        let wc0 = hero_c.initial_snapshot().weights;
+        assert_eq!(wb.len(), wc0.len());
+        for (i, (x, y)) in wb.iter().zip(wc0.iter()).enumerate() {
+            assert_eq!(
+                x.to_bits(),
+                y.to_bits(),
+                "restored weight differs at index {i}: {x} vs {y}"
+            );
+        }
+        assert_eq!(hero_c.steps_done, 30);
+        assert_eq!(hero_c.loss_ema.to_bits(), hero_b.loss_ema.to_bits());
+        assert_eq!(hero_c.replay.len(), 1_024);
+        // B 臂继续 30 步（rng_b 接着走，与 A 臂同一流）。
+        for _ in 0..30 {
+            let out = train_step(&mut hero_c, &device, &mut rng_b, &cancel, &mut budget_b);
+            assert!(out.completed, "arm B resumed step must complete: {out:?}");
+        }
+        assert_eq!(hero_c.steps_done, 60);
+        // 对比：权重最大绝对差 <1e-6；步数、loss EMA、目标网络逐位相同。
+        let wa = hero_a.initial_snapshot().weights;
+        let wc = hero_c.initial_snapshot().weights;
+        assert_eq!(wa.len(), wc.len());
+        let mut max_diff: f32 = 0.0;
+        for (x, y) in wa.iter().zip(wc.iter()) {
+            max_diff = max_diff.max((x - y).abs());
+        }
+        println!("adam resume H1: max abs weight diff after 60 steps = {max_diff:e}");
+        assert!(
+            max_diff < 1e-6,
+            "resumed training diverged: max abs weight diff {max_diff:e} >= 1e-6"
+        );
+        assert_eq!(hero_c.loss_ema.to_bits(), hero_a.loss_ema.to_bits());
+        let probe = pseudo_obs(4);
+        let ta = hero_a.target_q_values(&device, &probe);
+        let tc = hero_c.target_q_values(&device, &probe);
+        for (a, b) in ta.iter().zip(tc.iter()) {
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn h2_checkpoint_roundtrip_preserves_weights() {
+        // H2 分支的存/取回路（不训练，只验证序列化路径）：全新 H2 存盘
+        // 后恢复进另一个全新 H2，权重逐位相同、目标网络逐位相同、
+        // 回放条数相同。优化器状态的续训语义由 H1 的 Adam 测试覆盖
+        // （同一 `ModuleOptimizer` 代码路径）。
+        let device = Device::flex();
+        let trunk = Arc::new(SharedBrain::new(&device));
+        let mut hero = Hero::new_h2(&device, 2, trunk);
+        fill_replay(&mut hero, 2_048);
+        let dir = ckpt_dir("h2");
+        let _ = std::fs::remove_dir_all(&dir);
+        save_training_checkpoint(&hero, 20261214, &dir).expect("save H2 checkpoint");
+        let trunk2 = Arc::new(SharedBrain::new(&device));
+        let hero2 = load_training_checkpoint(&device, trunk2, &dir)
+            .expect("load H2 checkpoint");
+        let w1 = hero.initial_snapshot().weights;
+        let w2 = hero2.initial_snapshot().weights;
+        assert_eq!(w1.len(), w2.len());
+        for (i, (x, y)) in w1.iter().zip(w2.iter()).enumerate() {
+            assert_eq!(x.to_bits(), y.to_bits(), "H2 weight differs at {i}");
+        }
+        let probe = pseudo_obs(4);
+        let t1 = hero.target_q_values(&device, &probe);
+        let t2 = hero2.target_q_values(&device, &probe);
+        for (a, b) in t1.iter().zip(t2.iter()) {
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+        }
+        assert_eq!(hero2.replay.len(), 2_048);
+        assert_eq!(hero2.steps_done, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn max_q_monitor_600_steps() {
+        // 蓝图 §4.7 max-Q 漂移监控（H-8 (a)）：`mean(max_a Q)` 每 100 步
+        // 记录一次；连续 500 步上升 >50% 告警并触发早停复核。
+        // 本测试跑 600 步（记录 0/100/…/600 共 7 点），核对监控的
+        // bookkeeping 与告警规则计算，并打印曲线供报告引用。
+        // 曲线方向本身是实测结果，不断言方向（告警是复核触发器，
+        // 不是训练失败）；断言的是：记录点数、值有限、告警判定与
+        // 按规则独立重算的结果一致。
+        let device = Device::flex();
+        let mut hero = test_hero_h1();
+        fill_replay(&mut hero, 1_024);
+        let mut rng = SimRng::from_seed(derive_seed(20261214, DOMAIN_DREAM, 0));
+        let cancel = AtomicBool::new(false);
+        let mut budget = TokenBucket::new(u64::MAX);
+        let probe = pseudo_obs(64);
+        let mut monitor = MaxQMonitor::new();
+        monitor.record(0, mean_max_q(&hero, &device, &probe));
+        for step in 1..=600u64 {
+            let out = train_step(&mut hero, &device, &mut rng, &cancel, &mut budget);
+            assert!(out.completed, "step {step} must complete: {out:?}");
+            if step % 100 == 0 {
+                assert!(monitor.record(step, mean_max_q(&hero, &device, &probe)));
+            }
+        }
+        assert_eq!(hero.steps_done, 600);
+        let records = monitor.records();
+        assert_eq!(records.len(), 7, "records at 0/100/../600: {records:?}");
+        for (s, v) in records {
+            assert!(v.is_finite(), "mean(max_a Q) at step {s} not finite: {v}");
+        }
+        // 按规则独立重算期望告警（步数差恰为 500 的一对，上升 >50%）。
+        let mut expected_alert = false;
+        for (i, (s0, v0)) in records.iter().enumerate() {
+            for (s1, v1) in records.iter().skip(i + 1) {
+                if *s1 - *s0 == 500 && *v0 != 0.0 && (*v1 - *v0) / v0.abs() > 0.5 {
+                    expected_alert = true;
+                }
+            }
+        }
+        println!("max-Q curve (step, mean(max_a Q)): {records:?}");
+        println!(
+            "max-Q alert: {} worst 500-step window: {:?}",
+            monitor.alert(),
+            monitor.worst_window()
+        );
+        assert_eq!(
+            monitor.alert(),
+            expected_alert,
+            "monitor alert disagrees with independent recomputation"
         );
     }
 }

@@ -2879,11 +2879,14 @@ name = "deepsim-nn"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "bincode-next",
  "burn",
  "criterion",
  "deepsim-core",
  "half",
  "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

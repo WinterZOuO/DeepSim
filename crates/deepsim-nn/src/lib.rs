@@ -27,6 +27,7 @@ pub mod direct;
 pub mod dream;
 pub mod hero;
 pub mod replay;
+pub mod training_checkpoint;
 
 pub use brain::{
     NnBackend, SharedBrain, BRAIN_HIDDEN, BRAIN_PARAM_COUNT, NN_BACKEND_BURN_CUBE_CPU,
@@ -35,8 +36,8 @@ pub use brain::{
 pub use direct::DirectBrain;
 pub use dream::{
     window_for, DreamConfig, DreamEvent, DreamHandle, DreamMetrics, DreamMsg, DreamScheduler,
-    DreamWindow, StepOutcome, TokenBucket, DREAM_BATCH_SEND_SIZE, IDLE_BUDGET_FRACTION,
-    MAX_STEPS_PER_NIGHT,
+    DreamWindow, MaxQMonitor, StepOutcome, TokenBucket, DREAM_BATCH_SEND_SIZE,
+    IDLE_BUDGET_FRACTION, MAX_STEPS_PER_NIGHT,
 };
 pub use hero::{
     Hero, HeroRoster, HeroTier, PublishedHeroWeights, QAdapter, Soul, SoulStore,
@@ -45,8 +46,12 @@ pub use hero::{
 };
 pub use hero::q_values_with_adapter;
 pub use replay::{
-    DistillRecord, PackedTransition, ReplayBuffer, Transition, DISTILL_EVAL_SIZE,
-    DISTILL_MAX_ABS_TD, PER_ALPHA, PER_EPSILON, REPLAY_CAP_H1, REPLAY_CAP_H2,
+    DistillRecord, PackedTransition, ReplayBuffer, ReplayCheckpointData, Transition,
+    DISTILL_EVAL_SIZE, DISTILL_MAX_ABS_TD, PER_ALPHA, PER_EPSILON, REPLAY_CAP_H1, REPLAY_CAP_H2,
+};
+pub use training_checkpoint::{
+    load_training_checkpoint, save_training_checkpoint, TrainingCheckpointMeta,
+    CHECKPOINT_FORMAT_VERSION,
 };
 /// Burn 设备类型（`Device::flex()` / `Device::cpu()`）的重导出：
 /// `deepsim-sim` 只经本 crate 拿设备类型，不直接依赖 burn。
