@@ -10,13 +10,13 @@
   - 方向文档 `research/01-ecs-dod-hotcold.md`（v3）、`02-wasm-host-guest.md`（v3）、`03-ml-shared-hero-dreaming.md`（v3）、`04-evolution-personality-imitation.md`（v2）、`05-determinism-rng-serialization.md`（v2）、`06-rendering-scripting-milestones.md`（v2）
   - `stage4/Cargo.toml`、`stage4/Cargo.lock`、源码 grep、公开网络搜索（版本核对）
 - **判定口径：** `确认` = 原文要求已落实且有证据；`待确认` = 未落实、无证据或证据不足；`待裁决` = 须蓝图/用户决定后才能确认；`部分确认`在计数时计入待确认，并在行内写明已确认的部分。凡写“未核实”即本次未查到，不得当作否定结论。
-- **计数总览（共 44 项）：已确认 8 项，待确认 35 项，待裁决 1 项。**
+- **计数总览（共 44 项）：已确认 9 项，待确认 34 项，待裁决 1 项。**（修正注 2026-12-20：原写 8/35 有误；逐项表 Doc-8 为 4 确认 / 6 待确认，见评审 P1-4。）
   - Doc-3：0 确认 / 6 待确认 / 1 待裁决
   - Doc-4：2 确认 / 2 待确认 / 0 待裁决
   - Doc-5：2 确认 / 4 待确认 / 0 待裁决
   - Doc-6：0 确认 / 4 待确认 / 0 待裁决
   - Doc-7：0 确认 / 5 待确认 / 0 待裁决
-  - Doc-8：3 确认 / 7 待确认 / 0 待裁决（§12 第 1–9 项 + `entity_draw` 两级派生加固，共 10 项）
+  - Doc-8：4 确认 / 6 待确认 / 0 待裁决（§12 第 1–9 项 + `entity_draw` 两级派生加固，共 10 项）
   - Doc-9：1 确认 / 7 待确认 / 0 待裁决
 
 ---
@@ -457,7 +457,7 @@
 - **证据：**
   - 当前版本：wgpu `=30.0.1`（`stage4/Cargo.toml:37`；`stage4/Cargo.lock:9279-9280`）；egui/egui-wgpu/egui-winit `=0.37.0`（`Cargo.toml:40`；lock egui 0.37.0 `:3160-3161`）。
   - 本次公开核对（2026-12-19）：wgpu **v31.0.0 已发布（2026-12-04），v31.0.1 已出**（https://github.com/gfx-rs/wgpu；升级记录 https://github.com/horizon-rust/horizon/issues/23471，30.0.2 → 31.0.1）。主要 breaking changes：`Queue::submit` 改返回 `Option<SubmissionIndex>`；`DeviceDescriptor` 新增 `default_queue` 字段；`TextureDescriptor` 新增 `texture_binding_view_dimension` 字段；`parking_lot` feature 已移除；映射 API 须与 `MapMode::Read`/`Write` 匹配；Metal 表面改报 `PreMultiplied`；WGSL 中 f64 须 `enable wgpu_f64`；自定义 HAL 须补新的 dispatch trait 方法。新增：实验性光追管线、Metal GPU 生成间接命令缓冲（ICB）、DXGI swapchain（Windows Vulkan）、VideoToolbox 编解码、NV12/P010 格式。
-  - egui 配套现状：egui **0.37.0**（2026-10-15）配 wgpu 30、winit 0.30（0.37.0 tag 的 workspace Cargo.toml 依赖 wgpu 30；https://www.ithub.directory/web-frameworks/egui）；**无 wgpu 31 配套**——方向 6 文档的前提仍然成立。另：wgpu 31 移除了 `parking_lot` feature，而 egui-wgpu 0.37 默认启用 wgpu 默认 features（含 `parking_lot`），直接升 wgpu 31 会导致 egui-wgpu 0.37 无法解析，须等 egui 新版或自移植 egui-wgpu。
+  - egui 配套现状：egui **0.37.0**（2026-10-15）配 wgpu 30、winit 0.30（0.37.0 tag 的 workspace Cargo.toml 依赖 wgpu 30；https://www.ithub.directory/web-frameworks/egui）；**无 wgpu 31 配套**——方向 6 文档的前提仍然成立。另：egui-wgpu 0.37 对 wgpu 用的是 `default-features = false`（features 仅 `std`、`wgsl`），并未启用 parking_lot；真正的硬阻塞是版本 pin——egui-wgpu 0.37.0 依赖 `wgpu = "30.0"`，与 wgpu 31 无法共存，直接升 wgpu 31 会导致 egui-wgpu 0.37 无法解析，须等 egui 新版或自移植 egui-wgpu。（修正注 2026-12-20：原句称 egui-wgpu 0.37 默认启用 wgpu 默认 features（含 parking_lot）有误，见评审 P1-4；结论“wgpu 31 被 egui 0.37 卡住”不变，仍待确认。）
   - 另注：wgpu 31.0.1 有一则已上报的回归——同设备重复 `Surface::configure` 会重建 swapchain、窗口 resize 变慢约 12 倍（https://github.com/gfx-rs/wgpu/issues/11502，2026-12-18），升级评估时须跟踪其修复状态。
   - 方向 6 文档自身亦引 v31 发布（`research/06-rendering-scripting-milestones.md` 参考来源节：v31 发布 2026-12-10——与公开记录 2026-12-04 差 6 天，以公开记录为准）。
 - **缺口/下一步：** 阶段 5 前单独立项评估：等 egui 出 wgpu 31 配套，或自移植 egui-wgpu；升级须重跑渲染验收（GPU 帧 p95 ≤16.67 ms、Draw ≤40/总计 ≤49，目前本机尚未跑成，见验收表 A4）；跟踪 wgpu 31.0.1 的 `Surface::configure` 回归修复状态。
@@ -513,13 +513,13 @@
 | Doc-9-U7 | 阶段 0 尖峰生产化 | 待确认 |
 | Doc-9-U8 | wgpu 31 升级评估 | 待确认 |
 
-**合计：已确认 8 项，待确认 35 项，待裁决 1 项。**
+**合计：已确认 9 项，待确认 34 项，待裁决 1 项。**（修正注 2026-12-20：原写 8/35 有误，见文首计数总览。）
 
 ## 本次核对发现的 3 个最关键缺口
 
 1. **方向 4 的数值表全部缺失（Doc-3 全线待确认，Doc-7 全线待确认）**：方向 4 文档至今没有衰减率表、临界值表、职业名 1–15、R[16] 逐维默认值表；阶段 3/4 用的全是自定暂定值。连同 U-2 初始值未标定、U-3 隐士守卫未落地（代码中连基础 ×0.7 惩罚都不存在）、U-4 敏感性未跑、U-6 对照测试未跑，方向 4 的确认项是 Doc-3–Doc-9 中最整块未闭合的部分，且 U-3/U-6 的缺失已在本阶段实测中显现后果（回流 gate 零触发、10 年多样性 gate 未通过均与代表/触发机制有关）。下一步：方向 4 修订员逐项定表，或由蓝图/用户裁决接受暂定值为准。
 2. **方向 1/2/3 的基线实测全部待外部机器或阶段一/二（Doc-5-1/2、Doc-8-1/2/5/7、Doc-7-U-7、Doc-9-U2/U4）**：Component 开/关并发、fuel/cwasm 冷启动、RNG 速度表、加载/解压速率、WASM/ARM64 CI 探针、T_tick、年度遗传预算、AI 预算终值、fuel 终值——九项实测数全部未出，且其中多项须基线机/目标机或 CI 首跑，本机无法闭合。这是阶段 5 开工前最长的实测队列，须排进阶段一/二计划，不得在阶段 5 验收时以暂定值充数。
-3. **wgpu 31 升级被 egui 0.37 卡住（Doc-9-U8）+ 方向 6 文档多处暂定值已过时**：wgpu 31.0.0/31.0.1 已发布，但 egui 0.37 只配 wgpu 30，且 wgpu 31 移除了 egui-wgpu 0.37 默认启用的 `parking_lot` feature，直接升级无法解析；须等 egui 新版或自移植 egui-wgpu，升级后须重跑渲染验收（A4 本机尚未跑成）。同时方向 6 文档的 epoch deadline“2 ticks”暂定值已被蓝图 C-7（+10 ticks）与代码实现取代，方向 6 修订员须同步；同类过时注记还有方向 3 的 PTQ“FP8/FP4 未列出”（0.22.1 稳定版文档已列出）与方向 5 §12-9 的“zstd 未钉死”（实现侧已用 `zstd::bulk` + level 3 并有逐字节断言）。
+3. **wgpu 31 升级被 egui 0.37 卡住（Doc-9-U8）+ 方向 6 文档多处暂定值已过时**：wgpu 31.0.0/31.0.1 已发布，但 egui 0.37 只配 wgpu 30，且 egui-wgpu 0.37.0 依赖 `wgpu = "30.0"`（版本 pin，与 wgpu 31 无法共存；egui-wgpu 0.37 对 wgpu 用 `default-features = false`，仅 `std`、`wgsl`，并未启用 parking_lot），直接升级无法解析；须等 egui 新版或自移植 egui-wgpu，升级后须重跑渲染验收（A4 本机尚未跑成）。同时方向 6 文档的 epoch deadline“2 ticks”暂定值已被蓝图 C-7（+10 ticks）与代码实现取代，方向 6 修订员须同步；同类过时注记还有方向 3 的 PTQ“FP8/FP4 未列出”（0.22.1 稳定版文档已列出）与方向 5 §12-9 的“zstd 未钉死”（实现侧已用 `zstd::bulk` + level 3 并有逐字节断言）。
 
 ## 核对方法与诚实说明
 

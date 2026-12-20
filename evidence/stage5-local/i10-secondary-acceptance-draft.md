@@ -212,11 +212,11 @@ R-5 做夢對照 gate 按**混合口徑**通過，但機制是策略坍縮（`ST
 |---|---|---|---|
 | 全系統雙跑 4,096×1,000（1 vs 4 線程） | `0x93d6c8ed945c2838`（v2 §3 第 10 項） | `0x16921cf70dcccd2f` | `0xf3b60c4308bc53a3`（v4 §3 第 10 項，`full_system_replay` D2） |
 | 同種子回放 10,000×250（兩遍） | `0xcda6f09e181d437a`（v2 §3 第 10 項） | `0x584c44d7e0dc705b` | `0x99997ba08a968aed`（v4 §3 第 10 項） |
-| 年結邊界 128×100,001（1 vs 4 線程） | `0x9a27cf4aa7cb90f5`（v2 §3 第 10 項） | `0x4680bb7a8bb01f76` | `0xcd7fd0d1b72de785`（v4 §3 第 10 項） |
+| 年結邊界 128×100,001（1 vs 4 線程） | `0x4ea4da3afeeebcf0`（I-9 release 實測 + I-4 D2yb debug 重印，三方一致） | `0x4680bb7a8bb01f76` | `0xcd7fd0d1b72de785`（v4 §3 第 10 項） |
 | 100k D2/回放 100,000×1,000（1 vs 4 線程 + 同種子兩遍） | `0xc2ad2809d99a52bb`（v2 §3 第 10 項；第 3 層後未變，`STAGE4-REWORK-R6-LAYER3.md`） | `0xbf05fc9a759b2c28` | `0x907cfc762f41b68b`（v4 §3 第 12–13 項，module3 口徑） |
 
 - 另：100k×1 遊戲年英雄 Q 開中點/終點哈希**從未跑出**（`STAGE5-PRECONDITIONS.md` §6 R-7.6 口徑缺口；R-5 §7.1 亦明言未跑）。均衡重測不產生這兩個值；H-7 仍按原裁決走。
-- 註：英雄 Q 開年結邊界另有一個 debug 口徑值 `0x4ea4da3afeeebcf0`（`STAGE4-REWORK-R6-LAYER3.md`，debug 4 項重跑），與上表 release 值 `0x9a27cf4aa7cb90f5` 不同——兩者口徑（debug/release）不同，**不得混用**；本草案以 v2 的 release 驗證值為準。差異成因**未核實**（本草案未深究 debug/release 哈希差異的來源，落地前若須引用 debug 值須另行核實）。
+- 修正注（2026-12-20，評審 P1-5）：上表年結邊界英雄 Q 開現行值由舊值 `0x9a27cf4aa7cb90f5` 改為 `0x4ea4da3afeeebcf0`——I-9 release 實測、I-4 D2 塊 debug 重跑、評審 D2yb debug 重印三方一致；debug/release 兩檔值一致，原「debug/release 值差異」注記已刪除。本草案仍是未落地的草案，待 H-6 裁決後才落地。
 
 ### 4.2 什麼會改哈希、什麼不會（按採樣方法分）
 
@@ -288,7 +288,7 @@ R-5 做夢對照 gate 按**混合口徑**通過，但機制是策略坍縮（`ST
 3. 方法 (b) 加權 PER 的實現可行性未核實（須讀 `deepsim-nn/src/dream.rs` 的 `train_step`/PER 結構）。
 4. 方法 (c) 達到每英雄 ≥100 條 EAT 所需的收集 tick 數未核實，須探針實測。
 5. `per_kind()` 分母為零時的處理未核實（現行代碼無顯式守衛）。
-6. 年結邊界英雄 Q 開 debug 值 `0x4ea4da3afeeebcf0` 與 release 值 `0x9a27cf4aa7cb90f5` 的差異成因未核實。
+6. ~~年結邊界英雄 Q 開 debug 值 `0x4ea4da3afeeebcf0` 與 release 值 `0x9a27cf4aa7cb90f5` 的差異成因未核實。~~ **已解決（2026-12-20，評審 P1-5）：** 兩檔值一致，均為 `0x4ea4da3afeeebcf0`（I-9 release + I-4 D2yb debug + 實施員 debug 三方一致）；所謂差異不再成立，原 `0x9a27cf4aa7cb90f5` 為草案舊值，§4.1 已修正。
 7. 檔 0 監測與方法 (a) 探針的工時未核實（本草案只給量級估計）。
 8. 本草案未讀藍圖 `DeepSim-v1.5-最終蓝图.md` §4.7 原文；§2.0「無既有線」的斷言依據為驗收表 D2 與前置清單的轉述，落地寫藍圖修訂時須逐字核對 §4.7 原文。
 
