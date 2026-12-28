@@ -17,7 +17,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::{
-    QUOTA_EMIT_EVENT, QUOTA_GET_TRAIT, QUOTA_SET_FLAG, QUOTA_TOTAL_HOST_CALLS,
+    QUOTA_ALLOW_NODE, QUOTA_EMIT_EVENT, QUOTA_GET_TRAIT, QUOTA_SET_FLAG,
+    QUOTA_TOTAL_HOST_CALLS,
 };
 
 /// 脚本写命令缓冲的唯一命令类型（tick 边界由 Rust 应用）。
@@ -27,6 +28,16 @@ pub enum ScriptCommand {
     SetFlag { name: String, value: bool },
     /// 发事件到事件总线（异步，下一 tick 处理；只记名，不立即执行）。
     EmitEvent { name: String },
+    /// Allow 打标（Stage 5 P1）：把某 tile 的资源节点设为允许/禁止采集。
+    /// 只写缓冲，不直接改镇——模拟侧在 tick 边界取走并经
+    /// `TownState::apply_allow_commands` 应用；越界坐标由镇侧静默丢弃。
+    /// 市长脚本本身是 P5 的事，本命令只是它调的接口。
+    AllowNode {
+        x: i64,
+        y: i64,
+        z: i64,
+        allowed: bool,
+    },
 }
 
 /// 单次脚本调用的 Host 函数计数（每次 eval 前清零）。
@@ -35,6 +46,7 @@ pub struct QuotaState {
     pub get_trait: u32,
     pub set_flag: u32,
     pub emit_event: u32,
+    pub allow_node: u32,
     /// 全部 Host 调用（含 `has_flag` / `sim_now`）。
     pub total: u32,
 }
@@ -66,6 +78,16 @@ impl QuotaState {
         self.emit_event += 1;
         if self.emit_event > QUOTA_EMIT_EVENT {
             return Err(format!("quota exceeded: emit_event > {QUOTA_EMIT_EVENT}"));
+        }
+        self.check_total()
+    }
+
+    /// 检查并记一次 `allow_node`；超配额返回错误文本。
+    pub fn count_allow_node(&mut self) -> Result<(), String> {
+        self.total += 1;
+        self.allow_node += 1;
+        if self.allow_node > QUOTA_ALLOW_NODE {
+            return Err(format!("quota exceeded: allow_node > {QUOTA_ALLOW_NODE}"));
         }
         self.check_total()
     }
@@ -167,6 +189,11 @@ mod tests {
             assert!(q.count_emit_event().is_ok());
         }
         assert!(q.count_emit_event().is_err());
+        let mut q = QuotaState::default();
+        for _ in 0..QUOTA_ALLOW_NODE {
+            assert!(q.count_allow_node().is_ok());
+        }
+        assert!(q.count_allow_node().is_err());
     }
 
     #[test]

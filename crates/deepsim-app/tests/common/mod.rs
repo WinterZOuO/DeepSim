@@ -70,7 +70,11 @@ use deepsim_core::neighbour_grid::{
 };
 use deepsim_core::obs::{
     action as action_id, assemble_obs, legal_mask, t0_argmax, t0_decide, ObsInput,
-    ACTION_COUNT, ILLEGAL_Q, OBS_DIM,
+    ACTION_COUNT, ILLEGAL_Q, LOC_WILD, OBS_DIM,
+};
+use deepsim_core::town::{
+    derive_job_priority, location_at, node_resource_kind, season_of_tick, tile_from_metres,
+    TownState, JOB_HAUL, JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS,
 };
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
 use deepsim_core::reward::{production_reward, RewardInput};
@@ -589,6 +593,18 @@ pub struct FullSim {
     /// 默认关；开时 `post_tick` 不发往线程——无调度器可发，outbox
     /// 由调用方排空）。
     pub collect_hero_transitions: bool,
+    /// Stage 5 P1：城镇（`None` = 未接镇；`attach_town` 后接镇）。
+    /// 镇状态进 `hash()`（有镇时条件混入，无镇时哈希逐位不变）与 L8
+    /// 快照（`save()` 里挂到 `WorldSnapshot.town`，SIM_VERSION 2）。
+    pub town: Option<TownState>,
+    /// 每实体 4 类工作的优先级（1–5，0=从不），`decide()` 内按批重算；
+    /// 派生值，不进 `hash()`、不进快照——由基因组/需求/季节确定性重算，
+    /// 派生输入本身已进哈希（见 P1 实施报告 §4）。
+    pub job_priority: Vec<[u8; JOB_KIND_COUNT]>,
+    /// 每实体最近一次 L3 决策的实际动作（`decide_slice` 写；
+    /// `u8::MAX` = 本批未决策）。派生缓存，不进 `hash()`、不进快照
+    /// （与 `hero_last_action` 同款口径；采集钩子只读它）。
+    pub last_action: Vec<u8>,
 }
 
 impl FullSim {
@@ -723,6 +739,124 @@ impl FullSim {
             hero_q_snapshots: std::array::from_fn(|_| None),
             hero_last_action: [None; HERO_COUNT],
             collect_hero_transitions: false,
+            town: None,
+            job_priority: vec![[0; JOB_KIND_COUNT]; n],
+            last_action: vec![u8::MAX; n],
+        }
+    }
+
+    /// Stage 5 P1：接镇（创世镇，seed 派生节点散布）。须在跑 tick 之前调。
+    /// 接镇不挪实体位置（世界坐标不变），采集钩子只在实体走到节点 tile
+    /// 上时才触发——测试须显式把创始人放到节点 tile 上（见 `town_p1.rs`）。
+    #[allow(dead_code)]
+    pub fn attach_town(&mut self, seed: u64) {
+        self.town = Some(TownState::genesis(seed, self.tick()));
+    }
+
+    /// Stage 5 P1：L3 批后的镇钩子（单线程、id 顺序，与线程数无关）。
+    /// ① 本批实体的 JobPriority 重算；② GATHER 动作 + 节点 tile → 收获
+    /// （建预指派搬运任务）；③ 未指派任务按优先级分配（上限 = 本批决策数）。
+    /// 镇先 `take` 出来再放回，避免与 `self` 其他字段的借用冲突。
+    fn town_hook(&mut self, batch: u32, cap: usize) {
+        let Some(mut town) = self.town.take() else {
+            return;
+        };
+        let tick = self.tick();
+        let season = season_of_tick(tick);
+        // ① JobPriority 重算（本批热实体；派生值，只写缓存）。
+        for i in 0..self.n {
+            if !self.hot[i] || !in_batch(i as u32, batch, 10) {
+                continue;
+            }
+            self.job_priority[i] = derive_job_priority(
+                &self.genomes[i].p,
+                &self.genomes[i].r,
+                &self.needs[i],
+                season,
+            );
+        }
+        // ② 采集钩子：本批 GATHER 动作的实体，站在允许且有产量的节点上。
+        for i in 0..self.n {
+            if !self.hot[i] || !in_batch(i as u32, batch, 10) {
+                continue;
+            }
+            if self.last_action[i] != action_id::GATHER {
+                continue;
+            }
+            let Some(tile) = tile_from_metres(self.pos[i][0], self.pos[i][1]) else {
+                continue;
+            };
+            let Some((node_kind, _yield, allowed)) = town.node_at(tile) else {
+                continue;
+            };
+            if !allowed {
+                continue;
+            }
+            let Some(kind) = node_resource_kind(node_kind) else {
+                continue;
+            };
+            // 无接受区时不收获（东西没地方放，留给以后）。
+            // 先取区下标再收获——`harvest` 要 `&mut town`，不能与区的借用重叠。
+            let Some(zone_idx) = town.zones[..town.zone_count as usize]
+                .iter()
+                .position(|z| z.accepts(kind))
+            else {
+                continue;
+            };
+            let Some((_k, take)) = town.harvest(tile) else {
+                continue;
+            };
+            let work = TownState::haul_work_ticks(tile, &town.zones[zone_idx]);
+            if let Ok(job_id) = town.create_job(JOB_HAUL, tile, kind as u8, take as u32, work)
+            {
+                let _ = town.assign_job(job_id, i as u32);
+            }
+        }
+        // ③ 分配：本批实体按 id 顺序，各取其最优先的未指派任务
+        // （级别最小；并列取最小 job id——快照按 id 升序，`>=` 跳过
+        // 保证先到的最小 id 胜出）；一实体一 tick 最多一任务；
+        // 分配总数上限 = 本批决策数（与 L3 决策批对齐）。
+        let mut queued: Vec<(u32, u8)> = (0..town.job_len as usize)
+            .filter(|&j| town.jobs[j].status == JOB_QUEUED)
+            .map(|j| (town.jobs[j].id, town.jobs[j].kind))
+            .collect();
+        let mut assigned = 0usize;
+        for i in 0..self.n {
+            if assigned >= cap {
+                break;
+            }
+            if !self.hot[i] || !in_batch(i as u32, batch, 10) {
+                continue;
+            }
+            let prio = self.job_priority[i];
+            let mut best_idx: Option<usize> = None;
+            let mut best_level = u8::MAX;
+            for (qi, &(_job_id, kind)) in queued.iter().enumerate() {
+                let level = prio[kind as usize];
+                if level == 0 || level >= best_level {
+                    continue;
+                }
+                best_level = level;
+                best_idx = Some(qi);
+            }
+            if let Some(qi) = best_idx {
+                let (job_id, _) = queued.swap_remove(qi);
+                if town.assign_job(job_id, i as u32).is_ok() {
+                    assigned += 1;
+                }
+            }
+        }
+        self.town = Some(town);
+    }
+
+    /// 实体世界坐标对应的地点 id（接镇时按镇布局，否则野外占位）。
+    /// 地点只影响 T0 的 `legal_mask`（GATHER 须在 LOC_GATHER），不改
+    /// 其他 OBS 字段。
+    fn location_for(&self, px: f32, py: f32) -> u8 {
+        if self.town.is_some() {
+            tile_from_metres(px, py).map_or(LOC_WILD, location_at)
+        } else {
+            LOC_WILD
         }
     }
 
@@ -758,6 +892,12 @@ impl FullSim {
     /// - 排空“权重已就绪”事件并 ArcSwap 交换（每英雄每 tick 至多一次）。
     /// 未接入做梦时严格 no-op（回放哈希不受影响）。
     pub fn post_tick(&mut self, report: &TickReport, paused: bool) {
+        // Stage 5 P1：任务推进（每 tick，全部已指派任务 +1 工作 tick；
+        // 放在做梦早退之前——无做梦时也须推进，否则搬运任务永不完成）。
+        // 推进只改镇状态（已进哈希），与线程数无关。
+        if let Some(town) = self.town.as_mut() {
+            town.tick_jobs();
+        }
         // 先算窗口（`self.tick()` 借整个 `self`，须在借 `self.dream`
         // 之前完成，否则与 `sched` 的可变借用冲突）。
         if self.dream.is_none() {
@@ -906,6 +1046,7 @@ impl FullSim {
             grid20,
             hero_id,
             tick,
+            self.location_for(self.pos[hero_id][0], self.pos[hero_id][1]),
         );
         self.hero_q_for_obs(hero_id, &obs)
     }
@@ -1098,6 +1239,12 @@ impl FullSim {
         fnv_mix(&mut h, self.imitation_events as u64);
         fnv_mix(&mut h, self.neighbour_truncated_total as u64);
         fnv_mix(&mut h, self.kinship_rejections as u64);
+        // Stage 5 P1：镇状态条件混入——无镇时上面已与改动前逐位相同；
+        // 有镇时镇状态（库存/预留/节点/蓝图/任务/统计）进哈希，
+        // 与 `TownState::mix_hash` 同款 FNV-1a 口径（见 town_p1.rs 交叉核对）。
+        if let Some(town) = &self.town {
+            town.mix_hash(&mut h);
+        }
         h
     }
 }
@@ -1152,6 +1299,7 @@ fn assemble_fullsim_obs(
     grid20: &NeighbourGrid,
     id: usize,
     tick: u64,
+    location: u8,
 ) -> ([f32; OBS_DIM], [f32; 8], [f32; 16], usize) {
     let p = pos[id];
     let mut nb_ids = [u32::MAX; NEIGHBOUR_SLOTS];
@@ -1167,6 +1315,7 @@ fn assemble_fullsim_obs(
         &nb_ids,
         q.found,
         q.truncated,
+        location,
     )
 }
 
@@ -1186,6 +1335,7 @@ fn assemble_fullsim_obs_with_nb(
     nb_ids: &[u32; NEIGHBOUR_SLOTS],
     found: usize,
     truncated: usize,
+    location: u8,
 ) -> ([f32; OBS_DIM], [f32; 8], [f32; 16], usize) {
     let p = pos[id];
     let mut nb_obs = [[0.0f32; 4]; 6];
@@ -1226,7 +1376,7 @@ fn assemble_fullsim_obs_with_nb(
         social,
         hour: (sim_seconds / 3600.0) % 24.0,
         season: (tick as f32 / 100_000.0).fract(),
-        location: deepsim_core::obs::LOC_WILD,
+        location,
         weather: 0.0,
     };
     let _ = perceived;
@@ -1359,8 +1509,20 @@ fn decide_slice(
     // `record_hero_transition`（transition 的 `a` 必须是实际动作，
     // 不能重算——Q 动作与 T0 动作不同）。
     mut hero_actions: Option<&mut [Option<(u8, u64)>; HERO_COUNT]>,
+    // Stage 5 P1：本批实体的实际动作写回（与 vel/ai 同款分片；
+    // `u8::MAX` = 本批未决策）。`decide()` 的镇钩子只读它。
+    last_action: &mut [u8],
+    // Stage 5 P1：接镇时地点按镇布局算（否则野外占位）；地点只影响
+    // T0 的 `legal_mask`（GATHER 须在 LOC_GATHER）。
+    town_attached: bool,
 ) {
-    for (j, ((v, a), h)) in vel.iter_mut().zip(ai.iter_mut()).zip(hot.iter()).enumerate() {
+    for (j, (((v, a), h), la)) in vel
+        .iter_mut()
+        .zip(ai.iter_mut())
+        .zip(hot.iter())
+        .zip(last_action.iter_mut())
+        .enumerate()
+    {
         let id = base_id + j;
         if !*h || !in_batch(id as u32, batch, 10) {
             continue;
@@ -1373,6 +1535,11 @@ fn decide_slice(
         entry.found = q.found;
         entry.truncated = q.truncated;
         nb_cache[j] = entry;
+        let location = if town_attached {
+            tile_from_metres(p[0], p[1]).map_or(LOC_WILD, location_at)
+        } else {
+            LOC_WILD
+        };
         let (obs, traits, rules, trunc) = assemble_fullsim_obs_with_nb(
             pos,
             needs,
@@ -1384,6 +1551,7 @@ fn decide_slice(
             &entry.ids,
             entry.found,
             entry.truncated,
+            location,
         );
         *truncated += trunc;
         // R-5：装了已发布权重的英雄按 ε=0 的 argmax Q 决策（评估口径，
@@ -1431,6 +1599,8 @@ fn decide_slice(
                 ha[id] = Some((action, tick));
             }
         }
+        // Stage 5 P1：实际动作写回（镇钩子读它；未决策的槽保持 u8::MAX）。
+        *la = action;
         apply_action_slice(v, a, action, root, id as u64, tick);
     }
 }
@@ -1729,6 +1899,9 @@ impl TickHooks for FullSim {
             std::mem::take(&mut self.ai),
             std::mem::take(&mut self.hot),
         );
+        // Stage 5 P1：实际动作写回（与 vel/ai 同款分片进 decide_slice）。
+        let mut last_action = std::mem::take(&mut self.last_action);
+        let town_attached = self.town.is_some();
         // 本批决策的实体数 = 热实体中 id % 10 == batch 的个数（报告口径）。
         let counted = vel
             .iter()
@@ -1757,11 +1930,12 @@ impl TickHooks for FullSim {
         }
         let mut nb_cache = std::mem::take(&mut self.neighbour_cache);
         if threads <= 1 {
-            for (ci, (((vc, ac), hc), nc)) in vel
+            for (ci, ((((vc, ac), hc), nc), lc)) in vel
                 .chunks_mut(CHUNK)
                 .zip(ai.chunks_mut(CHUNK))
                 .zip(hot.chunks(CHUNK))
                 .zip(nb_cache.chunks_mut(CHUNK))
+                .zip(last_action.chunks_mut(CHUNK))
                 .enumerate()
             {
                 decide_slice(
@@ -1787,6 +1961,8 @@ impl TickHooks for FullSim {
                     } else {
                         None
                     },
+                    lc,
+                    town_attached,
                 );
             }
         } else {
@@ -1796,12 +1972,14 @@ impl TickHooks for FullSim {
             let mut ap: Vec<&mut [u64]> = Vec::new();
             let mut hp: Vec<&[bool]> = Vec::new();
             let mut np: Vec<&mut [NeighbourCacheEntry]> = Vec::new();
+            let mut lp: Vec<&mut [u8]> = Vec::new();
             let mut bases: Vec<usize> = Vec::new();
-            let (mut vr, mut ar, mut hr, mut nr) = (
+            let (mut vr, mut ar, mut hr, mut nr, mut lr) = (
                 vel.as_mut_slice(),
                 ai.as_mut_slice(),
                 hot.as_slice(),
                 nb_cache.as_mut_slice(),
+                last_action.as_mut_slice(),
             );
             let mut base = 0usize;
             while !vr.is_empty() {
@@ -1810,32 +1988,36 @@ impl TickHooks for FullSim {
                 let (c, ra) = std::mem::take(&mut ar).split_at_mut(take);
                 let (d, rh) = hr.split_at(take);
                 let (nc, rn) = std::mem::take(&mut nr).split_at_mut(take);
+                let (lc, rl) = std::mem::take(&mut lr).split_at_mut(take);
                 vp.push(a);
                 ap.push(c);
                 hp.push(d);
                 np.push(nc);
+                lp.push(lc);
                 bases.push(base);
                 base += take;
                 vr = r;
                 ar = ra;
                 hr = rh;
                 nr = rn;
+                lr = rl;
             }
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
                 // R-5：英雄动作写回只给含第 0 块的分片（base==0）。
                 let mut hero_act = Some(&mut self.hero_last_action);
-                for ((((v, a), h), nc), b) in
-                    vp.into_iter().zip(ap).zip(hp).zip(np).zip(bases)
+                for (((((v, a), h), nc), lc), b) in
+                    vp.into_iter().zip(ap).zip(hp).zip(np).zip(lp).zip(bases)
                 {
                     let mut ha = if b == 0 { hero_act.take() } else { None };
                     handles.push(scope.spawn(move || {
                         let mut trunc = 0usize;
-                        for (ci, (((vc, ac), hc), ncc)) in v
+                        for (ci, ((((vc, ac), hc), ncc), lcc)) in v
                             .chunks_mut(CHUNK)
                             .zip(a.chunks_mut(CHUNK))
                             .zip(h.chunks(CHUNK))
                             .zip(nc.chunks_mut(CHUNK))
+                            .zip(lc.chunks_mut(CHUNK))
                             .enumerate()
                         {
                             decide_slice(
@@ -1856,6 +2038,8 @@ impl TickHooks for FullSim {
                                 ncc,
                                 &hero_q_rows,
                                 if ci == 0 { ha.as_deref_mut() } else { None },
+                                lcc,
+                                town_attached,
                             );
                         }
                         trunc
@@ -1870,7 +2054,12 @@ impl TickHooks for FullSim {
         self.vel = vel;
         self.ai = ai;
         self.hot = hot;
+        self.last_action = last_action;
         self.neighbour_truncated_total += truncated;
+        // Stage 5 P1：镇钩子（L3 批后，单线程、id 顺序，与线程数无关）。
+        if self.town.is_some() {
+            self.town_hook(batch, counted);
+        }
         counted
     }
 
@@ -1915,6 +2104,7 @@ impl TickHooks for FullSim {
                         &e.ids,
                         e.found,
                         e.truncated,
+                        self.location_for(self.pos[i][0], self.pos[i][1]),
                     )
                 } else {
                     assemble_fullsim_obs(
@@ -1926,6 +2116,7 @@ impl TickHooks for FullSim {
                         grid20,
                         i,
                         tick,
+                        self.location_for(self.pos[i][0], self.pos[i][1]),
                     )
                 };
                 truncated += trunc;
@@ -2527,7 +2718,16 @@ impl TickHooks for FullSim {
 
     fn cold_aggregate(&mut self) -> (usize, usize) {
         let now = self.world.now_tick();
-        cold_aggregate_from_world(&mut self.world, now)
+        let out = cold_aggregate_from_world(&mut self.world, now);
+        // Stage 5 P1：L7 低频镇维护（每 200 tick，批量，不逐 tick）：
+        // 食物腐烂 + 任务队列压实（墓碑回收，保 id 顺序）。
+        if now as u64 % L7_TICKS == 0 {
+            if let Some(town) = self.town.as_mut() {
+                town.apply_decay(now as u64);
+                town.compact_jobs();
+            }
+        }
+        out
     }
 
     fn save(&mut self) {
@@ -2538,7 +2738,12 @@ impl TickHooks for FullSim {
         // `save_tap.as_mut()` 的字段可变借用之前，否则借用冲突。
         let tick = self.tick();
         if let Some(tap) = self.save_tap.as_mut() {
-            let snap = snapshot_from_world(&mut self.world, tick, tap.world_seed);
+            let mut snap = snapshot_from_world(&mut self.world, tick, tap.world_seed);
+            // Stage 5 P1：接镇时把镇状态挂到快照上（SIM_VERSION 2 的
+            // `WorldSnapshot.town`）；未接镇时快照镇为空，与旧行为一致。
+            if let Some(town) = &self.town {
+                snap.town = town.clone();
+            }
             let rx = tap.saver.request_save(snap, tap.path.clone());
             tap.receipts.push(rx);
         }

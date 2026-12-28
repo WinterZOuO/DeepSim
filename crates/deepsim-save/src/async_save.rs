@@ -141,7 +141,7 @@ mod tests {
         let rx = saver.request_save(snap, path.clone());
         let outcome = wait_outcome_timeout(&rx, Duration::from_secs(30))
             .expect("L8 save worker must finish the benchmark snapshot");
-        assert_eq!(outcome.bytes, 5_243_752, "compressed size (stage-2 value; S0-6 was 5,243,753, see lib.rs test note)");
+        assert_eq!(outcome.bytes, 5_243_817, "compressed size (stage-2 value; S0-6 was 5,243,753, see lib.rs test note; SIM_VERSION 2 adds an empty town, +65 B)");
         assert_eq!(outcome.header.tick, 1_000);
         assert_eq!(outcome.header.world_seed, 42);
         assert!(path.exists());

@@ -9,12 +9,12 @@
 //!
 //! # 沙箱（蓝图 §7.3，研究文档 §2.2–§2.3）
 //! - `Engine::new_raw()` + 仅白名单（`get_trait` / `set_flag` /
-//!   `emit_event` / `has_flag` / `sim_now`）；无文件、无网络、无模块
+//!   `emit_event` / `has_flag` / `sim_now` / `allow_node`）；无文件、无网络、无模块
 //!   （feature `grain` + `no_module`）、无 `eval`、无 wall-clock。
 //! - `set_max_expr_depths(64, 32)`，`max_call_levels = 32`。
 //! - `max_operations` 分档：条件/事件脚本 2,000，任务脚本 10,000。
 //! - Host 函数配额（单次脚本调用）：`get_trait` ≤1,000、
-//!   `set_flag` ≤32、`emit_event` ≤16、Host 调用总数 ≤2,000；
+//!   `set_flag` ≤32、`emit_event` ≤16、`allow_node` ≤64、Host 调用总数 ≤2,000；
 //!   超配额返回错误，**本次调用的命令全部丢弃**，记一次违规。
 //! - 超时**仅**经 `on_progress` 回调检查 `Instant`（研究文档 §2.3 的
 //!   诚实写法：操作数上限与 wall-clock 超时是同一个回调里的两把尺子，
@@ -30,9 +30,12 @@
 //!
 //! # 铁律（蓝图 §7.3 / D-7）
 //! **Rhai 永不直接写 ECS。** 脚本只能调白名单 host 函数；
-//! `set_flag` / `emit_event` 只写命令缓冲（`ScriptCommand`）；
+//! `set_flag` / `emit_event` / `allow_node` 只写命令缓冲（`ScriptCommand`）；
 //! `get_trait` / `has_flag` / `sim_now` 只读。命令缓冲在 tick 边界
-//! 由 Rust（`ScriptRuntime::apply_commands`）统一应用。代码里能
+//! 由 Rust（`ScriptRuntime::apply_commands`）统一应用——其中
+//! `AllowNode` 不由运行时应用（运行时没有镇），由模拟侧在 tick 边界
+//! 取走并经 `TownState::apply_allow_commands` 应用（Stage 5 P1 的
+//! Allow 接口；市长脚本本身是 P5 的事）。代码里能
 //! 看出来：host 函数的唯一写目标就是 `HostState.pending` 与配额计数。
 //!
 //! # 事件与任务（阶段 2：5 事件 + 3 任务）
@@ -78,6 +81,9 @@ pub const QUOTA_GET_TRAIT: u32 = 1_000;
 pub const QUOTA_SET_FLAG: u32 = 32;
 /// `emit_event` 单次调用配额（蓝图 §7.3）。
 pub const QUOTA_EMIT_EVENT: u32 = 16;
+/// `allow_node` 单次调用配额（Stage 5 P1：市长规则打标的 Allow 命令；
+/// 镇只有 85 个节点，64 足够一轮打标，超了就是脚本写错了循环）。
+pub const QUOTA_ALLOW_NODE: u32 = 64;
 /// Host 调用总数单次上限（蓝图 §7.3）。
 pub const QUOTA_TOTAL_HOST_CALLS: u32 = 2_000;
 

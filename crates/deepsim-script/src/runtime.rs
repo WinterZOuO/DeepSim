@@ -66,6 +66,8 @@ pub struct TaskOutcome {
 pub struct AppliedCommands {
     pub flags_set: usize,
     pub events_emitted: usize,
+    /// 延后到模拟侧的 Allow 命令数（运行时不应用，只计数；镇侧应用）。
+    pub allow_nodes_deferred: usize,
 }
 
 /// 运行时累计统计（HUD / profiling 用；不进确定性哈希）。
@@ -160,6 +162,22 @@ fn build_engine(host: &Arc<Mutex<HostState>>, deadline: &Arc<Mutex<Option<Instan
             // 只写命令缓冲；事件总线在 tick 边界才收到（异步）。
             st.pending.push(ScriptCommand::EmitEvent {
                 name: name.to_string(),
+            });
+            Ok(())
+        },
+    );
+    let h = Arc::clone(host);
+    engine.register_fn(
+        "allow_node",
+        move |x: i64, y: i64, z: i64, allowed: bool| -> Result<(), Box<EvalAltResult>> {
+            let mut st = h.lock().unwrap();
+            st.quotas.count_allow_node().map_err(|m| quota_err(&m))?;
+            // 只写命令缓冲；镇侧在 tick 边界才应用（铁律）。
+            st.pending.push(ScriptCommand::AllowNode {
+                x,
+                y,
+                z,
+                allowed,
             });
             Ok(())
         },
@@ -455,7 +473,9 @@ impl ScriptRuntime {
         std::mem::take(&mut self.host.lock().unwrap().pending)
     }
 
-    /// 在 tick 边界应用命令：`SetFlag` 进标志位表，`EmitEvent` 进事件日志。
+    /// 在 tick 边界应用命令：`SetFlag` 进标志位表，`EmitEvent` 进事件日志，
+    /// `AllowNode` 不由运行时应用（运行时没有镇）——只计数，由模拟侧
+    /// 在 tick 边界取走并应用到镇上。
     pub fn apply_commands(&mut self, cmds: &[ScriptCommand]) -> AppliedCommands {
         let mut applied = AppliedCommands::default();
         let mut host = self.host.lock().unwrap();
@@ -468,6 +488,9 @@ impl ScriptRuntime {
                 ScriptCommand::EmitEvent { name } => {
                     self.event_log.push(name.clone());
                     applied.events_emitted += 1;
+                }
+                ScriptCommand::AllowNode { .. } => {
+                    applied.allow_nodes_deferred += 1;
                 }
             }
         }
@@ -707,10 +730,14 @@ mod tests {
         );
         // tick 边界应用：三旗立起，两事件进日志（顺序与缓冲一致）。
         let applied = rt.apply_commands(&cmds);
-        assert_eq!(applied, AppliedCommands {
-            flags_set: 3,
-            events_emitted: 2
-        });
+        assert_eq!(
+            applied,
+            AppliedCommands {
+                flags_set: 3,
+                events_emitted: 2,
+                allow_nodes_deferred: 0,
+            }
+        );
         let flags = rt.flags_snapshot();
         assert_eq!(flags.get("famine"), Some(&true));
         assert_eq!(flags.get("drought"), Some(&true));
@@ -766,6 +793,65 @@ mod tests {
             )
             .unwrap_err();
         assert!(err.contains("quota exceeded"), "got: {err}");
+    }
+
+    #[test]
+    fn allow_node_writes_buffer_and_defers_to_sim() {
+        // Stage 5 P1 的 Allow 接口：脚本调 allow_node 只写命令缓冲，
+        // 运行时不应用（只计数），由模拟侧在 tick 边界应用到镇上。
+        let mut rt = test_runtime();
+        let ok = rt
+            .eval_raw(
+                r#"allow_node(3, 20, 0, false); allow_node(99, 0, 0, true); set_flag("mayor_ran", true); true"#,
+                MAX_OPERATIONS_CONDITION,
+                100,
+            )
+            .unwrap();
+        assert!(ok);
+        let cmds = rt.drain_commands();
+        assert_eq!(
+            cmds,
+            vec![
+                ScriptCommand::AllowNode {
+                    x: 3,
+                    y: 20,
+                    z: 0,
+                    allowed: false
+                },
+                ScriptCommand::AllowNode {
+                    x: 99,
+                    y: 0,
+                    z: 0,
+                    allowed: true
+                },
+                ScriptCommand::SetFlag {
+                    name: "mayor_ran".to_string(),
+                    value: true
+                },
+            ]
+        );
+        // tick 边界应用：旗立起，Allow 命令只计数、不进运行时状态。
+        let applied = rt.apply_commands(&cmds);
+        assert_eq!(applied.flags_set, 1);
+        assert_eq!(applied.events_emitted, 0);
+        assert_eq!(applied.allow_nodes_deferred, 2);
+        assert_eq!(rt.flags_snapshot().get("mayor_ran"), Some(&true));
+        assert!(rt.event_log().is_empty());
+    }
+
+    #[test]
+    fn allow_node_quota_rejects_and_discards_the_call() {
+        let mut rt = test_runtime();
+        // allow_node 65 次 > 64：拒绝，本次调用写进缓冲的 64 条全部丢弃。
+        let err = rt
+            .eval_raw(
+                r#"let i = 0; while i < 65 { allow_node(i, 20, 0, true); i += 1; } true"#,
+                MAX_OPERATIONS_TASK,
+                100,
+            )
+            .unwrap_err();
+        assert!(err.contains("quota exceeded"), "got: {err}");
+        assert!(rt.drain_commands().is_empty(), "rejected call must be discarded");
     }
 
     #[test]

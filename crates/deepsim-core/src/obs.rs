@@ -126,6 +126,37 @@ pub fn job_name(profession: u8) -> &'static str {
     JOB_NAMES[profession.min(JOB_MAX) as usize]
 }
 
+// ---------------------------------------------------------------------------
+// GM（Going Medieval）职业清单 → DeepSim 职业 id 的映射（Stage 5 P1 核实）
+// ---------------------------------------------------------------------------
+
+/// GM 殖民地角色 → DeepSim 职业 id（`job::` 常量）。
+///
+/// P1 核实结论（对照 GM 报告 §7 的阶段一殖民地配比：厨师 1、农民 2、
+/// 建筑工 1–2、矿工 1、工匠 1、搬运工 1–2、研究员 1）：
+/// - 厨师→9 廚師、農民→1 農夫、礦工→4 礦工、工匠→15 工匠、研究員→14 學者；
+/// - **建筑工与搬运工没有职业 id**：它们是角色（role），不是职业——
+///   建筑工按手艺分属 7 木匠 / 15 工匠，搬运工是任务槽角色（Syx §3.2
+///   口径：由任意职业经任务队列承担），故映射返回空切片；
+/// - 其余 id（2 漁夫、3 獵人、5 牧民、6 伐木工、8 鐵匠、10 商人、
+///   11 醫生、12 教師、13 士兵）在 GM/Syx 里都有对应角色，此处不逐一
+///   列出——本函数只覆盖 GM 报告点名的 7 个角色。
+/// - 本映射**只验证、不改名、不改 id**：`JOB_NAMES` 仍是 Stage 3 的
+///   暂定冻结，待方向 4 最终确认。
+pub fn gm_role_professions(role: &str) -> &'static [u8] {
+    match role {
+        "廚師" => &[job::COOK],
+        "農民" => &[job::FARMER],
+        "礦工" => &[job::MINER],
+        "工匠" => &[job::ARTISAN],
+        "研究員" => &[job::SCHOLAR],
+        // 角色而非职业：建筑工按手艺分属木匠/工匠；搬运工是任务槽角色。
+        "建築工" => &[job::CARPENTER, job::ARTISAN],
+        "搬運工" => &[],
+        _ => &[],
+    }
+}
+
 /// 动作 id（蓝图 §4.3 16 动作合法条件表，顺序即表序）。
 pub mod action {
     pub const IDLE: u8 = 0;
@@ -578,6 +609,30 @@ mod tests {
         assert_eq!(job_name(16), "工匠");
         // 命名不改编码：职业 id 仍按 (id/16, (id%4)/4) 拆 2 维。
         assert_eq!(profession_dims(10), [10.0 / 16.0, 2.0 / 4.0]);
+    }
+
+    #[test]
+    fn gm_role_mapping_verified_in_p1_names_and_ids_unchanged() {
+        // P1 只核实映射，不改名、不改 id：冻结测试的断言仍须全过（上一个测试）。
+        assert_eq!(gm_role_professions("廚師"), &[job::COOK]);
+        assert_eq!(gm_role_professions("農民"), &[job::FARMER]);
+        assert_eq!(gm_role_professions("礦工"), &[job::MINER]);
+        assert_eq!(gm_role_professions("工匠"), &[job::ARTISAN]);
+        assert_eq!(gm_role_professions("研究員"), &[job::SCHOLAR]);
+        // 角色而非职业：建筑工按手艺分属木匠/工匠；搬运工无职业 id。
+        assert_eq!(
+            gm_role_professions("建築工"),
+            &[job::CARPENTER, job::ARTISAN]
+        );
+        assert_eq!(gm_role_professions("搬運工"), &[] as &[u8]);
+        assert_eq!(gm_role_professions("不存在的角色"), &[] as &[u8]);
+        // 映射出的 id 都在 1–15 内，且对应名字与 JOB_NAMES 一致。
+        for role in ["廚師", "農民", "礦工", "工匠", "研究員", "建築工"] {
+            for &id in gm_role_professions(role) {
+                assert!((1..=15).contains(&id), "{role} 映射出非法 id {id}");
+                assert_eq!(job_name(id), JOB_NAMES[id as usize]);
+            }
+        }
     }
 
     #[test]

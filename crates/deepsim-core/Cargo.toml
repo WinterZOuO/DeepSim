@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 description = "DeepSim 模拟核心：SimWorld trait、SimRng、定点数（阶段 1 骨架）"
 
+[dependencies]
+# P1 地基：TownState 进 WorldSnapshot 序列化（bincode-next derive 特性；
+# 已在主 Cargo.lock 中，只改依赖边，不拉新包版本）。
+bincode-next = { workspace = true, features = ["derive"] }
+
 [dev-dependencies]
 criterion.workspace = true
 
