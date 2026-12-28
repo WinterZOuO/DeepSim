@@ -193,6 +193,8 @@ fn town_mix_hash_matches_harness_fnv_loop() {
             fnv_mix(&mut h2, town.counts[z][k] as u64);
             fnv_mix(&mut h2, town.reserved[z][k] as u64);
         }
+        // P0-1 修复：腐烂余数结转进哈希（与 `TownState::mix_hash` 同位置）。
+        fnv_mix(&mut h2, town.decay_remainder[z] as u64);
     }
     for i in 0..TOWN_TILES {
         let packed = town.node_kind[i] as u64
@@ -381,8 +383,16 @@ fn blueprint_cancel_refunds_reserve() {
 #[test]
 fn decay_runs_in_l7_and_food_falls_in_summer() {
     // 实体放在镇外（200, 200）m，杜绝采集干扰；存食物 1,000，
-    // 跑 26,000 tick（夏季 L7 步在 25,000/25,200/…/26,000）：
-    // 食物须减少（夏季 2‰、室内减半 → 每步 1‰），但减少有限。
+    // 跑 26,000 tick：L7 步在 now=0,200,…,25,800（26,000 次迭代见
+    // now=0..25,999，故 26,000 不在内）；其中春季步 125 次（有顶
+    // 费率 0‰，不腐）、夏季步 5 次（25,000/25,200/25,400/25,600/
+    // 25,800，有顶 1‰）。P0-1 余数结转的手工计算（有顶区，基数递减）：
+    // 步1 1000×1+0=1000 → loss 1、余数 0，食物 999；
+    // 步2 999×1+0=999 → loss 0、余数 999；
+    // 步3 999+999=1998 → loss 1、余数 998，食物 998；
+    // 步4 998+998=1996 → loss 1、余数 996，食物 997；
+    // 步5 997+996=1993 → loss 1、余数 993，食物 996。
+    // 共 loss 4，食物 1000→996（旧截断口径只腐 1，食物 999）。
     let mut sim = FullSim::new(10, ROOT, 1);
     sim.attach_town(42);
     for p in sim.pos.iter_mut() {
@@ -395,8 +405,9 @@ fn decay_runs_in_l7_and_food_falls_in_summer() {
     let food = town.total(KIND_FOOD);
     println!("decay: food={food} decayed_total={}", town.stats.decayed);
     assert_eq!(town.stats.harvests, 0, "no harvest may happen off-town");
-    assert!(food < 1_000, "summer decay must reduce food: got {food}");
-    assert!(food >= 985, "decay must stay bounded: got {food}");
+    assert_eq!(food, 996, "remainder carryover must decay 4 in 5 summer steps");
+    assert_eq!(town.stats.decayed, 4);
+    assert_eq!(town.decay_remainder[0], 993);
 }
 
 #[test]

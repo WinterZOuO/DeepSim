@@ -578,6 +578,11 @@ pub struct TownState {
     pub next_job_id: u32,
     pub research_points: u32,
     pub stats: TownStats,
+    /// 腐烂余数结转（P0-1 修复，2026-12-28 重修）：每区一个 u16，取值 0..999。
+    /// `apply_decay` 的分子 = amount*rate + 余数，loss = 分子/1000，
+    /// 余数 = 分子%1000；全整数运算，区顺序固定（区下标升序），D2 安全。
+    /// 进序列化 + 哈希 + diff（DSP-1.7）；默认 0（空镇/创世镇均为 0）。
+    pub decay_remainder: [u16; MAX_ZONES],
 }
 
 impl Default for TownState {
@@ -602,6 +607,7 @@ impl Default for TownState {
             next_job_id: 0,
             research_points: 0,
             stats: TownStats::default(),
+            decay_remainder: [0; MAX_ZONES],
         }
     }
 }
@@ -652,6 +658,10 @@ impl<C> Decode<C> for TownState {
         let next_job_id = u32::decode(decoder)?;
         let research_points = u32::decode(decoder)?;
         let stats = TownStats::decode(decoder)?;
+        let mut decay_remainder = [0u16; MAX_ZONES];
+        for v in decay_remainder.iter_mut() {
+            *v = u16::decode(decoder)?;
+        }
         Ok(Self {
             seed,
             founded_tick,
@@ -670,6 +680,7 @@ impl<C> Decode<C> for TownState {
             next_job_id,
             research_points,
             stats,
+            decay_remainder,
         })
     }
 }
@@ -836,7 +847,11 @@ impl TownState {
     }
 
     /// 批量腐烂（L7 步，每 200 tick 调一次；P1 只腐食物）。
-    /// 每个区按季节千分比扣食物（u64 中间值，截断除法，确定性）；
+    /// 每个区按季节千分比扣食物；**余数结转（P0-1 修复）**：分子 =
+    /// amount*rate + 上次余数，loss = 分子/1000，余数 = 分子%1000
+    /// （余数恒 <1000，故 u16 足够）。全整数运算，区顺序固定（区下标
+    /// 升序），D2 安全；无 f32 状态。loss 以 amount 为上限钳制（按
+    /// rate ≤ 2 的算术，loss ≤ amount 恒成立，钳制只是防御）。
     /// 腐烂量计入 `stats.decayed`。
     pub fn apply_decay(&mut self, tick: u64) {
         let season = season_of_tick(tick);
@@ -846,7 +861,9 @@ impl TownState {
                 continue;
             }
             let amount = self.counts[z][KIND_FOOD];
-            let loss = (amount as u64 * rate as u64 / 1000) as u32;
+            let numer = amount as u64 * rate as u64 + self.decay_remainder[z] as u64;
+            let loss = ((numer / 1000) as u32).min(amount);
+            self.decay_remainder[z] = (numer % 1000) as u16;
             self.counts[z][KIND_FOOD] -= loss;
             self.stats.decayed = self.stats.decayed.saturating_add(loss as u64);
         }
@@ -1261,6 +1278,8 @@ impl TownState {
                 fnv_mix(h, self.counts[z][k] as u64);
                 fnv_mix(h, self.reserved[z][k] as u64);
             }
+            // P0-1 修复：腐烂余数结转进哈希（与 counts 同一区循环内）。
+            fnv_mix(h, self.decay_remainder[z] as u64);
         }
         for i in 0..TOWN_TILES {
             let packed = self.node_kind[i] as u64
@@ -1324,6 +1343,12 @@ pub enum TownDiff {
         before: u32,
         after: u32,
     },
+    /// 腐烂余数结转（P0-1 修复）：每区 0..999 的小数余数。
+    DecayRemainder {
+        zone: u8,
+        before: u16,
+        after: u16,
+    },
     NodeChanged {
         tile: TownTile,
         before_yield: u16,
@@ -1373,6 +1398,13 @@ impl TownState {
                         after: other.reserved[z][k],
                     });
                 }
+            }
+            if self.decay_remainder[z] != other.decay_remainder[z] {
+                out.push(TownDiff::DecayRemainder {
+                    zone: z as u8,
+                    before: self.decay_remainder[z],
+                    after: other.decay_remainder[z],
+                });
             }
         }
         for i in 0..TOWN_TILES {
@@ -1718,13 +1750,18 @@ mod tests {
         assert_eq!(town.counts[1][KIND_FOOD], 9_990);
         // 夏（tick 25_000）：有顶 2‰/2=1‰，无顶 2‰。
         // 注意无顶区的基数已是 9,990：9,990×2/1000 = 19（截断），不是 20。
+        // P0-1 余数结转：无顶区分子 19,980 → loss 19、余数 980；有顶区
+        // 分子 10,000 → loss 10、余数 0。loss 与旧口径一致，余数新增。
         town.apply_decay(25_000);
         assert_eq!(town.counts[0][KIND_FOOD], 9_990);
         assert_eq!(town.counts[1][KIND_FOOD], 9_971);
-        // 冬（tick 75_000）：0‰，两区都不变。
+        assert_eq!(town.decay_remainder[0], 0);
+        assert_eq!(town.decay_remainder[1], 980);
+        // 冬（tick 75_000）：0‰，两区都不变，余数也不变。
         town.apply_decay(75_000);
         assert_eq!(town.counts[0][KIND_FOOD], 9_990);
         assert_eq!(town.counts[1][KIND_FOOD], 9_971);
+        assert_eq!(town.decay_remainder[1], 980);
         assert_eq!(town.stats.decayed, 10 + 10 + 19);
         assert_eq!(season_of_tick(0), 0);
         assert_eq!(season_of_tick(24_999), 0);
@@ -1732,6 +1769,85 @@ mod tests {
         assert_eq!(season_of_tick(50_000), 2);
         assert_eq!(season_of_tick(75_000), 3);
         assert_eq!(season_of_tick(100_000), 0);
+    }
+
+    #[test]
+    fn decay_small_stock_carries_remainder_across_l7_steps() {
+        // P0-1 修复：小库存（<1,000）以前每 L7 步恒腐 0；余数结转后，
+        // 分子 = amount*rate + 余数，loss = 分子/1000，余数 = 分子%1000。
+        // 手工计算（每区独立；季节由 tick 定：0=春，25_000=夏）：
+        // - 有顶 100、夏（1‰）：每步 +100；9 步后余数 900、loss 0；
+        //   第 10 步分子 1000 → loss 1、余数 0，食物 100→99。
+        // - 无顶 100、夏（2‰）：每步 +200；4 步后余数 800、loss 0；
+        //   第 5 步分子 1000 → loss 1、余数 0，食物 100→99。
+        // - 无顶 100、春（1‰）：10 步后 loss 1、余数 0，食物 100→99。
+        // - 无顶 400、夏（2‰）：余数随基数递减而变（loss 会扣减基数）：
+        //   步1 400×2+0=800 → loss 0、余数 800；步2 400×2+800=1600 →
+        //   loss 1、余数 600，食物 399；步3 399×2+600=1398 → loss 1、
+        //   余数 398，食物 398；步4 398×2+398=1194 → loss 1、余数 194，
+        //   食物 397；步5 397×2+194=988 → loss 0、余数 988。5 步共
+        //   loss 3，食物 400→397，余数 988。
+        // - 有顶 100、春（0‰，费率表本义：室内春秋季不腐烂）：10 步后
+        //   loss 0、余数 0——这是费率 0，不是截断；P1 费率表不动。
+        let mut town = TownState::genesis(1, 0);
+        town.counts[0][KIND_FOOD] = 100;
+        for _ in 0..9 {
+            town.apply_decay(25_000);
+        }
+        assert_eq!(town.counts[0][KIND_FOOD], 100);
+        assert_eq!(town.decay_remainder[0], 900);
+        assert_eq!(town.stats.decayed, 0);
+        let before = town.clone();
+        town.apply_decay(25_000);
+        assert_eq!(town.counts[0][KIND_FOOD], 99);
+        assert_eq!(town.decay_remainder[0], 0);
+        assert_eq!(town.stats.decayed, 1);
+        assert!(before.diff(&town).iter().any(|d| matches!(
+            d,
+            TownDiff::DecayRemainder {
+                zone: 0,
+                before: 900,
+                after: 0
+            }
+        )));
+
+        let mut town = TownState::genesis(1, 0);
+        town.counts[1][KIND_FOOD] = 100;
+        for _ in 0..4 {
+            town.apply_decay(25_000);
+        }
+        assert_eq!(town.counts[1][KIND_FOOD], 100);
+        assert_eq!(town.decay_remainder[1], 800);
+        town.apply_decay(25_000);
+        assert_eq!(town.counts[1][KIND_FOOD], 99);
+        assert_eq!(town.decay_remainder[1], 0);
+
+        let mut town = TownState::genesis(1, 0);
+        town.counts[1][KIND_FOOD] = 100;
+        for _ in 0..10 {
+            town.apply_decay(0);
+        }
+        assert_eq!(town.counts[1][KIND_FOOD], 99);
+        assert_eq!(town.decay_remainder[1], 0);
+        assert_eq!(town.stats.decayed, 1);
+
+        let mut town = TownState::genesis(1, 0);
+        town.counts[1][KIND_FOOD] = 400;
+        for _ in 0..5 {
+            town.apply_decay(25_000);
+        }
+        assert_eq!(town.counts[1][KIND_FOOD], 397);
+        assert_eq!(town.decay_remainder[1], 988);
+        assert_eq!(town.stats.decayed, 3);
+
+        let mut town = TownState::genesis(1, 0);
+        town.counts[0][KIND_FOOD] = 100;
+        for _ in 0..10 {
+            town.apply_decay(0);
+        }
+        assert_eq!(town.counts[0][KIND_FOOD], 100);
+        assert_eq!(town.decay_remainder[0], 0);
+        assert_eq!(town.stats.decayed, 0);
     }
 
     #[test]

@@ -17,7 +17,9 @@
 //! SIM_VERSION 2（Stage 5 P1）：`WorldSnapshot` 末尾加 `town: TownState`
 //! （城镇库存/节点/蓝图/任务，约 77 KB 未压缩）；v1 文件由
 //! `load_snapshot` 经 `WorldSnapshotV1` 迁移（镇 = 空镇），
-//! 旧存档仍可读（蓝图 §3.6 minor 变更口径）。
+//! 旧存档仍可读（蓝图 §3.6 minor 变更口径）。P0-1 重修在 `TownState`
+//! 末尾追加腐烂余数 `[u16; 4]`（+8 B），SIM_VERSION 保持 2（v2 未
+//! 发布、无已持久化的 v2 快照，见 `SIM_VERSION` 旁的注释与重修报告）。
 //!
 //! 验收（蓝图 §3.6）：基准场景压缩后 ≤8 MB，最坏场景压缩后 ≤12 MB；
 //! 保存 <200 ms，加载 <100 ms（各实测一次，不许只用估算）。
@@ -37,6 +39,17 @@ use deepsim_sim::{AiState, ColdRow, Needs, PathRef, Pos, TaskRef, TraitPack, Vel
 /// SIM_VERSION 2（Stage 5 P1）：`WorldSnapshot` 末尾加 `town` 字段
 /// （新增哈希字段，按蓝图 §3.5 递增并重定基线；见
 /// `STAGE5-P1-FOUNDATION-IMPLEMENTATION.md` §SIM_VERSION）。
+///
+/// P0-1 重修（2026-12-28）：`TownState` 末尾追加 `decay_remainder:
+/// [u16; 4]`（+8 B 未压缩），**SIM_VERSION 保持 2，不升版**，理由：
+/// v2 从未发布——GitHub main 仍为 6b5d3b5（v1 时代），全工作区唯一的
+/// .dsim 文件是 v1 fixture（`stage0/s06-fixture/.../fixture-v1.dsim`），
+/// 不存在任何已持久化的 v2 快照；v1→v2 迁移覆盖野外全部既有文件，
+/// 不受影响。升到 3 须为一个从未离开过测试的格式版本复制整套
+/// `TownStateV2`/`WorldSnapshotV2` 迁移代码，与蓝图 §3.6“只保留
+/// N−1 个 major 的迁移代码”的原则相悖。回归保护由重定的 pin 承担：
+/// payload_len 9,242,740 → 9,242,748，两 CRC 重定（见
+/// `STAGE5-P1-FOUNDATION-REWORK.md` §SIM_VERSION）。
 pub const SIM_VERSION: u32 = 2;
 pub const FORMAT_VERSION: u16 = 1;
 pub const HEADER_LEN: u16 = 52;
@@ -889,8 +902,8 @@ mod tests {
         let bytes = save_snapshot(&snap).unwrap();
         assert_eq!(bytes.len(), 5_243_817, "compressed size (stage-2 value)");
         let (header, back) = load_snapshot(&bytes).unwrap();
-        assert_eq!(header.payload_len, 9_242_740);
-        assert_eq!(header.payload_crc, 0x56d08f956c7b90c3);
+        assert_eq!(header.payload_len, 9_242_748);
+        assert_eq!(header.payload_crc, 0x0a2e256243f1d520);
         assert_eq!(back, snap);
     }
 
@@ -922,12 +935,14 @@ mod tests {
         // 英雄权重在两种顺序下逐字节相同），也不是生成器差异（其余字段同一
         // 生成器、同一 RNG 流分工、同一 seed）。
         // SIM_VERSION 2（Stage 5 P1）：快照末尾多了默认空镇（+72,604 B
-        // 未压缩、+65 B 压缩后），故两个顺序的**绝对值**都变了，但
-        // **差值**不变——本测试改钉差值（R-8 的取证故事），绝对值由
-        // `benchmark_snapshot_size_matches_s06_fixture` 另行钉住：
-        // - 未压缩 payload 长度两顺序相等（9,242,740 B）；
+        // 未压缩、+65 B 压缩后），P0-1 重修又加了镇腐烂余数
+        // `[u16; 4]`（+8 B 未压缩、压缩后 +0 B——8 个零字节接在末尾
+        // 的零值段上，只延长了已有的零值游程），故两个顺序的**绝对值**
+        // 都变了，但 **差值**不变——本测试改钉差值（R-8 的取证故事），
+        // 绝对值由 `benchmark_snapshot_size_matches_s06_fixture` 另行钉住：
+        // - 未压缩 payload 长度两顺序相等（9,242,748 B）；
         // - 压缩后 S0-6 顺序比阶段 2 顺序恰好长 1 B（5,243,818 vs 5,243,817）；
-        // - 两 CRC 各钉一个新值（镇字段加入后的重定基线）。
+        // - 两 CRC 各钉一个新值（镇字段加入后的重定基线，P0-1 重修后重定）。
         let (stage2_len, stage2_payload_len, stage2_crc) =
             save_load_stats(benchmark_snapshot());
         let mut snap = benchmark_snapshot();
@@ -936,12 +951,12 @@ mod tests {
         snap.rng_states = [states[0], states[1], states[2], states[3], states[5], social];
         let (s06_len, s06_payload_len, s06_crc) = save_load_stats(snap);
         assert_eq!(s06_payload_len, stage2_payload_len);
-        assert_eq!(s06_payload_len, 9_242_740);
+        assert_eq!(s06_payload_len, 9_242_748);
         assert_eq!(s06_len, stage2_len + 1, "S0-6 order is exactly 1 B longer");
         assert_eq!(s06_len, 5_243_818, "S0-6 order compressed size");
         assert_eq!(stage2_len, 5_243_817, "stage-2 order compressed size");
-        assert_eq!(stage2_crc, 0x56d08f956c7b90c3);
-        assert_eq!(s06_crc, 0x08847d7db7f2c102);
+        assert_eq!(stage2_crc, 0x0a2e256243f1d520);
+        assert_eq!(s06_crc, 0x44d63cb8caa4f92a);
     }
 
     #[test]
