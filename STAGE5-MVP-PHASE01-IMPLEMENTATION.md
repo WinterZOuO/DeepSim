@@ -3,7 +3,7 @@
 - 日期：2026-12-28；批准：用户同日批准“先做录像回放”
 - 设计稿：`STAGE5-MVP-WEB-DESIGN.md`（第 6 节分期表、第 8 节三项验证）
 - 状态：**第 0 期 + 第 1 期完成，公网已上线**；第 2 期（实时后端）未开始
-- 本地提交：`a3bc90b`（stage4 master，10 个文件，+1,771 行；未推 GitHub——push token 已过期，推的事由主代理走新 token 流程）
+- 本地提交：`9fe2632`（stage4 master，10 个文件，+1,771 行；本提交未推 GitHub——待评审通过后再推；此前 stage-5 四批提交已由主代理用新 token DeepSim-push-2 推到 main `2bde3b6`）
 
 ## 公网 URL
 

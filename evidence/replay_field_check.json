@@ -12,7 +12,7 @@
     "cold_synced": 500,
     "culled": 0,
     "dirty": 5000,
-    "extract_us": 299,
+    "extract_us": 206,
     "lod": [
       0,
       5500,
@@ -328,7 +328,7 @@
     "physics_n": 9500,
     "social_pairs": 100,
     "tick": 0,
-    "wall_us": 16458
+    "wall_us": 12285
   },
   "world_seed": 20261214
 }

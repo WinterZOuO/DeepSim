@@ -70,9 +70,11 @@ const TICKS: u64 = 200;
 const FRAME_EVERY: u64 = 5;
 /// Recorder format version (bump on any payload layout change).
 const FORMAT_VERSION: u32 = 1;
-/// Commit this recorder was written against (informational; the binary
-/// is built from the local tree, so the true provenance is the git HEAD).
-const RECORDER_COMMIT: &str = "2bde3b6";
+/// Commit provenance, informational (the binary is built from the local
+/// tree, so the true provenance is the git HEAD). Two commits because the
+/// engine and the demo were landed separately: engine `2bde3b6`
+/// (stage-5 H-5–H-9 rulings), demo `9fe2632` (this phase 0+1 delivery).
+const RECORDER_COMMIT: &str = "引擎 2bde3b6 · demo 9fe2632";
 
 /// demo 的脚本 scope（与 10k demo `main.rs` 同款）：
 /// 食物 15,000（< 2×人口 → 饥荒事件触发）、水 8,000（< 人口 → 干旱事件
@@ -261,10 +263,9 @@ fn run_recording() -> Recording {
             .collect();
         total_events_fired += fired.len();
         pending_events.extend(fired);
-        let mut completed: Vec<&str> = Vec::new();
         if tick % 10 == 0 {
             let task_outcomes = scripts.eval_tasks(&scope);
-            completed = task_outcomes
+            let completed: Vec<&str> = task_outcomes
                 .iter()
                 .filter(|o| o.completed)
                 .map(|o| o.id)

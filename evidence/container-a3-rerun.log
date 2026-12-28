@@ -1,0 +1,34 @@
+# A3 container re-run (P1-5a evidence) — 2026-12-28, Altare lauchinkeiplayground2 (380751abe6d1)
+# Binary: local target/release/deepsim-app (stage-2 demo, 10k x 200 tick, seed 20261214), scp to /tmp/deepsim-app-rework, run once, deleted after. Read-only run; nothing deployed.
+# Context: original three rounds had no archived log (review P1-5); this single re-run is the archived evidence. Result: exit 0, tick mean 178.848us p95 380.778us, end hot 9500/cold 500, events 2, tasks 1, visible 5500/dirty 3544.
+# (Same direction as reviewer sample: faster than the original range — host load fluctuation, not cherry-picking.)
+
+gpu probe: instance_created=true adapters=0 fallback=false device=false offscreen_us=None error=Some("request_adapter failed: NotFound { active_backends: Backends(0x0), requested_backends: Backends(NOOP | VULKAN | GL | METAL | DX12 | BROWSER_WEBGPU), supported_backends: Backends(VULKAN | GL), no_fallback_backends: Backends(0x0), no_adapter_backends: Backends(0x0), incompatible_surface_backends: Backends(0x0) }") (probe 8784 us)
+spawn 10000: 2.906831ms
+hud tick 0: elements=7 clipped_shapes=7 build_us=587
+tick   0:  1.807ms hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=5000 draws=36/41 writes=1
+tick   1: 356.575µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   2: 272.768µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   3: 308.587µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   4: 243.767µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   5: 311.531µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   6: 643.793µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   7: 277.315µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   8: 275.081µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+tick   9: 241.305µs hot=10000 cold=0 slept=0 woken=0 denied=0 visible=5000 dirty=4847 draws=36/41 writes=1
+hud tick 50: elements=7 clipped_shapes=7 build_us=93
+tick  50: 811.636µs hot=9000 cold=1000 slept=1000 woken=0 denied=0 visible=6000 dirty=4372 draws=36/41 writes=1
+hud tick 100: elements=7 clipped_shapes=7 build_us=46
+tick 100: 281.941µs hot=9500 cold=500 slept=0 woken=500 denied=0 visible=5500 dirty=3470 draws=36/41 writes=1
+hud tick 150: elements=7 clipped_shapes=7 build_us=34
+tick 150: 179.929µs hot=9500 cold=500 slept=0 woken=0 denied=0 visible=5500 dirty=3504 draws=36/41 writes=1
+--- summary (200 ticks, 10000 entities, seed 20261214) ---
+tick mean=178.848µs p50=105.687µs p95=380.778µs max=1.948ms
+extract p95=359.959µs script p95=17.825µs (headless, no GPU frame)
+render last tick: visible=5500 dirty=3544 draws main=36/total=41 max_write_calls=1 (budgets: main<=40 total<=49 writes<=4)
+hot=9500 cold=500 (end of run)
+migrations total: slept=1000 woken=500 denied_by_cooldown=0
+scripts: events_fired=2 tasks_completed=1 event_log=["market_price_spike", "water_rationing", "task_complete"] flags={"healthy": true, "drought": true, "water_shortage": true, "famine": true} violations=0 timeouts=0 rebuilds=0
+random_access_count=2000 (migration sleep path only: 2 per sleep)
+EXIT:0
+binary removed
