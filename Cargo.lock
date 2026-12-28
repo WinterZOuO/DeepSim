@@ -2856,6 +2856,7 @@ dependencies = [
 name = "deepsim-app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "criterion",
  "deepsim-core",
  "deepsim-nn",
@@ -2865,6 +2866,7 @@ dependencies = [
  "deepsim-sim",
  "egui",
  "hecs",
+ "serde_json",
 ]
 
 [[package]]

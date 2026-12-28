@@ -16,6 +16,10 @@ hecs.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+# Phase-1 replay recorder (stage 5, 2026-12-28): JSON + base64 for the
+# replay file. Exact versions already in Cargo.lock (offline build).
+base64 = "=0.22.1"
+serde_json = "=1.0.157"
 # 模块 3：全系统双跑 / L8 测试用（集成测试 dev 依赖，不进 app 二进制）。
 deepsim-save = { path = "../deepsim-save" }
 # 阶段 3 模块 3：做梦调度器接线（FullSim 的 hero transition 记录与

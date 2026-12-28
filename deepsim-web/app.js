@@ -1,0 +1,463 @@
+'use strict';
+/* DeepSim 小镇 · 录像回放前端（第 1 期：纯静态，无 WebSocket）。
+ * 数据：replay/replay_10k_seed20261214.json（见 record_replay.rs）。
+ * 帧 payload（base64，小端）：x f32×N，y f32×N，state u8×N，
+ * needs u8×4N（0–100），hot bitset ceil(N/8) 字节。
+ * kind = 实体 id % 12；物种与性格 P[8] 在 header 的静态数组里。
+ * 渲染：WebGL2 gl.POINTS 单次 draw（位置/颜色/大小三个属性）；
+ * 无 WebGL2 时降级为 Canvas 2D fillRect。模拟 20 TPS，帧每 5 tick，
+ * 浏览器靠线性插值画 60 FPS。
+ */
+const REPLAY_URL = 'replay/replay_10k_seed20261214.json';
+const STATE_NAMES = ['Idle', 'Walking', 'Working', 'Sleeping', 'Eating', 'Talking', 'Fleeing', 'Fighting'];
+const STATE_COLORS = [
+  [0.55, 0.60, 0.65], [0.30, 0.64, 1.00], [0.18, 0.80, 0.44], [0.61, 0.35, 0.71],
+  [0.95, 0.55, 0.13], [0.13, 0.73, 0.74], [0.91, 0.30, 0.24], [0.55, 0.10, 0.10],
+];
+const SPECIES_COLORS = [
+  [0.91, 0.30, 0.24], [0.20, 0.60, 0.86], [0.18, 0.80, 0.44], [0.95, 0.76, 0.06],
+  [0.61, 0.35, 0.71], [0.10, 0.73, 0.61], [0.90, 0.45, 0.13], [0.93, 0.94, 0.95],
+];
+const NEED_NAMES = ['饥饿', '口渴', '精力', '心情'];
+
+let replay = null, frames = [], N = 0;
+let species = null, traitsP = null;
+let playing = true, speed = 1, framePos = 0;
+let colorMode = 'species';
+let selected = -1, followHero = -1;
+let view = { cx: 128, cy: 20, scale: 2 };
+let lastFrameIdx = -1;
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('map');
+
+function b64ToBytes(s) {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function decodeFrame(f) {
+  const raw = b64ToBytes(f.data);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const x = new Float32Array(N), y = new Float32Array(N);
+  for (let i = 0; i < N; i++) x[i] = dv.getFloat32(i * 4, true);
+  for (let i = 0; i < N; i++) y[i] = dv.getFloat32((N + i) * 4, true);
+  const state = new Uint8Array(raw.buffer, raw.byteOffset + 8 * N, N);
+  const needs = new Uint8Array(raw.buffer, raw.byteOffset + 9 * N, 4 * N);
+  const hot = new Uint8Array(raw.buffer, raw.byteOffset + 13 * N, Math.ceil(N / 8));
+  return { tick: f.tick, hash: f.hash, hud: f.hud, events: f.events, tasks: f.tasks,
+           x, y, state: state.slice(), needs: needs.slice(), hot: hot.slice() };
+}
+
+async function loadReplay() {
+  const res = await fetch(REPLAY_URL);
+  if (!res.ok) throw new Error('录像加载失败：HTTP ' + res.status);
+  replay = await res.json();
+  if (replay.format_version !== 1) throw new Error('录像格式版本不支持：' + replay.format_version);
+  N = replay.entities;
+  species = b64ToBytes(replay.species.per_slot_b64);
+  traitsP = b64ToBytes(replay.traits_p_b64);
+  frames = replay.frames.map(decodeFrame);
+  $('scrub').max = String(frames.length - 1);
+  $('footHash').textContent = '终点哈希 ' + replay.end_hash + '（引擎自算，两次运行一致）';
+  fitView();
+}
+
+function fitView() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  view.scale = Math.min(w / 300, h / 90);
+  view.cx = 128; view.cy = 20;
+}
+function worldToScreen(x, y) {
+  return [(x - view.cx) * view.scale + canvas.clientWidth / 2,
+          (y - view.cy) * view.scale + canvas.clientHeight / 2];
+}
+
+/* ---------- WebGL2 ---------- */
+let gl = null, uRes = null, bufPos = null, bufCol = null, bufSize = null;
+let posArr = null, colArr = null, sizeArr = null;
+function initGL() {
+  gl = canvas.getContext('webgl2');
+  if (!gl) return false;
+  const vs = `#version 300 es
+    in vec2 a_pos; in vec3 a_color; in float a_size;
+    uniform vec2 u_res;
+    out vec3 v_color;
+    void main() {
+      gl_Position = vec4(a_pos.x / u_res.x * 2.0 - 1.0, 1.0 - a_pos.y / u_res.y * 2.0, 0.0, 1.0);
+      gl_PointSize = a_size;
+      v_color = a_color;
+    }`;
+  const fs = `#version 300 es
+    precision mediump float;
+    in vec3 v_color;
+    out vec4 outColor;
+    void main() { outColor = vec4(v_color, 1.0); }`;
+  const sh = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  uRes = gl.getUniformLocation(prog, 'u_res');
+  bufPos = gl.createBuffer(); bufCol = gl.createBuffer(); bufSize = gl.createBuffer();
+  const bind = (buf, loc, size, arr) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  posArr = new Float32Array(N * 2); colArr = new Float32Array(N * 3); sizeArr = new Float32Array(N);
+  bind(bufPos, gl.getAttribLocation(prog, 'a_pos'), 2, posArr);
+  bind(bufCol, gl.getAttribLocation(prog, 'a_color'), 3, colArr);
+  bind(bufSize, gl.getAttribLocation(prog, 'a_size'), 1, sizeArr);
+  gl.disable(gl.DEPTH_TEST);
+  return true;
+}
+
+function entityColor(i, f, alpha) {
+  if (colorMode === 'heroes') {
+    if (i < 8) return [1.0, 0.83, 0.29];
+    return [0.16, 0.18, 0.22];
+  }
+  if (colorMode === 'needs') {
+    const h = f.needs[i * 4] / 100; // 饥饿值越高越饱；越饿越红
+    return [1.0 - h * 0.7, 0.25 + h * 0.6, 0.25];
+  }
+  if (colorMode === 'state') return STATE_COLORS[f.state[i] % 8];
+  return SPECIES_COLORS[species[i] % 8];
+}
+
+function renderGL(f0, f1, alpha) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.clearColor(0.04, 0.055, 0.075, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const agg = view.scale < 1.2; // 缩得远：画 8×8 区域聚合
+  if (!agg) {
+    const dot = Math.max(2, Math.min(7, view.scale * 1.6)) * dpr;
+    for (let i = 0; i < N; i++) {
+      const x = f0.x[i] + (f1.x[i] - f0.x[i]) * alpha;
+      const y = f0.y[i] + (f1.y[i] - f0.y[i]) * alpha;
+      const s = worldToScreen(x, y);
+      posArr[i * 2] = s[0] * dpr; posArr[i * 2 + 1] = s[1] * dpr;
+      const c = entityColor(i, f0, alpha);
+      colArr[i * 3] = c[0]; colArr[i * 3 + 1] = c[1]; colArr[i * 3 + 2] = c[2];
+      sizeArr[i] = (i === selected || i < 8 && colorMode === 'heroes') ? dot * 2.2 : dot;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posArr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufCol);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, colArr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufSize);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, sizeArr);
+    gl.drawArrays(gl.POINTS, 0, N);
+  } else {
+    // 8×8 区域聚合：计数 + 主导物种 + 平均饥饿
+    const cells = [];
+    for (let cy = 0; cy < 8; cy++) for (let cx = 0; cx < 8; cx++) {
+      cells.push({ cx, cy, n: 0, sp: new Array(8).fill(0), hunger: 0 });
+    }
+    for (let i = 0; i < N; i++) {
+      const x = f0.x[i], y = f0.y[i];
+      const cx = Math.min(7, Math.floor(x / 32)), cy = Math.min(7, Math.floor(y / 8));
+      const c = cells[cy * 8 + cx];
+      c.n++; c.sp[species[i] % 8]++; c.hunger += f0.needs[i * 4];
+    }
+    let m = 0;
+    for (const c of cells) {
+      if (!c.n) continue;
+      const wx = c.cx * 32 + 16, wy = c.cy * 8 + 4;
+      const s = worldToScreen(wx, wy);
+      posArr[m * 2] = s[0] * dpr; posArr[m * 2 + 1] = s[1] * dpr;
+      let dom = 0;
+      for (let k = 1; k < 8; k++) if (c.sp[k] > c.sp[dom]) dom = k;
+      const col = colorMode === 'needs'
+        ? [1.0 - (c.hunger / c.n / 100) * 0.7, 0.25 + (c.hunger / c.n / 100) * 0.6, 0.25]
+        : SPECIES_COLORS[dom];
+      colArr[m * 3] = col[0]; colArr[m * 3 + 1] = col[1]; colArr[m * 3 + 2] = col[2];
+      sizeArr[m] = Math.max(6, Math.min(90, 32 * view.scale * dpr));
+      m++;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufPos);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, posArr.subarray(0, m * 2));
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufCol);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, colArr.subarray(0, m * 3));
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufSize);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, sizeArr.subarray(0, m));
+    gl.drawArrays(gl.POINTS, 0, m);
+  }
+}
+
+/* ---------- Canvas 2D 降级 ---------- */
+function render2D(f0, f1, alpha) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0a0e13';
+  ctx.fillRect(0, 0, w, h);
+  const dot = Math.max(2, Math.min(6, view.scale * 1.6));
+  for (let i = 0; i < N; i++) {
+    const x = f0.x[i] + (f1.x[i] - f0.x[i]) * alpha;
+    const y = f0.y[i] + (f1.y[i] - f0.y[i]) * alpha;
+    const s = worldToScreen(x, y);
+    if (s[0] < -4 || s[0] > w + 4 || s[1] < -4 || s[1] > h + 4) continue;
+    const c = entityColor(i, f0, alpha);
+    ctx.fillStyle = `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})`;
+    ctx.fillRect(s[0] - dot / 2, s[1] - dot / 2, dot, dot);
+  }
+}
+
+/* ---------- 主循环 ---------- */
+let glOK = false, lastT = 0;
+function frameAt(pos) {
+  const i = Math.min(frames.length - 1, Math.floor(pos));
+  const j = Math.min(frames.length - 1, i + 1);
+  const alpha = Math.min(1, pos - i);
+  return { f0: frames[i], f1: frames[j], alpha, idx: i };
+}
+function tick() {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastT) / 1000 || 0);
+  lastT = now;
+  if (playing && frames.length) {
+    framePos += dt * speed * 4; // 1× = 每秒 4 帧（20 TPS，每帧 5 tick）
+    if (framePos >= frames.length - 1) framePos = 0; // 循环
+  }
+  const { f0, f1, alpha, idx } = frameAt(framePos);
+  if (followHero >= 0) {
+    view.cx = f0.x[followHero] + (f1.x[followHero] - f0.x[followHero]) * alpha;
+    view.cy = f0.y[followHero] + (f1.y[followHero] - f0.y[followHero]) * alpha;
+  }
+  if (glOK) renderGL(f0, f1, alpha); else render2D(f0, f1, alpha);
+  if (idx !== lastFrameIdx) { lastFrameIdx = idx; updatePanels(f0, idx); }
+  const tickNow = f0.tick + (f1.tick - f0.tick) * alpha;
+  $('clock').textContent = `tick ${tickNow.toFixed(1)} · ${(tickNow / 20).toFixed(2)} s`;
+  $('frameLabel').textContent = `帧 ${idx + 1}/${frames.length}`;
+  if (playing) $('scrub').value = String(idx);
+  requestAnimationFrame(tick);
+}
+
+/* ---------- 面板 ---------- */
+function row(k, v) { return `<div class="row"><span>${k}</span><b>${v}</b></div>`; }
+function updatePanels(f, idx) {
+  const h = f.hud;
+  $('hudPop').textContent = `人口 ${h.hot + h.cold}（热 ${h.hot} / 冷 ${h.cold}）`;
+  $('hudTick').textContent = `tick ${f.tick} · hash ${f.hash.slice(0, 10)}…`;
+  $('hudMode').textContent = '着色：' + { species: '物种', needs: '饥饿', state: '状态', heroes: '英雄' }[colorMode];
+  $('popStats').innerHTML =
+    row('热 / 冷', `${h.hot} / ${h.cold}`) +
+    row('可见 / 剔除 / 溢出', `${h.visible} / ${h.culled} / ${h.overflow_dropped}`) +
+    row('可见热 / 冷', `${h.visible_hot} / ${h.visible_cold}`) +
+    row('脏实体', h.dirty) +
+    row('LOD 三档', `[${h.lod.join(', ')}]`) +
+    row('Draw 主/总', `${h.main_draws} / ${h.total_draws}`) +
+    row('write_calls', h.write_calls) +
+    row('抽取耗时', `${h.extract_us} µs`) +
+    row('tick 墙钟', `${h.wall_us} µs（录制机）`);
+  drawPerf();
+  // 需求直方图
+  const names = ['饥饿', '口渴', '精力', '心情'];
+  let html = '';
+  for (let k = 0; k < 4; k++) {
+    let sum = 0; const buckets = new Array(10).fill(0);
+    for (let i = 0; i < N; i++) {
+      const v = f.needs[i * 4 + k]; sum += v;
+      buckets[Math.min(9, Math.floor(v / 10))]++;
+    }
+    const mean = (sum / N).toFixed(1);
+    const peak = buckets.indexOf(Math.max(...buckets));
+    html += `<div class="bar-row"><label>${names[k]}</label><div class="bar"><i style="width:${mean}%"></i></div><span>均值 ${mean} · 众数 ${peak * 10}–${peak * 10 + 9}</span></div>`;
+  }
+  $('needsBars').innerHTML = html;
+  // 英雄
+  $('heroList').innerHTML = replay.heroes.map((hero) => {
+    const e = hero.entity;
+    const st = STATE_NAMES[f.state[e] % 8];
+    const nd = [0, 1, 2, 3].map((k) => f.needs[e * 4 + k]).join(' / ');
+    return `<div class="hero-card"><b>英雄 #${hero.slot}</b> · 实体 ${e} · 年龄 ${hero.age} 岁 · 序号 ${hero.seq}<br>` +
+      `位置 (${f.x[e].toFixed(1)}, ${f.y[e].toFixed(1)}) · 状态 ${st}<br>` +
+      `需求 饥/渴/精/心 ${nd}<br>血统掩码 0x${hero.lineage_mask.toString(16)} · F_life 年数 ${hero.f_life_years}</div>`;
+  }).join('');
+  // 遗传
+  const sp = replay.species;
+  $('genStats').innerHTML =
+    row('物种数（合并后）', sp.merged_count) +
+    row('各物种数量', JSON.stringify(sp.counts.filter((c) => c > 0))) +
+    row('主导物种占比', (sp.dominant_share * 100).toFixed(1) + '%') +
+    row('F_year 六分量', '无（须年结）') +
+    row('Qst', '无（须年结；第 0 年报告值 0.0 = 尚无去年值）') +
+    row('新颖度饱和度', '无（须年结）');
+  // 事件
+  const evs = [];
+  for (let k = 0; k <= idx; k++) {
+    for (const e of frames[k].events) evs.push({ tick: frames[k].tick, id: e });
+    for (const t of frames[k].tasks) evs.push({ tick: frames[k].tick, id: t + '（任务完成）' });
+  }
+  $('eventLog').innerHTML = evs.length
+    ? evs.slice(-60).map((e) => `<div class="ev"><span class="t">tick ${e.tick}</span>${e.id}</div>`).join('')
+    : '<div class="ev">本帧之前无事件。</div>';
+  $('determinism').innerHTML =
+    row('种子', replay.seed) +
+    row('帧哈希（当前）', f.hash) +
+    row('终点哈希', replay.end_hash) +
+    row('tick 均值/p95', `${replay.timing_record_machine.tick_mean_us} / ${replay.timing_record_machine.tick_p95_us} µs（录制机，非验收数）`) +
+    row('commit', replay.commit);
+}
+function drawPerf() {
+  const c = $('perfChart'), ctx = c.getContext('2d');
+  const w = c.width, h = c.height;
+  ctx.fillStyle = '#0d1218'; ctx.fillRect(0, 0, w, h);
+  const vals = frames.map((f) => f.hud.wall_us);
+  const max = Math.max(...vals, 1);
+  ctx.fillStyle = '#4da3ff';
+  vals.forEach((v, i) => {
+    const bh = Math.max(1, (v / max) * (h - 8));
+    ctx.fillRect((i / vals.length) * w, h - bh, Math.max(1, w / vals.length - 1), bh);
+  });
+}
+
+/* ---------- 点选与跟随 ---------- */
+function pick(sx, sy) {
+  const rect = canvas.getBoundingClientRect();
+  const px = sx - rect.left, py = sy - rect.top;
+  const { f0, f1, alpha } = frameAt(framePos);
+  let best = -1, bestD = 14;
+  for (let i = 0; i < N; i++) {
+    const x = f0.x[i] + (f1.x[i] - f0.x[i]) * alpha;
+    const y = f0.y[i] + (f1.y[i] - f0.y[i]) * alpha;
+    const s = worldToScreen(x, y);
+    const d = Math.hypot(s[0] - px, s[1] - py);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+function showDetail(id) {
+  selected = id;
+  const { f0 } = frameAt(framePos);
+  if (id < 0) { $('detail').classList.add('hidden'); return; }
+  const pNames = ['好奇', '勤奋', '外向', '共情', '贪婪', '勇敢', '野心', '谨慎'];
+  const top = [0, 1, 2, 3, 4, 5, 6, 7]
+    .map((k) => [pNames[k], traitsP[id * 8 + k]])
+    .sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([n, v]) => `${n} ${v}`).join(' · ');
+  $('detailTitle').textContent = `实体 #${id}${id < 8 ? '（英雄槽 ' + id + '）' : ''}`;
+  $('detailBody').innerHTML =
+    row('位置', `(${f0.x[id].toFixed(2)}, ${f0.y[id].toFixed(2)})`) +
+    row('状态', STATE_NAMES[f0.state[id] % 8]) +
+    row('种类', 'kind ' + (id % 12)) +
+    row('物种', '物种 ' + species[id]) +
+    row('热/冷', ((f0.hot[id >> 3] >> (id & 7)) & 1) ? '热' : '冷') +
+    row('需求 饥/渴/精/心', [0, 1, 2, 3].map((k) => f0.needs[id * 4 + k]).join(' / ')) +
+    row('性格前三', top);
+  $('detail').classList.remove('hidden');
+}
+
+/* ---------- 输入 ---------- */
+function initInput() {
+  $('btnPlay').onclick = () => {
+    playing = !playing;
+    $('btnPlay').textContent = playing ? '⏸' : '▶';
+  };
+  $('selSpeed').onchange = (e) => { speed = Number(e.target.value); };
+  $('selColor').onchange = (e) => { colorMode = e.target.value; };
+  $('scrub').oninput = (e) => {
+    playing = false; $('btnPlay').textContent = '▶';
+    framePos = Number(e.target.value);
+  };
+  $('btnZoomIn').onclick = () => { view.scale = Math.min(40, view.scale * 1.4); };
+  $('btnZoomOut').onclick = () => { view.scale = Math.max(0.3, view.scale / 1.4); };
+  $('btnResetView').onclick = () => { followHero = -1; fitView(); };
+  $('btnCloseDetail').onclick = () => { selected = -1; $('detail').classList.add('hidden'); };
+  $('btnFollow').onclick = () => {
+    if (selected >= 0 && selected < 8) { followHero = selected; $('detail').classList.add('hidden'); }
+    else alert('只有英雄槽 0–7 的实体可以跟随。');
+  };
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('#tabs button').forEach((x) => x.classList.remove('active'));
+      document.querySelectorAll('.tabpage').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      $('tab-' + b.dataset.tab).classList.add('active');
+    };
+  });
+  // 平移（单指/鼠标）+ 双指缩放
+  const pointers = new Map();
+  let pinchD = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchD = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      view.cx -= (e.clientX - prev.x) / view.scale;
+      view.cy -= (e.clientY - prev.y) / view.scale;
+      followHero = -1;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchD > 0) view.scale = Math.max(0.3, Math.min(40, view.scale * d / pinchD));
+      pinchD = d;
+    }
+  });
+  const up = (e) => { pointers.delete(e.pointerId); pinchD = 0; };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    view.scale = Math.max(0.3, Math.min(40, view.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  }, { passive: false });
+  let downAt = null;
+  canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!downAt) return;
+    const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+    if (moved < 6 && performance.now() - downAt.t < 400) showDetail(pick(e.clientX, e.clientY));
+    downAt = null;
+  });
+  window.addEventListener('resize', fitView);
+}
+
+/* ---------- 启动 ---------- */
+(async () => {
+  try {
+    await loadReplay();
+    glOK = initGL();
+    if (!glOK) console.warn('WebGL2 不可用，降级为 Canvas 2D');
+    initInput();
+    $('loading').remove();
+    lastT = performance.now();
+    requestAnimationFrame(tick);
+  } catch (err) {
+    $('loading').remove();
+    const box = $('errBox');
+    box.textContent = '加载失败：' + err.message;
+    box.classList.remove('hidden');
+    console.error(err);
+  }
+})();

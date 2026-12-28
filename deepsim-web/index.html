@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>DeepSim 小镇 · 录像回放</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="title">DeepSim 小镇 <span class="sub">录像回放</span></div>
+  <div class="clock" id="clock">tick — · — s</div>
+  <div class="controls">
+    <button id="btnPlay" title="播放 / 暂停">▶</button>
+    <select id="selSpeed" title="播放速度">
+      <option value="1">1×</option>
+      <option value="3">3×</option>
+      <option value="10">10×</option>
+    </select>
+    <input id="scrub" type="range" min="0" max="39" step="1" value="0" title="进度">
+    <span id="frameLabel">帧 0/40</span>
+  </div>
+</header>
+
+<main id="layout">
+  <section id="mapWrap">
+    <canvas id="map"></canvas>
+    <div id="mapHud">
+      <span id="hudPop">人口 —</span>
+      <span id="hudTick">tick —</span>
+      <span id="hudMode">着色：物种</span>
+    </div>
+    <div id="mapToolbar">
+      <select id="selColor" title="着色方式">
+        <option value="species">着色：物种</option>
+        <option value="needs">着色：饥饿</option>
+        <option value="state">着色：状态</option>
+        <option value="heroes">只看英雄</option>
+      </select>
+      <button id="btnZoomIn" title="放大">＋</button>
+      <button id="btnZoomOut" title="缩小">－</button>
+      <button id="btnResetView" title="重置视角">重置</button>
+    </div>
+    <div id="detail" class="hidden">
+      <button id="btnCloseDetail">×</button>
+      <h3 id="detailTitle">实体 —</h3>
+      <div id="detailBody"></div>
+      <button id="btnFollow">跟随</button>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <nav id="tabs">
+      <button data-tab="pop" class="active">人口</button>
+      <button data-tab="needs">需求</button>
+      <button data-tab="heroes">英雄</button>
+      <button data-tab="gen">遗传</button>
+      <button data-tab="events">事件·性能</button>
+    </nav>
+
+    <div class="tabpage active" id="tab-pop">
+      <div class="kv" id="popStats"></div>
+      <h4>tick 耗时（录制机实测，非验收数）</h4>
+      <canvas id="perfChart" width="300" height="70"></canvas>
+      <p class="note">热/冷：热实体每 tick 积分；冷实体冻结在原地（入冷 6,000 tick 禁唤醒）。可见数是渲染抽取器的上限（热实体上限 5,000），地图本身画全部 10,000 个实体。</p>
+    </div>
+
+    <div class="tabpage" id="tab-needs">
+      <div id="needsBars"></div>
+      <p class="note">需求只按 L1 衰减（每 tick 约 0.003–0.012），本录像的 200 tick 内无进食/恢复动作，故四项均为缓慢下降。直方图为当前帧 10,000 实体的分布。</p>
+    </div>
+
+    <div class="tabpage" id="tab-heroes">
+      <div id="heroList"></div>
+      <p class="note">英雄为奠基 8 槽（年龄 20 岁）。200 tick 内无年结，F_life 历史为空；做梦未接入，故无 max-Q 曲线。</p>
+    </div>
+
+    <div class="tabpage" id="tab-gen">
+      <div id="genStats"></div>
+      <p class="note">物种按基因组划分（合并后），200 tick 内基因组不变，故物种分布为静态。F_year 六分量与 Qst 须跑到年结（每 100,000 tick）才有，本录像未跑到。</p>
+    </div>
+
+    <div class="tabpage" id="tab-events">
+      <div id="eventLog"></div>
+      <h4>确定性</h4>
+      <div class="kv" id="determinism"></div>
+    </div>
+  </aside>
+</main>
+
+<footer id="foot">
+  <span>演示口径：10,000 实体 · 种子 20261214 · 录像回放（非实时） · commit 2bde3b6 · <b>非阶段 5 验收口径</b></span>
+  <span id="footHash">终点哈希 —</span>
+  <a id="dlReplay" href="replay/replay_10k_seed20261214.json" download>下载录像 JSON</a>
+</footer>
+
+<div id="loading">正在加载录像…</div>
+<div id="errBox" class="hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

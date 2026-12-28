@@ -1,0 +1,334 @@
+{
+  "counts": {
+    "entities_cheap": 0,
+    "entities_cold": 500,
+    "entities_hot": 9500,
+    "events_log_tail": 0,
+    "heroes": 0,
+    "relations": 0,
+    "shared_model_weights": 0
+  },
+  "extract": {
+    "cold_synced": 500,
+    "culled": 0,
+    "dirty": 5000,
+    "extract_us": 299,
+    "lod": [
+      0,
+      5500,
+      0
+    ],
+    "main_draws": 12,
+    "overflow_dropped": 4500,
+    "total_draws": 13,
+    "visible": 5500,
+    "visible_cold": 500,
+    "visible_hot": 5000,
+    "write_calls": 1
+  },
+  "fullsim_side": {
+    "dream_attached": false,
+    "founder_centroid": "None (no year-end in 200 ticks)",
+    "genomes_p_first": [
+      0.4546870291233063,
+      0.4759075939655304,
+      0.48357826471328735,
+      0.522040843963623,
+      0.5165769457817078,
+      0.5968766808509827,
+      0.4619544744491577,
+      0.7710402011871338
+    ],
+    "hero_slots": [
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 1,
+        "seq": 0,
+        "slot": 0
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 2,
+        "seq": 1,
+        "slot": 1
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 4,
+        "seq": 2,
+        "slot": 2
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 8,
+        "seq": 3,
+        "slot": 3
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 16,
+        "seq": 4,
+        "slot": 4
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 32,
+        "seq": 5,
+        "slot": 5
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 64,
+        "seq": 6,
+        "slot": 6
+      },
+      {
+        "age": 20,
+        "f_life_years": 0,
+        "lineage_mask": 128,
+        "seq": 7,
+        "slot": 7
+      }
+    ],
+    "needs_sample_first5": [
+      [
+        79.9968032836914,
+        79.99250030517578,
+        89.98300170898438,
+        69.99929809570312
+      ],
+      [
+        79.9968032836914,
+        79.99250030517578,
+        89.98300170898438,
+        69.99929809570312
+      ],
+      [
+        79.9968032836914,
+        79.99250030517578,
+        89.98300170898438,
+        69.99929809570312
+      ],
+      [
+        79.9968032836914,
+        79.99250030517578,
+        89.98300170898438,
+        69.99929809570312
+      ],
+      [
+        79.9968032836914,
+        79.99250030517578,
+        89.98300170898438,
+        69.99929809570312
+      ]
+    ],
+    "qst_lag": "0.0 = no prior year value (not a measured 0)",
+    "species_counts": [
+      3925,
+      229,
+      224,
+      157,
+      4570,
+      451,
+      227,
+      217,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "year_reports": 0
+  },
+  "rng_states": [
+    [
+      3276381990080544766,
+      1412769239221592829,
+      5504455151743788444,
+      15053990570780252414
+    ],
+    [
+      13829043734398255020,
+      1257094466914017603,
+      14785171070769885502,
+      13623228953661765885
+    ],
+    [
+      9279648859265176566,
+      5882846687554706804,
+      5696608401542853778,
+      765171203384280358
+    ],
+    [
+      6039979712490961648,
+      11493121857198212836,
+      4746817592905235043,
+      5150694973390610004
+    ],
+    [
+      11532503143141009496,
+      9225087603227379268,
+      8253434794607158052,
+      7428597983440746614
+    ],
+    [
+      1449407201464491206,
+      13511934541689276496,
+      4057088559821366897,
+      9884840598554611290
+    ]
+  ],
+  "sample_cold": [
+    {
+      "entity_gen": 1,
+      "entity_index": 9500,
+      "flags": 0,
+      "home_cell": 1027,
+      "kind": 1,
+      "last_tick": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "next_wake_tick": 6000,
+      "pos_q": [
+        280,
+        370
+      ]
+    },
+    {
+      "entity_gen": 1,
+      "entity_index": 9501,
+      "flags": 0,
+      "home_cell": 1027,
+      "kind": 1,
+      "last_tick": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "next_wake_tick": 6000,
+      "pos_q": [
+        290,
+        370
+      ]
+    },
+    {
+      "entity_gen": 1,
+      "entity_index": 9502,
+      "flags": 0,
+      "home_cell": 1027,
+      "kind": 1,
+      "last_tick": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "next_wake_tick": 6000,
+      "pos_q": [
+        300,
+        370
+      ]
+    }
+  ],
+  "sample_hot": [
+    {
+      "ai_state": 0,
+      "entity_gen": 1,
+      "entity_index": 0,
+      "flags": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "path_ref": 0,
+      "pos_q": [
+        0,
+        0
+      ],
+      "task_ref": 0,
+      "trait_pack": 0,
+      "vel_q": [
+        429496736,
+        0
+      ]
+    },
+    {
+      "ai_state": 0,
+      "entity_gen": 1,
+      "entity_index": 1,
+      "flags": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "path_ref": 0,
+      "pos_q": [
+        4294967296,
+        0
+      ],
+      "task_ref": 0,
+      "trait_pack": 1,
+      "vel_q": [
+        429496736,
+        0
+      ]
+    },
+    {
+      "ai_state": 0,
+      "entity_gen": 1,
+      "entity_index": 2,
+      "flags": 0,
+      "needs_q": [
+        204,
+        204,
+        230,
+        179
+      ],
+      "path_ref": 0,
+      "pos_q": [
+        8589934592,
+        0
+      ],
+      "task_ref": 0,
+      "trait_pack": 2,
+      "vel_q": [
+        429496736,
+        0
+      ]
+    }
+  ],
+  "snapshot_hash": "0x7580a5720d75caa3",
+  "tick": 1,
+  "tick_report": {
+    "decision_n": 950,
+    "genetics_ran": false,
+    "needs_n": 9500,
+    "perception_n": 2375,
+    "physics_n": 9500,
+    "social_pairs": 100,
+    "tick": 0,
+    "wall_us": 16458
+  },
+  "world_seed": 20261214
+}
