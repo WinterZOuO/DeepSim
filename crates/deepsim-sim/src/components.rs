@@ -1,7 +1,8 @@
 //! 组件与行结构：P1–P2 的 hecs 组件束 + 唯一一份 `#[repr(C)]` 的行定义。
 //!
 //! 依据：蓝图 §2.3 / 研究文档 `01-ecs-dod-hotcold.md` v3 §2.5。
-//! - `ColdRow` 28 B / `HotRow` 64 B 是全工程唯一一份 `#[repr(C)]` 定义，
+//! - `ColdRow` 32 B（v2，P2 加 `pos_z`）/ `HotRow` 64 B 是全工程唯一一份
+//!   `#[repr(C)]` 定义，
 //!   附 `size_of` / `align_of` 断言；任何其他地方不得再定义一份。
 //! - 组件须为 `Copy` 或小 `Clone` POD，禁 `String` / `Vec` / `HashMap`
 //!   （蓝图 §2.1 禁令）；可变长数据放冷表 / 稀疏侧表，用 `u32` 索引引用。
@@ -121,13 +122,13 @@ pub const CELL_SIZE_M: f32 = 8.0;
 pub const CELLS_PER_SIDE: u16 = 256;
 
 // ---------------------------------------------------------------------------
-// 唯一事实来源：ColdRow 28 B / HotRow 64 B（蓝图 §2.3）
+// 唯一事实来源：ColdRow 32 B（v2，P2）/ HotRow 64 B（蓝图 §2.3）
 // ---------------------------------------------------------------------------
 
 /// 冷行。字段顺序见蓝图 §2.3：u32×4
 /// （`entity_index, entity_gen, last_tick, next_wake_tick`）→ `[i16;2] pos_q`
-/// （定点，0.1 m）→ `[u8;4] needs_q` → `u16 home_cell` → `u8 kind` → `u8 flags`，
-/// `#[repr(C)]` 下无填充，共 28 B。
+/// （定点，0.1 m）→ `[u8;4] needs_q` → `u16 home_cell` → `u8 kind` → `u8 flags`
+/// → `u8 pos_z`（P2 新增）→ `[u8;3] _pad`，`#[repr(C)]` 下无填充，共 32 B。
 /// 世界锁定 2,048 m：`home_cell` 为 u16；“无家”用 `flags` 的 HAS_HOME 位表示，
 /// 不用哨兵值。扩到 4,096 m 是版本化变更（`home_cell` 改 u32，冷行变 32 B），
 /// 不许静默溢出。
@@ -143,6 +144,12 @@ pub struct ColdRow {
     pub home_cell: u16,
     pub kind: u8,
     pub flags: u8,
+    /// z 层（0–31；Stage 5 P2 新增，ColdRow v2：28 B → 32 B）。
+    /// 冷实体升级到热时 z 由此继承；热实体的 z 在并行侧列 `pos_z`
+    /// （HotRow 保持 64 B）。新字段只能追加到末尾（蓝图 §3.6）。
+    pub pos_z: u8,
+    /// 填充/预留（3 B；须恒 0）。
+    pub _pad: [u8; 3],
 }
 
 /// `ColdRow.kind` 的取值（蓝图 §2.3：`kind` 为实体类型字节；阶段 1 恒 0
@@ -210,7 +217,7 @@ impl ColdRow {
     }
 }
 
-const _: () = assert!(core::mem::size_of::<ColdRow>() == 28);
+const _: () = assert!(core::mem::size_of::<ColdRow>() == 32);
 const _: () = assert!(core::mem::align_of::<ColdRow>() == 4);
 
 /// 热行（P3 自研表；P1–P2 以 hecs 组件束等价表达，不实例化本结构体）。

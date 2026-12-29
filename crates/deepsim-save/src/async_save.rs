@@ -49,8 +49,14 @@ impl AsyncSaver {
     /// 调用方的 `wait_outcome_timeout` 会超时——失败不静默通过测试。
     pub fn spawn() -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<SaveJob>();
+        // worker 显式 8 MiB 栈：序列化（bincode）+ 压缩（zstd）+ 解压 +
+        // 解码在 debug 下峰值帧 2–4 MB 量级（见 lib.rs `Decode` 上的
+        // 注释），默认 2 MB 栈在 P2（快照多了 world / hot_z /
+        // hot_fall_speed 字段）后溢出；16 MB 栈可通过，证实是有界帧
+        // 累积、非无限递归。release 下帧小得多，此处只是给 debug 留余量。
         let handle = std::thread::Builder::new()
             .name("deepsim-l8-save".to_string())
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     let outcome = (|| -> Result<SaveOutcome, String> {
@@ -132,6 +138,17 @@ mod tests {
 
     #[test]
     fn async_saver_writes_and_reports_outcome() {
+        // 本体在 8 MB 栈线程里跑：测试末尾的 load 回读（load_snapshot）
+        // debug 峰值帧 2–3 MB，默认 2 MB 栈溢出（见 lib.rs 注释）；
+        // worker 线程本身已有 8 MB 栈（`AsyncSaver::spawn`）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(async_saver_writes_and_reports_outcome_inner)
+            .expect("spawn async saver test worker");
+        h.join().expect("async saver test worker panicked");
+    }
+
+    fn async_saver_writes_and_reports_outcome_inner() {
         let dir = std::env::temp_dir().join("deepsim-l8-unit-test");
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("bench.dsim");
@@ -141,7 +158,7 @@ mod tests {
         let rx = saver.request_save(snap, path.clone());
         let outcome = wait_outcome_timeout(&rx, Duration::from_secs(30))
             .expect("L8 save worker must finish the benchmark snapshot");
-        assert_eq!(outcome.bytes, 5_243_817, "compressed size (stage-2 value; S0-6 was 5,243,753, see lib.rs test note; SIM_VERSION 2 adds an empty town, +65 B)");
+        assert_eq!(outcome.bytes, 5_284_572, "compressed size (P2 value; stage-2 was 5,243,817, see lib.rs test note; SIM_VERSION 3: cold 28 B -> 32 B)");
         assert_eq!(outcome.header.tick, 1_000);
         assert_eq!(outcome.header.world_seed, 42);
         assert!(path.exists());

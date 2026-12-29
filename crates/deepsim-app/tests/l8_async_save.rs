@@ -31,6 +31,17 @@ fn l8_temp_dir() -> std::path::PathBuf {
 
 #[test]
 fn l8_async_save_does_not_block_tick_and_roundtrips() {
+    // P2 起快照带世界字段，debug 下 save+load 峰值帧 2–3 MB，超测试线程
+    // 默认 2 MB 栈——与 deepsim-save 重测试同一已知模式，故正文跑在
+    // 8 MiB 栈线程里；release 不受影响。
+    let handle = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(l8_async_save_does_not_block_tick_and_roundtrips_body)
+        .expect("spawn roundtrip body");
+    handle.join().expect("roundtrip body panicked");
+}
+
+fn l8_async_save_does_not_block_tick_and_roundtrips_body() {
     let dir = l8_temp_dir();
     let path = dir.join("l8-10k.dsim");
     let _ = std::fs::remove_file(&path);
@@ -162,6 +173,16 @@ fn l8_async_save_does_not_block_tick_and_roundtrips() {
 
 #[test]
 fn save_benchmark_snapshot_size_and_timing() {
+    // 同上：基准快照 save+load 在 debug 下峰值帧超 2 MB 栈，正文跑在
+    // 8 MiB 栈线程里。
+    let handle = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(save_benchmark_snapshot_size_and_timing_body)
+        .expect("spawn benchmark body");
+    handle.join().expect("benchmark body panicked");
+}
+
+fn save_benchmark_snapshot_size_and_timing_body() {
     // 基准场景大小验收（蓝图 §3.6）：压缩后 ≤8 MB。
     // 时延预算按 profile 分档——debug 下 zstd C 代码按 -O0 编译，
     // 实测保存 ~650 ms、加载 ~156 ms；release 下实测保存 ~170 ms、
@@ -192,8 +213,8 @@ fn save_benchmark_snapshot_size_and_timing() {
         "benchmark compressed size {} B exceeds 8 MB",
         bytes.len()
     );
-    assert_eq!(bytes.len(), 5_243_752, "compressed size (stage-2 value; S0-6 was 5,243,753, see deepsim-save lib.rs test note)");
-    assert_eq!(header.payload_len, 9_170_136);
+    assert_eq!(bytes.len(), 5_284_572, "compressed size (SIM_VERSION 3 value; stage-2 was 5,243,752, P1 was 5,243,817, see deepsim-save lib.rs test note)");
+    assert_eq!(header.payload_len, 9_463_146);
     assert_eq!(back, snap, "benchmark load must roundtrip");
     assert!(
         save_us < save_budget_us,

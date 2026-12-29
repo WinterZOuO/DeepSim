@@ -439,6 +439,17 @@ fn town_d2_double_run_threads_1_vs_4_same_hash() {
 
 #[test]
 fn save_load_roundtrip_preserves_town() {
+    // P2 起快照带世界字段，debug 下 save+load 峰值帧 2–3 MB，超测试线程
+    // 默认 2 MB 栈——与 deepsim-save 重测试同一已知模式，故正文跑在
+    // 8 MiB 栈线程里；release 不受影响。
+    let handle = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(save_load_roundtrip_preserves_town_body)
+        .expect("spawn roundtrip body");
+    handle.join().expect("roundtrip body panicked");
+}
+
+fn save_load_roundtrip_preserves_town_body() {
     // 存档往返：跑 100 tick，镇挂到快照上，保存 → 加载，镇逐值相等，
     // 快照哈希稳定。
     let bytes = make_town_bytes();

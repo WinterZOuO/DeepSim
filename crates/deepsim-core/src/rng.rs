@@ -167,8 +167,20 @@ pub const DOMAIN_NN_WEIGHTS: u64 = 0xb636_dcfd_af26_df57;
 /// 新增域只加常量，不改已有域的任何值、不动任何已有派生路径。
 pub const DOMAIN_NEXTGEN: u64 = 0x7fc4_fa8b_b15d_7bd2;
 
-/// 全部 13 个域常量（域名，值），供域表测试逐对比较用。
-pub const DOMAINS: [(&str, u64); 13] = [
+/// 域 `"fluid"`（Stage 5 P2：DF 流体自动机；FNV-1a("fluid") =
+/// `0x804c78a9c1727593`，经 Python 独立重算，同一脚本复核 "physics" 与既有
+/// 常量逐位一致）。P2 的流体步是纯 CA（固定顺序、无随机抽取），故本域在 P2
+/// 未消耗——已冻结供 P3 的降雨/决堤事件消耗，禁临时常量。
+pub const DOMAIN_FLUID: u64 = 0x804c_78a9_c172_7593;
+
+/// 域 `"collapse"`（Stage 5 P2：DF 支撑/坍塌；FNV-1a("collapse") =
+/// `0x494951a1e157797e`，经 Python 独立重算，同一脚本复核 "physics" 与既有
+/// 常量逐位一致）。P2 的坍塌是事件驱动有界泛洪（固定邻居序、无随机抽取），
+/// 故本域在 P2 未消耗——已冻结供 P3 的二次坍塌/扬尘事件消耗，禁临时常量。
+pub const DOMAIN_COLLAPSE: u64 = 0x4949_51a1_e157_797e;
+
+/// 全部 15 个域常量（域名，值），供域表测试逐对比较用。
+pub const DOMAINS: [(&str, u64); 15] = [
     ("physics", DOMAIN_PHYSICS),
     ("ai", DOMAIN_AI),
     ("genetics", DOMAIN_GENETICS),
@@ -182,6 +194,8 @@ pub const DOMAINS: [(&str, u64); 13] = [
     ("hero", DOMAIN_HERO),
     ("nn_weights", DOMAIN_NN_WEIGHTS),
     ("nextgen", DOMAIN_NEXTGEN),
+    ("fluid", DOMAIN_FLUID),
+    ("collapse", DOMAIN_COLLAPSE),
 ];
 
 // ---------------------------------------------------------------------------

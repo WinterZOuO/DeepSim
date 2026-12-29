@@ -264,6 +264,19 @@ impl HecsWorld {
             home_cell,
             kind: self.entity_kinds.get(idx).copied().unwrap_or(cold_row_kind::AGENT),
             flags: if has_home { ColdRow::FLAG_HAS_HOME } else { 0 },
+            // P2：SimWorld 不知道 z（z 在 FullSim 的并行侧列里），
+            // 快照时默认 0；接世界后由 harness 在休眠后调
+            // `set_cold_pos_z` 同步（见 `common/mod.rs` 的 run_ticks）。
+            pos_z: 0,
+            _pad: [0; 3],
+        }
+    }
+
+    /// P2：把已休眠实体的冷行 z 层设为给定值（FullSim 接世界后，
+    /// 休眠快照本身不知道 z，须由 harness 在休眠后同步；无冷行时 no-op）。
+    pub fn set_cold_pos_z(&mut self, e: hecs::Entity, pos_z: u8) {
+        if let Ok(mut row) = self.world.get::<&mut ColdRow>(e) {
+            row.pos_z = pos_z;
         }
     }
 }

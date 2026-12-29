@@ -14,10 +14,16 @@
 //! 存档里的 6 个流由世界种子现场派生（`RngRegistry::new(seed).states()`），
 //! 与 S0-6 fixture 的口径一致。
 //!
+//! SIM_VERSION 3（Stage 5 P2）：ColdRow 28 B → 32 B（`pos_z`）+
+//! `WorldSnapshot` 末尾追加 `world: WorldState` / `hot_z` /
+//! `hot_fall_speed`；v1/v2 文件由 `load_snapshot` 经
+//! `WorldSnapshotV1`/`WorldSnapshotV2` 迁移（镇 = 空镇、世界 = 默认、
+//! z = 0），旧存档仍可读（蓝图 §3.6 major 变更口径；只保留 N−1 个
+//! major 的迁移代码：v1 与 v2，v0 不存在）。P2 时 v2 已发布到 GitHub
+//! main（803d49c，v2 时代的快照可能已存在），故必须升版，不能沿用
+//! P0-1 重修“未发布不升版”的口径。
 //! SIM_VERSION 2（Stage 5 P1）：`WorldSnapshot` 末尾加 `town: TownState`
-//! （城镇库存/节点/蓝图/任务，约 77 KB 未压缩）；v1 文件由
-//! `load_snapshot` 经 `WorldSnapshotV1` 迁移（镇 = 空镇），
-//! 旧存档仍可读（蓝图 §3.6 minor 变更口径）。P0-1 重修在 `TownState`
+//! （城镇库存/节点/蓝图/任务，约 77 KB 未压缩）；P0-1 重修在 `TownState`
 //! 末尾追加腐烂余数 `[u16; 4]`（+8 B），SIM_VERSION 保持 2（v2 未
 //! 发布、无已持久化的 v2 快照，见 `SIM_VERSION` 旁的注释与重修报告）。
 //!
@@ -29,28 +35,31 @@
 pub mod async_save;
 
 use bincode_next::de::Decoder;
-use bincode_next::error::DecodeError;
+use bincode_next::enc::Encoder;
+use bincode_next::error::{DecodeError, EncodeError};
 use bincode_next::{Decode, Encode};
 use deepsim_core::rng::{system_rng, RngRegistry, SimRng, DOMAIN_AI, DOMAIN_EVENTS, DOMAIN_GENETICS, DOMAIN_HERO, DOMAIN_PHYSICS, DOMAIN_SOCIAL};
 use deepsim_core::town::TownState;
+use deepsim_core::world::WorldState;
 use deepsim_sim::sim_world::{entity_generation, HecsWorld, SimWorld};
 use deepsim_sim::{AiState, ColdRow, Needs, PathRef, Pos, TaskRef, TraitPack, Vel};
 
-/// SIM_VERSION 2（Stage 5 P1）：`WorldSnapshot` 末尾加 `town` 字段
-/// （新增哈希字段，按蓝图 §3.5 递增并重定基线；见
-/// `STAGE5-P1-FOUNDATION-IMPLEMENTATION.md` §SIM_VERSION）。
+/// SIM_VERSION 3（Stage 5 P2）：ColdRow 28 B → 32 B（`pos_z`，新增哈希
+/// 字段，按蓝图 §3.5 递增并重定基线；见
+/// `STAGE5-P2-WORLD-IMPLEMENTATION.md` §SIM_VERSION）+ `WorldSnapshot`
+/// 末尾追加 `world` / `hot_z` / `hot_fall_speed`（P2 新增字段）。
 ///
-/// P0-1 重修（2026-12-28）：`TownState` 末尾追加 `decay_remainder:
-/// [u16; 4]`（+8 B 未压缩），**SIM_VERSION 保持 2，不升版**，理由：
-/// v2 从未发布——GitHub main 仍为 6b5d3b5（v1 时代），全工作区唯一的
-/// .dsim 文件是 v1 fixture（`stage0/s06-fixture/.../fixture-v1.dsim`），
-/// 不存在任何已持久化的 v2 快照；v1→v2 迁移覆盖野外全部既有文件，
-/// 不受影响。升到 3 须为一个从未离开过测试的格式版本复制整套
-/// `TownStateV2`/`WorldSnapshotV2` 迁移代码，与蓝图 §3.6“只保留
-/// N−1 个 major 的迁移代码”的原则相悖。回归保护由重定的 pin 承担：
+/// 与 P0-1 重修的区别：P0-1 时 v2 从未发布（GitHub main 仍为 6b5d3b5
+/// v1 时代），故不升版；P2 时 v2 已发布到 GitHub main（803d49c），
+/// v2 格式的快照可能已存在，故必须升到 3，并保留 v1+v2 两套迁移代码
+/// （蓝图 §3.6 只保留 N−1 个 major）。
+///
+/// P0-1 重修（2026-12-28）的旧注释保留作历史：`TownState` 末尾追加
+/// `decay_remainder: [u16; 4]`（+8 B 未压缩）时 SIM_VERSION 保持 2，
+/// 不升版，理由见上段（v2 从未发布）；回归保护由重定的 pin 承担：
 /// payload_len 9,242,740 → 9,242,748，两 CRC 重定（见
 /// `STAGE5-P1-FOUNDATION-REWORK.md` §SIM_VERSION）。
-pub const SIM_VERSION: u32 = 2;
+pub const SIM_VERSION: u32 = 3;
 pub const FORMAT_VERSION: u16 = 1;
 pub const HEADER_LEN: u16 = 52;
 pub const MAGIC: [u8; 4] = *b"DSIM";
@@ -86,7 +95,8 @@ pub fn rng_states_for_seed(seed: u64) -> [RngState; 6] {
 }
 
 // ---------------------------------------------------------------------------
-// 快照结构（蓝图 §3.6；字段级布局以方向 1 的 HotRow 64 B / ColdRow 28 B 为准）
+// 快照结构（蓝图 §3.6；字段级布局以方向 1 的 HotRow 64 B / ColdRow 32 B
+// 为准——P2 起 ColdRow 32 B；v1/v2 文件的 28 B 冷行由 `EntityColdV2` 承载）
 // ---------------------------------------------------------------------------
 
 /// HotRow 64 B（蓝图 §2.3）。位置/速度为 Q32.32（i64，见 `f32_to_q32_32`）。
@@ -109,7 +119,8 @@ pub struct EntityHot {
 }
 const _: () = assert!(core::mem::size_of::<EntityHot>() == 64);
 
-/// ColdRow 28 B（蓝图 §2.3，C-6 以 28 B 为准）。
+/// ColdRow 32 B（蓝图 §2.3，C-6 以 32 B 为准；Stage 5 P2：28 B → 32 B，
+/// 末尾追加 `pos_z` + 3 B 填充，SIM_VERSION 2 → 3）。
 #[derive(Clone, Copy, PartialEq, Eq, Encode, Decode, Debug)]
 #[repr(C)]
 pub struct EntityCold {
@@ -122,8 +133,66 @@ pub struct EntityCold {
     pub home_cell: u16,
     pub kind: u8,
     pub flags: u8,
+    /// z 层（0–31；Stage 5 P2 新增）。新字段只能追加到末尾（蓝图 §3.6）。
+    pub pos_z: u8,
+    /// 填充/预留（3 B；须恒 0）。
+    pub _pad: [u8; 3],
 }
-const _: () = assert!(core::mem::size_of::<EntityCold>() == 28);
+const _: () = assert!(core::mem::size_of::<EntityCold>() == 32);
+
+/// SIM_VERSION 1/2 共用的 28 B 冷行布局（v1 与 v2 的冷行相同）。
+/// 只用于 `WorldSnapshotV1` / `WorldSnapshotV2` 的解码；v3 的
+/// `EntityCold`（32 B）解 28 B 旧文件会错位，故旧版本须用本类型。
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode, Debug)]
+#[repr(C)]
+pub struct EntityColdV2 {
+    pub entity_index: u32,
+    pub entity_gen: u32,
+    pub last_tick: u32,
+    pub next_wake_tick: u32,
+    pub pos_q: [i16; 2],
+    pub needs_q: [u8; 4],
+    pub home_cell: u16,
+    pub kind: u8,
+    pub flags: u8,
+}
+const _: () = assert!(core::mem::size_of::<EntityColdV2>() == 28);
+
+impl From<EntityColdV2> for EntityCold {
+    /// v1/v2 → v3 迁移：其余字段原样，z = 0（旧文件无 z 信息）。
+    fn from(e: EntityColdV2) -> Self {
+        Self {
+            entity_index: e.entity_index,
+            entity_gen: e.entity_gen,
+            last_tick: e.last_tick,
+            next_wake_tick: e.next_wake_tick,
+            pos_q: e.pos_q,
+            needs_q: e.needs_q,
+            home_cell: e.home_cell,
+            kind: e.kind,
+            flags: e.flags,
+            pos_z: 0,
+            _pad: [0; 3],
+        }
+    }
+}
+
+impl From<EntityCold> for EntityColdV2 {
+    /// v3 → v1/v2 布局（仅测试里构造旧版快照用；丢弃 z）。
+    fn from(e: EntityCold) -> Self {
+        Self {
+            entity_index: e.entity_index,
+            entity_gen: e.entity_gen,
+            last_tick: e.last_tick,
+            next_wake_tick: e.next_wake_tick,
+            pos_q: e.pos_q,
+            needs_q: e.needs_q,
+            home_cell: e.home_cell,
+            kind: e.kind,
+            flags: e.flags,
+        }
+    }
+}
 
 impl From<ColdRow> for EntityCold {
     fn from(r: ColdRow) -> Self {
@@ -137,6 +206,8 @@ impl From<ColdRow> for EntityCold {
             home_cell: r.home_cell,
             kind: r.kind,
             flags: r.flags,
+            pos_z: r.pos_z,
+            _pad: [0; 3],
         }
     }
 }
@@ -153,6 +224,8 @@ impl From<EntityCold> for ColdRow {
             home_cell: e.home_cell,
             kind: e.kind,
             flags: e.flags,
+            pos_z: e.pos_z,
+            _pad: [0; 3],
         }
     }
 }
@@ -202,7 +275,14 @@ pub struct Event {
     pub target: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Encode, Debug)]
+/// `Encode` 手写（不 derive；与 `Decode` 同款原因——见下 `Decode` 上的
+/// 注释）：derive 的 `encode` 会把全部字段的编码内联进同一个函数帧，
+/// debug 下栈槽永不复用（见 `save_load_stats` 上的注释），P2 加了
+/// `world` / `hot_z` / `hot_fall_speed` 三个字段后，带创世镇或创世世界
+/// 的往返测试在测试线程默认 2 MB 栈下溢出（16 MB 栈可通过，证实是有界
+/// 帧累积、非无限递归）。手写版把大字段经 `#[inline(never)]` 的辅助
+/// 函数编码，各辅助帧顺序执行、顺序释放。
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct WorldSnapshot {
     pub tick: u64,
     pub world_seed: u64,
@@ -216,6 +296,25 @@ pub struct WorldSnapshot {
     pub events_log_tail: Vec<Event>,
     /// 城镇状态（Stage 5 P1，SIM_VERSION 2 新增；放末尾，v1 迁移时默认空镇）。
     pub town: TownState,
+    /// 世界状态（Stage 5 P2，SIM_VERSION 3 新增；放末尾，v1/v2 迁移时默认）。
+    /// 含世界生成参数、地形 delta、历史日志、9 个国外镇、流体/气候计数器。
+    /// 地形本身是派生视图（由 params + world_seed 纯函数再生），不序列化。
+    pub world: WorldState,
+    /// 热实体 z 层（Stage 5 P2 新增；与 `entities_hot` 等长，索引一一对应；
+    /// v1/v2 迁移时全 0）。热实体的 z 在并行侧列（HotRow 保持 64 B），
+    /// 快照须带走，否则加载后继续跑会与不间断跑分叉（首 tick 可差 3 层）。
+    pub hot_z: Vec<u8>,
+    /// 热实体下落速度（Stage 5 P2 新增；与 `entities_hot` 等长，单位 层/tick；
+    /// v1/v2 迁移时全 0）。同 `hot_z` 的理由：加载后若清零，首 tick 的
+    /// 下落层数与不间断跑不一致，D2 断裂。
+    pub hot_fall_speed: Vec<u8>,
+    /// 冷实体下落速度（Stage 5 P2 新增；与 `entities_cold` 等长，单位 层/tick；
+    /// v1/v2 迁移时全 0）。冷实体休眠时坠落速度冻结在 harness 侧列里
+    /// （不坠落、也不清零），唤醒后按冻结值继续下落；若不存它，加载后
+    /// 冷实体的速度变 0，唤醒后首 tick 的下落层数与不间断跑不一致，
+    /// D2 断裂——与 `hot_fall_speed` 同一个窿（热侧列的 D2 论证见上）。
+    /// v3 未发布（无已持久化的 v3 快照），故在提交前补此字段不须再升版。
+    pub cold_fall_speed: Vec<u8>,
 }
 
 /// 手写 `Decode`（不用 derive；`BorrowDecode` 全仓无调用者，不实现）：与 `TownState` 同款原因——
@@ -225,6 +324,115 @@ pub struct WorldSnapshot {
 /// 默认栈溢出、4 MB 栈通过）。手写版按声明顺序逐字段解码，大字段经
 /// `#[inline(never)]` 的辅助函数解码，各辅助帧顺序执行、顺序释放。
 /// 编码顺序与 derive 的 `Encode` 一致（声明顺序），故与旧编码互通。
+#[inline(never)]
+fn encode_entities_hot<E: Encoder>(
+    encoder: &mut E,
+    v: &[EntityHot],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_entities_cold<E: Encoder>(
+    encoder: &mut E,
+    v: &[EntityCold],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_entities_cheap<E: Encoder>(
+    encoder: &mut E,
+    v: &[EntityCheap],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_heroes<E: Encoder>(
+    encoder: &mut E,
+    v: &[HeroWeights],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_relations<E: Encoder>(
+    encoder: &mut E,
+    v: &[Relation],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_events<E: Encoder>(
+    encoder: &mut E,
+    v: &[Event],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_town<E: Encoder>(
+    encoder: &mut E,
+    v: &TownState,
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_world<E: Encoder>(
+    encoder: &mut E,
+    v: &WorldState,
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_cold_fall_speed<E: Encoder>(
+    encoder: &mut E,
+    v: &[u8],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_hot_z<E: Encoder>(
+    encoder: &mut E,
+    v: &[u8],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+#[inline(never)]
+fn encode_hot_fall_speed<E: Encoder>(
+    encoder: &mut E,
+    v: &[u8],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
+}
+
+impl Encode for WorldSnapshot {
+    fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
+        self.tick.encode(encoder)?;
+        self.world_seed.encode(encoder)?;
+        self.rng_states.encode(encoder)?;
+        encode_entities_hot(encoder, &self.entities_hot)?;
+        encode_entities_cold(encoder, &self.entities_cold)?;
+        encode_entities_cheap(encoder, &self.entities_cheap)?;
+        self.shared_model.encode(encoder)?;
+        encode_heroes(encoder, &self.heroes)?;
+        encode_relations(encoder, &self.relations)?;
+        encode_events(encoder, &self.events_log_tail)?;
+        encode_town(encoder, &self.town)?;
+        encode_world(encoder, &self.world)?;
+        encode_hot_z(encoder, &self.hot_z)?;
+        encode_hot_fall_speed(encoder, &self.hot_fall_speed)?;
+        encode_cold_fall_speed(encoder, &self.cold_fall_speed)?;
+        Ok(())
+    }
+}
+
 #[inline(never)]
 fn decode_entities_hot<C, D: Decoder<Context = C>>(
     decoder: &mut D,
@@ -237,6 +445,13 @@ fn decode_entities_cold<C, D: Decoder<Context = C>>(
     decoder: &mut D,
 ) -> Result<Vec<EntityCold>, DecodeError> {
     Vec::<EntityCold>::decode(decoder)
+}
+
+#[inline(never)]
+fn decode_entities_cold_v2<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<Vec<EntityColdV2>, DecodeError> {
+    Vec::<EntityColdV2>::decode(decoder)
 }
 
 #[inline(never)]
@@ -267,6 +482,41 @@ fn decode_events<C, D: Decoder<Context = C>>(
     Vec::<Event>::decode(decoder)
 }
 
+#[inline(never)]
+fn decode_town<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<TownState, DecodeError> {
+    TownState::decode(decoder)
+}
+
+#[inline(never)]
+fn decode_world<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<WorldState, DecodeError> {
+    WorldState::decode(decoder)
+}
+
+#[inline(never)]
+fn decode_hot_z<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<Vec<u8>, DecodeError> {
+    Vec::<u8>::decode(decoder)
+}
+
+#[inline(never)]
+fn decode_hot_fall_speed<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<Vec<u8>, DecodeError> {
+    Vec::<u8>::decode(decoder)
+}
+
+#[inline(never)]
+fn decode_cold_fall_speed<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<Vec<u8>, DecodeError> {
+    Vec::<u8>::decode(decoder)
+}
+
 impl<C> Decode<C> for WorldSnapshot {
     fn decode<D: Decoder<Context = C>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self {
@@ -280,7 +530,11 @@ impl<C> Decode<C> for WorldSnapshot {
             heroes: decode_heroes(decoder)?,
             relations: decode_relations(decoder)?,
             events_log_tail: decode_events(decoder)?,
-            town: TownState::decode(decoder)?,
+            town: decode_town(decoder)?,
+            world: decode_world(decoder)?,
+            hot_z: decode_hot_z(decoder)?,
+            hot_fall_speed: decode_hot_fall_speed(decoder)?,
+            cold_fall_speed: decode_cold_fall_speed(decoder)?,
         })
     }
 }
@@ -294,7 +548,9 @@ pub struct WorldSnapshotV1 {
     pub world_seed: u64,
     pub rng_states: [RngState; 6],
     pub entities_hot: Vec<EntityHot>,
-    pub entities_cold: Vec<EntityCold>,
+    /// v1 文件的冷行是 28 B 布局（`EntityColdV2`），不可用 32 B 的
+    /// `EntityCold` 解码，否则错位。
+    pub entities_cold: Vec<EntityColdV2>,
     pub entities_cheap: Vec<EntityCheap>,
     pub shared_model: SharedModel,
     pub heroes: Vec<HeroWeights>,
@@ -303,20 +559,94 @@ pub struct WorldSnapshotV1 {
 }
 
 impl From<WorldSnapshotV1> for WorldSnapshot {
-    /// v1 → v2 迁移：其余字段原样，镇 = 默认空镇。
+    /// v1 → v3 迁移：其余字段原样，镇 = 默认空镇、世界 = 默认、
+    /// 热 z / 下落速度 = 全 0（与热实体等长）、冷 z = 0、冷下落速度全 0。
     fn from(v1: WorldSnapshotV1) -> Self {
+        let n_hot = v1.entities_hot.len();
+        let n_cold = v1.entities_cold.len();
         Self {
             tick: v1.tick,
             world_seed: v1.world_seed,
             rng_states: v1.rng_states,
             entities_hot: v1.entities_hot,
-            entities_cold: v1.entities_cold,
+            entities_cold: v1.entities_cold.into_iter().map(EntityCold::from).collect(),
             entities_cheap: v1.entities_cheap,
             shared_model: v1.shared_model,
             heroes: v1.heroes,
             relations: v1.relations,
             events_log_tail: v1.events_log_tail,
             town: TownState::default(),
+            world: WorldState::default(),
+            hot_z: vec![0; n_hot],
+            hot_fall_speed: vec![0; n_hot],
+            cold_fall_speed: vec![0; n_cold],
+        }
+    }
+}
+
+/// v2 快照（SIM_VERSION 2）：与 `WorldSnapshot` 的 v2 形态同字段——
+/// 含末尾的 `town`，但冷行仍是 28 B 布局、且无 `world` / `hot_z` /
+/// `hot_fall_speed`。`load_snapshot` 读到 sim_version == 2 的文件时先按
+/// 本结构解码，再迁移（镇原样、世界 = 默认、z = 0；蓝图 §3.6）。
+/// `Decode` 手写（不 derive）：`TownState` 只有手写 `Decode`、无
+/// `BorrowDecode`，derive(Decode) 会同时生成 `BorrowDecode` impl 而失败；
+/// 与 `WorldSnapshot` 同款手写原因（大字段经 `#[inline(never)]` 辅助解码，
+/// 免 debug 栈溢出）。
+#[derive(Clone, PartialEq, Eq, Encode, Debug)]
+pub struct WorldSnapshotV2 {
+    pub tick: u64,
+    pub world_seed: u64,
+    pub rng_states: [RngState; 6],
+    pub entities_hot: Vec<EntityHot>,
+    pub entities_cold: Vec<EntityColdV2>,
+    pub entities_cheap: Vec<EntityCheap>,
+    pub shared_model: SharedModel,
+    pub heroes: Vec<HeroWeights>,
+    pub relations: Vec<Relation>,
+    pub events_log_tail: Vec<Event>,
+    pub town: TownState,
+}
+
+impl<C> Decode<C> for WorldSnapshotV2 {
+    fn decode<D: Decoder<Context = C>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        Ok(Self {
+            tick: u64::decode(decoder)?,
+            world_seed: u64::decode(decoder)?,
+            rng_states: <[RngState; 6] as Decode<C>>::decode(decoder)?,
+            entities_hot: decode_entities_hot(decoder)?,
+            entities_cold: decode_entities_cold_v2(decoder)?,
+            entities_cheap: decode_entities_cheap(decoder)?,
+            shared_model: SharedModel::decode(decoder)?,
+            heroes: decode_heroes(decoder)?,
+            relations: decode_relations(decoder)?,
+            events_log_tail: decode_events(decoder)?,
+            town: TownState::decode(decoder)?,
+        })
+    }
+}
+
+impl From<WorldSnapshotV2> for WorldSnapshot {
+    /// v2 → v3 迁移：镇原样；世界 = 默认、热 z / 下落速度 = 全 0、
+    /// 冷 z = 0、冷下落速度全 0。
+    fn from(v2: WorldSnapshotV2) -> Self {
+        let n_hot = v2.entities_hot.len();
+        let n_cold = v2.entities_cold.len();
+        Self {
+            tick: v2.tick,
+            world_seed: v2.world_seed,
+            rng_states: v2.rng_states,
+            entities_hot: v2.entities_hot,
+            entities_cold: v2.entities_cold.into_iter().map(EntityCold::from).collect(),
+            entities_cheap: v2.entities_cheap,
+            shared_model: v2.shared_model,
+            heroes: v2.heroes,
+            relations: v2.relations,
+            events_log_tail: v2.events_log_tail,
+            town: v2.town,
+            world: WorldState::default(),
+            hot_z: vec![0; n_hot],
+            hot_fall_speed: vec![0; n_hot],
+            cold_fall_speed: vec![0; n_cold],
         }
     }
 }
@@ -486,7 +816,9 @@ pub fn save_snapshot(snap: &WorldSnapshot) -> Result<Vec<u8>, String> {
 
 /// 加载 .dsim：验包头 → 解压 → 验 payload_crc → bincode 解码。
 /// sim_version 分流（蓝图 §3.6）：1 → 按 `WorldSnapshotV1` 解码后迁移
-/// （镇 = 默认空镇）；2 → 按当前 `WorldSnapshot` 解码；其余拒绝。
+/// （镇 = 默认空镇、世界 = 默认、z = 0）；2 → 按 `WorldSnapshotV2`
+/// 解码后迁移（镇原样、世界 = 默认、z = 0）；3 → 按当前
+/// `WorldSnapshot` 解码；其余拒绝。
 pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
     let header = Header::parse(bytes)?;
     let compressed = bytes
@@ -518,6 +850,12 @@ pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
                     .map_err(|e| format!("bincode decode (v1): {e}"))?;
             WorldSnapshot::from(v1)
         }
+        2 => {
+            let (v2, _): (WorldSnapshotV2, usize) =
+                bincode_next::decode_from_slice(&payload, bincode_config())
+                    .map_err(|e| format!("bincode decode (v2): {e}"))?;
+            WorldSnapshot::from(v2)
+        }
         SIM_VERSION => {
             let (snap, _): (WorldSnapshot, usize) =
                 bincode_next::decode_from_slice(&payload, bincode_config())
@@ -526,7 +864,7 @@ pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
         }
         other => {
             return Err(format!(
-                "unsupported sim_version: {other} (supported: 1, {SIM_VERSION})"
+                "unsupported sim_version: {other} (supported: 1, 2, {SIM_VERSION})"
             ));
         }
     };
@@ -609,6 +947,12 @@ pub fn snapshot_from_world(world: &mut HecsWorld, tick: u64, world_seed: u64) ->
         // 镇状态不在 hecs 世界里（FullSim 的 save 钩子在提取后另行挂接）；
         // 此处默认空镇，调用方须在 `save()` 里覆盖为真实镇状态。
         town: TownState::default(),
+        // 世界 / 热 z / 下落速度同样不在 hecs 世界里（FullSim 的 save 钩子
+        // 在提取后另行挂接）；此处默认/空，调用方须在 `save()` 里覆盖。
+        world: WorldState::default(),
+        hot_z: Vec::new(),
+        hot_fall_speed: Vec::new(),
+        cold_fall_speed: Vec::new(),
     }
 }
 
@@ -701,10 +1045,10 @@ pub fn load_into_world(
 // deepsim-core 的 canonical 实现，字节应与 S0-6 fixture-v1.dsim 一致）
 // ---------------------------------------------------------------------------
 
-/// 基准场景：Hot 10,000（64 B）+ Cold 40,000（28 B）+ 廉价 50,000（16 B）
+/// 基准场景：Hot 10,000（64 B）+ Cold 40,000（32 B，P2）+ 廉价 50,000（16 B）
 /// + 关系 400,000 条（16 B，平均 4 条/实体）+ 英雄 100 × 2k int8
-/// + 共享模型 2k int8 + RNG 流 6 × 32 B + 事件尾 64 条。
-/// seed=42，tick=1000，SIM_VERSION=2，FORMAT_VERSION=1。
+/// + 共享模型 2k int8 + RNG 流 6 × 32 B + 事件尾 64 条 + 默认空世界。
+/// seed=42，tick=1000，SIM_VERSION=3，FORMAT_VERSION=1。
 /// S0-6 实测：未压缩 payload 9,170,136 B，压缩后 5,243,753 B（5.001 MiB），
 /// 通过 ≤8 MB 验收；本函数供阶段 2 的大小验收测试复用。
 ///
@@ -803,6 +1147,11 @@ fn build_snapshot(
             home_cell: rng_cold.next_bounded(65_536) as u16,
             kind: rng_cold.next_bounded(4) as u8,
             flags: 0,
+            // P2：z 抽签必须放在本实体全部旧抽签之后——旧抽签的顺序
+            // 与取值是已钉住的基线口径（`benchmark_snapshot_*`），
+            // 新抽签插到前面会改写后续所有实体的取值。
+            pos_z: rng_cold.next_bounded(32) as u8,
+            _pad: [0; 3],
         });
     }
     let mut cheap = Vec::with_capacity(n_cheap as usize);
@@ -868,8 +1217,17 @@ fn build_snapshot(
         relations,
         events_log_tail: events,
         // 基准/最坏场景的镇是默认空镇（只钉大小与 CRC；带镇的往返
-        // 由 `snapshot_with_town_roundtrips` 另行覆盖）。
+        // 由 `snapshot_with_town_roundtrips` 另行覆盖）。世界同理是
+        // 默认空世界（创世世界往返由 `snapshot_with_world_roundtrips`
+        // 另行覆盖；此处用默认是避免每次基准生成都跑 200 年历史
+        // + 1024×1024 高度图，debug 下约 1.6 s/次）。
         town: TownState::default(),
+        world: WorldState::default(),
+        // 热 z / 下落速度全 0（与热实体等长）；冷下落速度全 0
+        // （与冷实体等长）。
+        hot_z: vec![0; n_hot as usize],
+        hot_fall_speed: vec![0; n_hot as usize],
+        cold_fall_speed: vec![0; n_cold as usize],
     }
 }
 
@@ -889,6 +1247,16 @@ mod tests {
 
     #[test]
     fn benchmark_snapshot_size_matches_s06_fixture() {
+        // 本体在 8 MB 栈线程里跑（同 s06 测试注释；完整 save+load 的
+        // debug 峰值帧 2–3 MB，默认 2 MB 栈溢出）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(benchmark_snapshot_size_matches_s06_fixture_inner)
+            .expect("spawn size fixture test worker");
+        h.join().expect("size fixture test worker panicked");
+    }
+
+    fn benchmark_snapshot_size_matches_s06_fixture_inner() {
         // S0-6 实测：压缩后 5,243,753 B（5.001 MiB）≤ 8 MB；
         // 未压缩 payload 9,170,136 B。阶段 2 的压缩后为 5,243,752 B，
         // 差 1 B——已用诊断确认唯一差异是 rng_states 槽位顺序：
@@ -900,10 +1268,10 @@ mod tests {
         // 故此处钉阶段 2 的实测值，并以 payload_len 与往返相等为准。
         let snap = benchmark_snapshot();
         let bytes = save_snapshot(&snap).unwrap();
-        assert_eq!(bytes.len(), 5_243_817, "compressed size (stage-2 value)");
+        assert_eq!(bytes.len(), 5_284_572, "compressed size (stage-2 value; P2: +40,755 B vs 5,243,817——冷行 28 B → 32 B，40,000 冷实体 +160,000 B 未压缩)");
         let (header, back) = load_snapshot(&bytes).unwrap();
-        assert_eq!(header.payload_len, 9_242_748);
-        assert_eq!(header.payload_crc, 0x0a2e256243f1d520);
+        assert_eq!(header.payload_len, 9_463_146);
+        assert_eq!(header.payload_crc, 0xc4bac2a7c3f2243);
         assert_eq!(back, snap);
     }
 
@@ -922,6 +1290,16 @@ mod tests {
 
     #[test]
     fn benchmark_snapshot_s06_rng_order_reproduces_fixture() {
+        // 见函数末尾：本体在 8 MB 栈线程里跑（debug 峰值帧 2–4 MB，
+        // 默认 2 MB 栈溢出；4 MB 可通过，8 MB 留余量）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(benchmark_snapshot_s06_rng_order_reproduces_fixture_inner)
+            .expect("spawn s06 fixture test worker");
+        h.join().expect("s06 fixture test worker panicked");
+    }
+
+    fn benchmark_snapshot_s06_rng_order_reproduces_fixture_inner() {
         // R-8：S0-6 fixture 差 1 字节的原因查明（独立复现验证，不只是转述
         // MODULE3.md 的诊断）。唯一差异是 `rng_states` 槽位顺序：
         // 阶段 2 起用 deepsim-core 的规范 `RngRegistry` 顺序
@@ -940,7 +1318,7 @@ mod tests {
         // 的零值段上，只延长了已有的零值游程），故两个顺序的**绝对值**
         // 都变了，但 **差值**不变——本测试改钉差值（R-8 的取证故事），
         // 绝对值由 `benchmark_snapshot_size_matches_s06_fixture` 另行钉住：
-        // - 未压缩 payload 长度两顺序相等（9,242,748 B）；
+        // - 未压缩 payload 长度两顺序相等（9,423,138 B，P2 重定）；
         // - 压缩后 S0-6 顺序比阶段 2 顺序恰好长 1 B（5,243,818 vs 5,243,817）；
         // - 两 CRC 各钉一个新值（镇字段加入后的重定基线，P0-1 重修后重定）。
         let (stage2_len, stage2_payload_len, stage2_crc) =
@@ -951,25 +1329,40 @@ mod tests {
         snap.rng_states = [states[0], states[1], states[2], states[3], states[5], social];
         let (s06_len, s06_payload_len, s06_crc) = save_load_stats(snap);
         assert_eq!(s06_payload_len, stage2_payload_len);
-        assert_eq!(s06_payload_len, 9_242_748);
+        assert_eq!(s06_payload_len, 9_463_146);
         assert_eq!(s06_len, stage2_len + 1, "S0-6 order is exactly 1 B longer");
-        assert_eq!(s06_len, 5_243_818, "S0-6 order compressed size");
-        assert_eq!(stage2_len, 5_243_817, "stage-2 order compressed size");
-        assert_eq!(stage2_crc, 0x0a2e256243f1d520);
-        assert_eq!(s06_crc, 0x44d63cb8caa4f92a);
+        assert_eq!(s06_len, 5_284_573, "S0-6 order compressed size (P2: stage-2 顺序 +1 B 的关系保持，绝对值重定)");
+        assert_eq!(stage2_len, 5_284_572, "stage-2 order compressed size");
+        assert_eq!(stage2_crc, 0xc4bac2a7c3f2243);
+        assert_eq!(s06_crc, 0xdf5e7331a545d580);
     }
 
     #[test]
     fn v1_snapshot_migrates_with_empty_town() {
-        // SIM_VERSION 2 迁移：v1 文件（无 town 字段，sim_version=1）
-        // 须仍可读，镇 = 默认空镇，其余字段原样。
+        // 本体在 8 MB 栈线程里跑（同款原因；v1 文件的 load 回读亦是
+        // 完整 save+load 路径）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(v1_snapshot_migrates_with_empty_town_inner)
+            .expect("spawn v1 migration test worker");
+        h.join().expect("v1 migration test worker panicked");
+    }
+
+    fn v1_snapshot_migrates_with_empty_town_inner() {
+        // SIM_VERSION 3 迁移：v1 文件（无 town/world 字段，sim_version=1，
+        // 冷行 28 B）须仍可读，镇 = 默认空镇、世界 = 默认、z = 0，
+        // 其余字段原样。
         let snap = benchmark_snapshot();
         let v1 = WorldSnapshotV1 {
             tick: snap.tick,
             world_seed: snap.world_seed,
             rng_states: snap.rng_states,
             entities_hot: snap.entities_hot.clone(),
-            entities_cold: snap.entities_cold.clone(),
+            entities_cold: snap
+                .entities_cold
+                .iter()
+                .map(|c| EntityColdV2::from(*c))
+                .collect(),
             entities_cheap: snap.entities_cheap.clone(),
             shared_model: snap.shared_model.clone(),
             heroes: snap.heroes.clone(),
@@ -986,16 +1379,25 @@ mod tests {
         let (h2, back) = load_snapshot(&bytes).unwrap();
         assert_eq!(h2.sim_version, 1);
         assert_eq!(back.town, TownState::default());
+        assert_eq!(back.world, WorldState::default());
+        assert_eq!(back.hot_z.len(), snap.entities_hot.len());
+        assert!(back.hot_z.iter().all(|&z| z == 0));
+        assert_eq!(back.hot_fall_speed.len(), snap.entities_hot.len());
+        assert!(back.hot_fall_speed.iter().all(|&s| s == 0));
+        assert_eq!(back.cold_fall_speed.len(), snap.entities_cold.len());
+        assert!(back.cold_fall_speed.iter().all(|&s| s == 0));
+        assert!(back.entities_cold.iter().all(|c| c.pos_z == 0));
         assert_eq!(back.entities_hot.len(), snap.entities_hot.len());
         assert_eq!(back.entities_cold.len(), snap.entities_cold.len());
         assert_eq!(back.relations.len(), snap.relations.len());
         assert_eq!(back.tick, snap.tick);
         assert_eq!(back.world_seed, snap.world_seed);
-        // 不支持的 sim_version 拒绝（改包头 sim_version=3，包头哈希重算）。
+        // 不支持的 sim_version 拒绝（改包头 sim_version=4，包头哈希重算；
+        // P2 之前此处是 3，3 现已是当前版本）。
         let mut bad = bytes.clone();
-        bad[8..12].copy_from_slice(&3u32.to_le_bytes());
+        bad[8..12].copy_from_slice(&4u32.to_le_bytes());
         let fixed = Header::new(
-            3,
+            4,
             snap.tick,
             snap.world_seed,
             payload.len() as u64,
@@ -1006,7 +1408,111 @@ mod tests {
     }
 
     #[test]
+    fn v2_snapshot_migrates_with_default_world() {
+        // 本体在 8 MB 栈线程里跑（同款原因；带创世镇的 v2 文件 load
+        // 在默认 2 MB 栈下溢出）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(v2_snapshot_migrates_with_default_world_inner)
+            .expect("spawn v2 migration test worker");
+        h.join().expect("v2 migration test worker panicked");
+    }
+
+    fn v2_snapshot_migrates_with_default_world_inner() {
+        // SIM_VERSION 3 迁移：v2 文件（含 town、冷行 28 B，无 world 字段，
+        // sim_version=2）须仍可读，镇原样、世界 = 默认、z = 0。
+        let snap = benchmark_snapshot();
+        let mut snap_town = snap.clone();
+        snap_town.town = TownState::genesis(42, 1_000);
+        let v2 = WorldSnapshotV2 {
+            tick: snap_town.tick,
+            world_seed: snap_town.world_seed,
+            rng_states: snap_town.rng_states,
+            entities_hot: snap_town.entities_hot.clone(),
+            entities_cold: snap_town
+                .entities_cold
+                .iter()
+                .map(|c| EntityColdV2::from(*c))
+                .collect(),
+            entities_cheap: snap_town.entities_cheap.clone(),
+            shared_model: snap_town.shared_model.clone(),
+            heroes: snap_town.heroes.clone(),
+            relations: snap_town.relations.clone(),
+            events_log_tail: snap_town.events_log_tail.clone(),
+            town: snap_town.town.clone(),
+        };
+        let payload = bincode_next::encode_to_vec(&v2, bincode_config()).unwrap();
+        let crc = xxhash_rust::xxh3::xxh3_64(&payload);
+        let compressed = zstd::bulk::compress(&payload, 3).unwrap();
+        let header = Header::new(2, snap_town.tick, snap_town.world_seed, payload.len() as u64, crc);
+        let mut bytes = Vec::with_capacity(52 + compressed.len());
+        bytes.extend_from_slice(&header.to_bytes());
+        bytes.extend_from_slice(&compressed);
+        let (h2, back) = load_snapshot(&bytes).unwrap();
+        assert_eq!(h2.sim_version, 2);
+        assert_eq!(back.town, snap_town.town);
+        assert_eq!(back.world, WorldState::default());
+        assert_eq!(back.hot_z.len(), snap_town.entities_hot.len());
+        assert!(back.hot_z.iter().all(|&z| z == 0));
+        assert_eq!(back.cold_fall_speed.len(), snap_town.entities_cold.len());
+        assert!(back.cold_fall_speed.iter().all(|&s| s == 0));
+        assert!(back.entities_cold.iter().all(|c| c.pos_z == 0));
+        assert_eq!(back.entities_hot, snap_town.entities_hot);
+        assert_eq!(back.relations.len(), snap_town.relations.len());
+    }
+
+    #[test]
+    fn snapshot_with_world_roundtrips() {
+        // 本体在 8 MB 栈线程里跑：完整 save+load 的 debug 峰值帧 2–3 MB
+        // （load_snapshot 一层函数帧即顶过默认 2 MB，见 s06 测试注释），
+        // 与 `benchmark_snapshot_s06_*` 同款做法。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(snapshot_with_world_roundtrips_inner)
+            .expect("spawn world roundtrip test worker");
+        h.join().expect("world roundtrip test worker panicked");
+    }
+
+    fn snapshot_with_world_roundtrips_inner() {
+        // 带真实创世世界的快照：世界（参数 + delta + 9 镇 + 200 年历史）
+        // + 热 z / 下落速度非零，保存→加载须逐值相等，且状态哈希稳定。
+        let mut snap = benchmark_snapshot();
+        snap.world = WorldState::genesis(42);
+        assert_eq!(snap.world.towns.len(), 9);
+        assert!(!snap.world.history.is_empty());
+        for (i, z) in snap.hot_z.iter_mut().enumerate() {
+            *z = (i % 32) as u8;
+        }
+        for (i, s) in snap.hot_fall_speed.iter_mut().enumerate() {
+            *s = (i % 5) as u8;
+        }
+        for (i, s) in snap.cold_fall_speed.iter_mut().enumerate() {
+            *s = (i % 5) as u8;
+        }
+        let bytes = save_snapshot(&snap).unwrap();
+        let (header, back) = load_snapshot(&bytes).unwrap();
+        assert_eq!(header.sim_version, SIM_VERSION);
+        assert_eq!(back, snap);
+        assert_eq!(snapshot_hash(&back).unwrap(), snapshot_hash(&snap).unwrap());
+        assert_eq!(back.world.towns.len(), 9);
+        assert_eq!(back.world.history.len(), snap.world.history.len());
+        assert_eq!(back.hot_z[7], 7);
+        assert_eq!(back.hot_fall_speed[4], 4);
+        assert_eq!(back.cold_fall_speed[4], 4);
+    }
+
+    #[test]
     fn snapshot_with_town_roundtrips() {
+        // 本体在 8 MB 栈线程里跑（同上；创世镇 + 完整 save+load 在
+        // 默认 2 MB 栈下溢出，3 MB 可通过）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(snapshot_with_town_roundtrips_inner)
+            .expect("spawn town roundtrip test worker");
+        h.join().expect("town roundtrip test worker panicked");
+    }
+
+    fn snapshot_with_town_roundtrips_inner() {
         // 带真实镇的快照：创世镇（seed=42）挂到基准快照上，保存→加载
         // 须逐值相等，且状态哈希稳定。
         let mut snap = benchmark_snapshot();
@@ -1034,6 +1540,15 @@ mod tests {
 
     #[test]
     fn worst_case_snapshot_size_within_12mb() {
+        // 本体在 8 MB 栈线程里跑（同款原因；最坏场景 save+load 更重）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(worst_case_snapshot_size_within_12mb_inner)
+            .expect("spawn worst-case test worker");
+        h.join().expect("worst-case test worker panicked");
+    }
+
+    fn worst_case_snapshot_size_within_12mb_inner() {
         // R-8：最坏场景重测（蓝图 §3.6 / §10 存档行：最坏场景压缩后 ≤12 MB）。
         // 口径：全热 100,000 实体 + 关系 400,000 条（4 条/实体上限）+
         // 英雄权重 1,000 个 × 2k int8（见 `worst_case_snapshot` 文档）。

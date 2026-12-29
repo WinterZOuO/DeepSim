@@ -76,6 +76,10 @@ use deepsim_core::town::{
     derive_job_priority, location_at, node_resource_kind, season_of_tick, tile_from_metres,
     TownState, JOB_HAUL, JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS,
 };
+use deepsim_core::world::{
+    fall_damage, fall_step, Terrain, WorldState,
+    world_step as core_world_step,
+};
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
 use deepsim_core::reward::{production_reward, RewardInput};
 use deepsim_core::rng::{
@@ -89,6 +93,7 @@ use deepsim_nn::{
 };
 use deepsim_save::async_save::{AsyncSaver, SaveOutcome};
 use deepsim_save::snapshot_from_world;
+use deepsim_save::WorldSnapshot;
 use deepsim_sim::astar::{PathRequest, PATH_PRIORITY_REPLAN, PATH_PRIORITY_WAKE_HARD};
 use deepsim_sim::cold_hot::NEEDS_DECAY_PER_TICK;
 use deepsim_sim::flow_field::{FlowFieldKey, EDGE_EAST, REGION_CELL_COUNT};
@@ -605,6 +610,24 @@ pub struct FullSim {
     /// `u8::MAX` = 本批未决策）。派生缓存，不进 `hash()`、不进快照
     /// （与 `hero_last_action` 同款口径；采集钩子只读它）。
     pub last_action: Vec<u8>,
+    /// 每实体的 z 层（Stage 5 P2：并行侧列，HotRow 保持 64 B）。
+    /// 只在接世界后有意义（未接世界全 0）；冷实体休眠时由 `run_ticks`
+    /// 经 `set_cold_pos_z` 同步进 ColdRow，唤醒时侧列保留、仍是权威值。
+    /// 有世界时进 `hash()` 与快照（`save()` 里挂到 `WorldSnapshot.hot_z`）。
+    pub pos_z: Vec<u8>,
+    /// 每实体的坠落速度（层/tick，0 = 未在坠落；Stage 5 P2 新增）。
+    /// 与 `pos_z` 同款口径：只在接世界后有意义；有世界时进 `hash()`
+    /// 与快照（热实体 → `WorldSnapshot.hot_fall_speed`，冷实体 →
+    /// `WorldSnapshot.cold_fall_speed`，见 `save()`）。
+    pub fall_speed: Vec<u8>,
+    /// Stage 5 P2：世界状态（`None` = 未接世界；`attach_world` 后接世界）。
+    /// 世界状态进 `hash()`（有世界时条件混入，无世界时哈希逐位不变，
+    /// 与 P1 镇同款口径）与 L8 快照（`save()` 里挂到 `WorldSnapshot.world`，
+    /// SIM_VERSION 3）。
+    pub world_state: Option<WorldState>,
+    /// 派生地形视图（由 `world_state.params + world_seed` 纯函数再生，
+    /// 不序列化、不进哈希——哈希覆盖的是派生源 `world_state`）。
+    pub terrain: Option<Terrain>,
 }
 
 impl FullSim {
@@ -742,6 +765,10 @@ impl FullSim {
             town: None,
             job_priority: vec![[0; JOB_KIND_COUNT]; n],
             last_action: vec![u8::MAX; n],
+            pos_z: vec![0; n],
+            fall_speed: vec![0; n],
+            world_state: None,
+            terrain: None,
         }
     }
 
@@ -751,6 +778,99 @@ impl FullSim {
     #[allow(dead_code)]
     pub fn attach_town(&mut self, seed: u64) {
         self.town = Some(TownState::genesis(seed, self.tick()));
+    }
+
+    /// Stage 5 P2：接世界（创世世界 + 派生地形）。须在跑 tick 之前调。
+    /// 全部实体按 (x, y) 米坐标落到地表层 `height_at` 上（z = 地表层）；
+    /// 小镇内即世界 z=7（`TOWN_WORLD_Z0`，地表层本身就是可行走地面）。
+    /// 接世界不挪 x/y，只定 z。创世含 Terrain 生成（纯函数、便宜）
+    /// 与 200 年历史演化（9 镇 × 200 年，毫秒级）。
+    #[allow(dead_code)]
+    pub fn attach_world(&mut self, seed: u64) {
+        let world_state = WorldState::genesis(seed);
+        let terrain = Terrain::new(seed, world_state.params);
+        for i in 0..self.n {
+            let tx = (self.pos[i][0].max(0.0) / 2.0) as u16;
+            let ty = (self.pos[i][1].max(0.0) / 2.0) as u16;
+            self.pos_z[i] = terrain.height_at(tx.min(1023), ty.min(1023));
+        }
+        self.world_state = Some(world_state);
+        self.terrain = Some(terrain);
+    }
+
+    /// Stage 5 P2：每 tick 的世界步（单线程、id 顺序，与线程数无关）。
+    /// 未接世界时 no-op。顺序：① 坠落（逐热实体，`fall_step` 纯函数；
+    /// 落地伤害与落层数计入世界计数器）；② 核心 `world_step`
+    /// （流体/日气候/年演化）。世界先 `take` 出来再放回（与 `town_hook`
+    /// 同款做法，避免与 `self` 其他字段的借用冲突）。
+    fn world_step(&mut self) {
+        let Some(mut world_state) = self.world_state.take() else {
+            return;
+        };
+        let Some(terrain) = self.terrain.as_ref() else {
+            self.world_state = Some(world_state);
+            return;
+        };
+        // ① 坠落：只对热实体；位置按 (x, y) 米坐标换 tile（2 m/tile，
+        // 钳制到 1,024×1,024 本地地图内）。
+        for i in 0..self.n {
+            if !self.hot[i] {
+                continue;
+            }
+            let tx = (self.pos[i][0].max(0.0) / 2.0) as u16;
+            let ty = (self.pos[i][1].max(0.0) / 2.0) as u16;
+            let (nz, ns, fallen, landed) = fall_step(
+                terrain,
+                &world_state,
+                tx.min(1023),
+                ty.min(1023),
+                self.pos_z[i],
+                self.fall_speed[i],
+            );
+            if fallen > 0 {
+                world_state.falls_total += 1;
+                world_state.fall_layers_total += fallen as u64;
+                world_state.fall_damage_total += fall_damage(fallen) as u64;
+            }
+            // 落到 z=0 仍无支撑才是掉进岩浆海（仍在半空下落时不计）。
+            if !landed && nz == 0 {
+                world_state.magma_falls += 1;
+            }
+            self.pos_z[i] = nz;
+            self.fall_speed[i] = ns;
+        }
+        // ② 核心世界步（流体/日气候/年演化）。
+        let tick = self.tick();
+        core_world_step(terrain, &mut world_state, tick);
+        self.world_state = Some(world_state);
+    }
+
+    /// Stage 5 P2：把快照的世界部分恢复进 FullSim（测试用；生产加载路径
+    /// 由 `load_into_world` + 调用方接线）。
+    /// - `world_state` / `terrain`：快照世界 + 派生地形重建；
+    /// - `pos_z` / `fall_speed`：热实体按 `entity_index` 回填侧列，
+    ///   冷实体按 `ColdRow.pos_z` / `cold_fall_speed` 回填侧列
+    ///   （侧列覆盖全部槽位；`entity_index` 即槽位下标，见 `save()`）。
+    #[allow(dead_code)]
+    pub fn restore_world(&mut self, snap: &WorldSnapshot) {
+        let world_state = snap.world.clone();
+        let terrain = Terrain::new(snap.world_seed, world_state.params);
+        for (k, e) in snap.entities_hot.iter().enumerate() {
+            let slot = e.entity_index as usize;
+            if slot < self.n {
+                self.pos_z[slot] = snap.hot_z[k];
+                self.fall_speed[slot] = snap.hot_fall_speed[k];
+            }
+        }
+        for (k, c) in snap.entities_cold.iter().enumerate() {
+            let slot = c.entity_index as usize;
+            if slot < self.n {
+                self.pos_z[slot] = c.pos_z;
+                self.fall_speed[slot] = snap.cold_fall_speed[k];
+            }
+        }
+        self.world_state = Some(world_state);
+        self.terrain = Some(terrain);
     }
 
     /// Stage 5 P1：L3 批后的镇钩子（单线程、id 顺序，与线程数无关）。
@@ -898,6 +1018,9 @@ impl FullSim {
         if let Some(town) = self.town.as_mut() {
             town.tick_jobs();
         }
+        // Stage 5 P2：世界步（流体/坠落/气候/年演化；未接世界时 no-op）。
+        // 放在调度器步之后、做梦早退之前——无做梦时也须推进。
+        self.world_step();
         // 先算窗口（`self.tick()` 借整个 `self`，须在借 `self.dream`
         // 之前完成，否则与 `sched` 的可变借用冲突）。
         if self.dream.is_none() {
@@ -1244,6 +1367,18 @@ impl FullSim {
         // 与 `TownState::mix_hash` 同款 FNV-1a 口径（见 town_p1.rs 交叉核对）。
         if let Some(town) = &self.town {
             town.mix_hash(&mut h);
+        }
+        // Stage 5 P2：世界状态条件混入（与 P1 镇同款口径）——无世界时
+        // 上面已与改动前逐位相同；有世界时世界状态进哈希，全部槽位的
+        // z 与坠落速度（并行侧列；冷实体休眠时侧列保留，是唤醒后的
+        // 权威值）进哈希。冷实体的 z 不另在 ColdRow 循环里混——
+        // 侧列已覆盖全部 n 个槽位，循环里再混一次即重复计数。
+        if let Some(world_state) = &self.world_state {
+            world_state.mix_hash(&mut h);
+            for i in 0..self.n {
+                fnv_mix(&mut h, self.pos_z[i] as u64);
+                fnv_mix(&mut h, self.fall_speed[i] as u64);
+            }
         }
         h
     }
@@ -2744,6 +2879,31 @@ impl TickHooks for FullSim {
             if let Some(town) = &self.town {
                 snap.town = town.clone();
             }
+            // Stage 5 P2：接世界时把世界状态 + z / 坠落速度挂到快照上
+            // （SIM_VERSION 3）；未接世界时快照世界为默认、z 全空，
+            // 与旧行为一致（`snapshot_from_world` 的默认值）。
+            // 热 z / 速度只取热实体（与 `snap.entities_hot` 等长、顺序一致，
+            // `entity_index` 即槽位下标——harness 按顺序生成、无删除）；
+            // 冷实体的 z 在各自 ColdRow.pos_z 里（休眠时已同步），
+            // 冷速度另存 `cold_fall_speed`（与 `entities_cold` 等长）。
+            if let Some(world_state) = &self.world_state {
+                snap.world = world_state.clone();
+                snap.hot_z = snap
+                    .entities_hot
+                    .iter()
+                    .map(|e| self.pos_z[e.entity_index as usize])
+                    .collect();
+                snap.hot_fall_speed = snap
+                    .entities_hot
+                    .iter()
+                    .map(|e| self.fall_speed[e.entity_index as usize])
+                    .collect();
+                snap.cold_fall_speed = snap
+                    .entities_cold
+                    .iter()
+                    .map(|c| self.fall_speed[c.entity_index as usize])
+                    .collect();
+            }
             let rx = tap.saver.request_save(snap, tap.path.clone());
             tap.receipts.push(rx);
         }
@@ -2820,6 +2980,14 @@ pub fn run_ticks(
             assert_eq!(mstats.slept, 100, "tick 100 must sleep exactly 100");
             for h in sim.hot.iter_mut().take(100) {
                 *h = false;
+            }
+            // Stage 5 P2：接世界时把休眠实体的 z 同步进 ColdRow
+            // （SimWorld 的快照不知道 z；侧列仍是唤醒后的权威值，
+            // 此处只补快照用的 ColdRow 副本）。
+            if sim.world_state.is_some() {
+                for (i, e) in sim.entities.iter().enumerate().take(100) {
+                    sim.world.set_cold_pos_z(*e, sim.pos_z[i]);
+                }
             }
         }
         if tick == 800 {

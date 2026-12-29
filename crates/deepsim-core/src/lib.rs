@@ -10,4 +10,4 @@ pub mod perception;
 pub mod reward;
 pub mod rng;
 pub mod town;
-pub mod world {}
+pub mod world;

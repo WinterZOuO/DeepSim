@@ -10,8 +10,10 @@ use deepsim_sim::{
 };
 
 #[test]
-fn cold_row_is_28_bytes() {
-    assert_eq!(core::mem::size_of::<ColdRow>(), 28);
+fn cold_row_is_32_bytes() {
+    // P2 版本化升级：28 B → 32 B（新增 pos_z: u8 + _pad: [u8; 3]；
+    // 旧 28 B 布局由 deepsim-save 的 EntityColdV2 承载，见 lib.rs）。
+    assert_eq!(core::mem::size_of::<ColdRow>(), 32);
     assert_eq!(core::mem::align_of::<ColdRow>(), 4);
 }
 
