@@ -2,7 +2,7 @@
 
 - **范围**：四引擎融合 P2（综合稿 §4 的 P2 定义；DF 报告为主设计输入）。
 - **起点**：stage4 master `803d49c`（P1 地基轻量重审 v2，95/100），工作树干净。
-- **本提交**：`3f00ebd`（本地 master，未推 GitHub——评审通过后再推）。
+- **P2 实施提交**：`ea7fa22`（本地 master，未推 GitHub——评审通过后再推；本行 SHA 由后续 docs 提交填入）。
 - **日期**：2026-12-29。**机器**：本机 4 核共享 VM（无 GPU）；release 数值另有注明。
 - **生产代码改动**：新增 `crates/deepsim-core/src/world.rs`（3,175 行，含 24 个单元测试）；
   ColdRow 28 B → 32 B；存档 SIM_VERSION 2 → 3；harness 接线（`FullSim` 侧列 +
