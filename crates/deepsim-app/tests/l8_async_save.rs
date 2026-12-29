@@ -2,7 +2,8 @@
 //!
 //! - `l8_async_save_does_not_block_tick_and_roundtrips`：10,000 实体 ×
 //!   600 tick，tick 500 触发 L8；存档触发 tick 的耗时不因存档暴涨
-//!   （< 中位 tick + 一次同步保存的耗时，且 < 50 ms tick 预算），
+//!   （< (L5 中位 tick + 一次同步保存的耗时) × 110%（P3 重修 P0-1
+//!   加的噪声容限，见测试内注释），且 < 50 ms tick 预算），
 //!   存档线程完成，回执包头与触发时一致，文件加载回读后关键字段
 //!   （tick、种子、实体数、哈希）一致，加载回的新世界实体数与冷热
 //!   分布一致。
@@ -86,19 +87,42 @@ fn l8_async_save_does_not_block_tick_and_roundtrips_body() {
     let t0 = Instant::now();
     let sync_bytes = save_snapshot(&snap_now).expect("sync save for comparison");
     let sync_us = t0.elapsed().as_micros();
+    // P3 重修（P0-1）：相对断言加噪声容限。原断言 wall < L5 中位 +
+    // 同步保存是零容限：L5 中位只由 4 个样本（100/200/300/400）算出，
+    // 而单个 L5 tick 的 wall 在 debug 共享 VM 上逐次波动 ±20 ms；
+    // 实测 (wall − L5 中位) 在 4 次安静运行中为 −9.7 ms 至 +27.2 ms，
+    // 噪声幅度（约 37 ms 跨度）超过容限（约 13–16 ms），安静机器约
+    // 一半概率失败。修复取评审给的 (b) 方向：阈值 = (L5 中位 +
+    // 同步保存) × 110%，整数运算。选 (b)+10% 而不用 (a) L5 p95：
+    // 4 个样本的 p95 就是最大值，最大值与中位的 separation 本身就是
+    // 噪声——4 个样本聚簇时阈值几乎仍是零容限，不能保证稳定性。
+    // 检出能力：+10% 后阈值比 L5 中位高约 38–40 ms；任何使保存
+    // tick 额外增加 ≥40 ms 的回归（如 tick 等待 worker 完成整条
+    // 保存流水线）仍会被检出。诚实说明：最小形式的同步回归
+    // （tick 内联序列化 + 压缩 + 写盘）只增加约 16 ms（实测
+    // sync_us 13.3–16.2 ms + 21 KB 写盘约 2–3 ms），小于单样本
+    // 噪声幅度——任何单样本阈值（包括 (a)）都无法可靠检出它；
+    // 这是单样本比较的固有限制，不是本容限引入的，留待将来
+    // 多次运行的统计版断言解决。
+    let threshold_us = (l5_median + sync_us) * 110 / 100;
+    let excess_us = save_report.wall_us as i128 - l5_median as i128;
     println!(
-        "L8 save tick: wall={} us (median={} us, p95={} us, L5 median={} us); sync save of same-size snapshot={} us ({} bytes)",
+        "L8 save tick: wall={} us (median={} us, p95={} us, L5 median={} us, L5 walls={:?}); sync save of same-size snapshot={} us ({} bytes); threshold={} us ((L5 median + sync) x 110%), excess={} us",
         save_report.wall_us,
         median,
         p95,
         l5_median,
+        &l5_walls,
         sync_us,
-        sync_bytes.len()
+        sync_bytes.len(),
+        threshold_us,
+        excess_us
     );
     assert!(
-        save_report.wall_us < l5_median + sync_us,
-        "save tick wall {} us must be < L5 median {} us + sync save {} us (else the tick did the serialization synchronously)",
+        save_report.wall_us < threshold_us,
+        "save tick wall {} us must be < threshold {} us = (L5 median {} us + sync save {} us) x 110% (else the tick did the serialization synchronously)",
         save_report.wall_us,
+        threshold_us,
         l5_median,
         sync_us
     );
