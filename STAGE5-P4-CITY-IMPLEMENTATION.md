@@ -115,7 +115,7 @@ P3 评审 P1-3 指出两个缺口：(a) 冷实体唤醒时心情重置为出生�
 
 - `deepsim-sim` 单元测试：同步-快照源（不同步读出生值、同步读实时值）、迁出唤醒拒绝 + 复活、`take_woken` 顺序。
 - `city_p4.rs::cold_mood_wake_and_hecs_needs_sync`：已知需求 [20,30,40,80] 入冷 → ColdRow `needs_q == [51,77,102,204]`（round 量化）；前进 20 tick 后硬唤醒 → 心情 == `cold_mood_q16(204,20)` 精确值（约 66，未收敛到 50，断言有区分力）、`last_fun_tick == 20`、回热。
-- `city_p4.rs::emigration_low_mood_leaves_and_soul_archived`：迁出者经通用唤醒路径硬唤醒后仍冷、仍带旗、SoA 不回热（[PENDING：运行中]）。
+- `city_p4.rs::emigration_low_mood_leaves_and_soul_archived`：迁出者经通用唤醒路径硬唤醒后仍冷、仍带旗、SoA 不回热（通过，见 §8）。
 - `city_p4.rs::city_save_load_roundtrip`：往返后需求误差 ≤0.2（见 §10）。
 
 ## 6. 区域地图 Dijkstra 计时（项 6a）
