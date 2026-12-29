@@ -323,6 +323,17 @@ pub const DRAW_HERO_SIRE: u32 = 6; // 遗传：英雄父本池保留槽位抽取
 // 轮换制选父本身是确定性顺序、不消耗本抽取，本位为 ×1.5 保留抽取
 // 变体预留——同一 `(root, entity_id, tick, draw_index)` 在任何调用
 // 顺序下返回同一值，见 `entity_draw` 的 R-RNG-4 契约）
+/// 7：Stage 5 P3 精神崩溃 MTB 掷骰（`mind::roll_break_mtb`，
+/// 每 L5 周期一次；每实体每周期最多一次抽取）。
+pub const DRAW_MTB_BREAK: u32 = 7;
+/// 8–12：保留（P4–P6：服务覆盖骰子、岗位分配骰子、建筑骰子、
+/// 说书人事件骰子、季节骰子）。
+/// 13：Stage 5 P3 出生热情抽取（`mind::draw_passions`，tick = 0，
+/// 每实体终身一次；高 32 位取第一热情、低 32 位取第二热情——
+/// 与 ε-greedy“同一 draw 高位掷币、低位取下标”同款做法，
+/// 一次抽取、两个用途，不违反 R-RNG-4）。
+pub const DRAW_SKILL_PASSION: u32 = 13;
+/// 14：保留（P4：地点美观骰子）。
 
 /// Counter-based 实体抽取：v2 唯一允许的实体随机方式。
 ///

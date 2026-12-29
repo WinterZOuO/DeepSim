@@ -4,6 +4,7 @@ pub mod fixed {}
 pub mod gate_stats;
 pub mod genetics;
 pub mod grid;
+pub mod mind;
 pub mod neighbour_grid;
 pub mod obs;
 pub mod perception;

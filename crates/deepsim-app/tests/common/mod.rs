@@ -55,30 +55,27 @@
 
 use deepsim_core::genetics::{
     assign_species, backflow_brake, backflow_trigger_rank_above, backflow_trigger_ranks_for,
-    diversity_brake_response, diversity_emergency, f_adj, f_life_with_current, founder_centroid,
-    f_year, imitation_allowed, imitation_drift, imitation_probability, lineage_shares,
+    diversity_brake_response, diversity_emergency, f_adj, f_life_with_current, f_year,
+    founder_centroid, imitation_allowed, imitation_drift, imitation_probability, lineage_shares,
     merge_species_assignment, novelty_distance_founder_centroid, recombine_with_mutation,
-    sample_genome_df, select_hero_sire_pool, select_heroes_by_species,
-    sort_injection_order_prefix, species_counts, tournament_select,
-    year_end_with_report_and_lifes, BackflowBrake, FitnessInput, Genome, HeroBackflowCandidate,
-    Parents, QstLag, YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS, BACKFLOW_PER_HERO_MAX,
-    HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
+    sample_genome_df, select_hero_sire_pool, select_heroes_by_species, sort_injection_order_prefix,
+    species_counts, tournament_select, year_end_with_report_and_lifes, BackflowBrake, FitnessInput,
+    Genome, HeroBackflowCandidate, Parents, QstLag, YearEndReport, BACKFLOW_FRACTION_OF_BIRTHS,
+    BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
+use deepsim_core::mind::{
+    aggregate_priority_table, chase_mood, derive_priority_table, derive_skill_vec, fun_value_q16,
+    location_beauty_q16, location_indoor_q16, mood_band, mood_target_q16, mood_thresholds_q16,
+    mtb_draw_index, roll_break_mtb, MoodState, SkillVec, BASE_MOOD_Q16, BREAK_DURATION_TICKS,
+    MIND_RECHECK_TICKS, MOOD_BAND_MILD, MOOD_BAND_NORMAL, MOOD_NEIGHBOUR_CAP, WORK_TYPE_COUNT,
+};
 use deepsim_core::neighbour_grid::{
-    query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
+    count_neighbours_up_to, query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
 };
 use deepsim_core::obs::{
-    action as action_id, assemble_obs, legal_mask, t0_argmax, t0_decide, ObsInput,
-    ACTION_COUNT, ILLEGAL_Q, LOC_WILD, OBS_DIM,
-};
-use deepsim_core::town::{
-    derive_job_priority, location_at, node_resource_kind, season_of_tick, tile_from_metres,
-    TownState, JOB_HAUL, JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS,
-};
-use deepsim_core::world::{
-    fall_damage, fall_step, Terrain, WorldState,
-    world_step as core_world_step,
+    action as action_id, assemble_obs, legal_mask, t0_argmax, t0_decide, ObsInput, ACTION_COUNT,
+    ILLEGAL_Q, LOC_WILD, OBS_DIM,
 };
 use deepsim_core::perception::{is_hotspot, perceive, perceive_due, MAX_PERCEIVED};
 use deepsim_core::reward::{production_reward, RewardInput};
@@ -86,10 +83,17 @@ use deepsim_core::rng::{
     derive_seed, entity_draw, nextgen_stream, SimRng, DOMAIN_GENETICS, DRAW_AI_ACTION,
     DRAW_AI_DIRECTION, DRAW_SOCIAL_IMITATE,
 };
+use deepsim_core::town::{
+    location_at, node_resource_kind, season_of_tick, tile_from_metres, TownState, JOB_HAUL,
+    JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS, Q16_ONE,
+};
+use deepsim_core::world::{
+    fall_damage, fall_step, world_step as core_world_step, Terrain, WorldState,
+};
 use deepsim_nn::dream::{window_for, IDLE_BUDGET_FRACTION};
 use deepsim_nn::{
-    q_values_with_adapter, DreamConfig, DreamMetrics, DreamScheduler, Hero,
-    PublishedHeroWeights, QAdapter, Transition, DREAM_BATCH_SEND_SIZE,
+    q_values_with_adapter, DreamConfig, DreamMetrics, DreamScheduler, Hero, PublishedHeroWeights,
+    QAdapter, Transition, DREAM_BATCH_SEND_SIZE,
 };
 use deepsim_save::async_save::{AsyncSaver, SaveOutcome};
 use deepsim_save::snapshot_from_world;
@@ -98,13 +102,11 @@ use deepsim_sim::astar::{PathRequest, PATH_PRIORITY_REPLAN, PATH_PRIORITY_WAKE_H
 use deepsim_sim::cold_hot::NEEDS_DECAY_PER_TICK;
 use deepsim_sim::flow_field::{FlowFieldKey, EDGE_EAST, REGION_CELL_COUNT};
 use deepsim_sim::tick::{
-    cold_aggregate_from_world, in_batch, nn_batch_burn, process_pathfinding_tick,
-    social_pairing, NnBatchWorkspace, TickHooks, TickReport, TickScheduler, L4TickStats,
-    EPSILON_COMMONER,
+    cold_aggregate_from_world, in_batch, nn_batch_burn, process_pathfinding_tick, social_pairing,
+    L4TickStats, NnBatchWorkspace, TickHooks, TickReport, TickScheduler, EPSILON_COMMONER,
 };
 use deepsim_sim::{
-    AiState, ColdRow, HecsWorld, Needs, PathRef, Pos, SimWorld, TaskRef, TraitPack, Vel,
-    WakeReason,
+    AiState, ColdRow, HecsWorld, Needs, PathRef, Pos, SimWorld, TaskRef, TraitPack, Vel, WakeReason,
 };
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -606,6 +608,25 @@ pub struct FullSim {
     /// 派生值，不进 `hash()`、不进快照——由基因组/需求/季节确定性重算，
     /// 派生输入本身已进哈希（见 P1 实施报告 §4）。
     pub job_priority: Vec<[u8; JOB_KIND_COUNT]>,
+    /// Stage 5 P3：每实体的心情状态（`break_until` / `last_fun_tick` /
+    /// 崩溃标志与严重度）。真状态（依赖历史，无法由快照派生）→
+    /// 进 `hash()` 与快照（`save()` 里挂到 `WorldSnapshot.mood_state`，
+    /// SIM_VERSION 4）。
+    pub mood_state: Vec<MoodState>,
+    /// Stage 5 P3：每实体的技能侧表（12 技能等级 + 2 热情）。
+    /// 派生值（技能由基因组纯函数得出，热情由 `(root, id)` 的
+    /// `entity_draw` 得出），不进 `hash()`、不进快照——加载时由基因组
+    /// + 种子重派生（`new()` 与 `restore_world` 皆由同一纯函数得出，
+    /// 故加载后与不间断跑一致）。
+    pub skills: Vec<SkillVec>,
+    /// Stage 5 P3：每实体 16 工作类型的优先级算表（1–5，0=从不）。
+    /// 派生值（基因 + 技能 + 心情带 + 需求 + 季节），每 L5 重算，
+    /// 不进 `hash()`、不进快照（与 `job_priority` 同款口径）。
+    pub priority_table: Vec<[u8; WORK_TYPE_COUNT]>,
+    /// Stage 5 P3：每实体的目标心情（Q16.16，0–100 点）。
+    /// 派生值（L5 由想法表重算），不进 `hash()`、不进快照；
+    /// 加载后首个 L5 重算（至多 100 tick 内向默认目标追赶，见 P3 报告）。
+    pub mood_target: Vec<i32>,
     /// 每实体最近一次 L3 决策的实际动作（`decide_slice` 写；
     /// `u8::MAX` = 本批未决策）。派生缓存，不进 `hash()`、不进快照
     /// （与 `hero_last_action` 同款口径；采集钩子只读它）。
@@ -701,6 +722,29 @@ impl FullSim {
         for h in 0..HERO_COUNT.min(n) {
             lineage_masks[h] = 1u32 << h;
         }
+        // Stage 5 P3：技能侧表（由重排后的基因组派生；热情由出生抽取
+        // `entity_draw(root, id, 0, DRAW_SKILL_PASSION)` 得出）。
+        // 须在重排后算——槽位 i 的基因组是重排后的 `genomes[i]`。
+        let skills: Vec<SkillVec> = genomes
+            .iter()
+            .enumerate()
+            .map(|(i, g)| derive_skill_vec(&g.p, root, i as u32))
+            .collect();
+        // Stage 5 P3：优先级算表（出生时按正常心情带、出生需求
+        // [80, 80, 90, 70]、春季算；首个 L5（tick 0）重算时校正）。
+        let priority_table: Vec<[u8; WORK_TYPE_COUNT]> = genomes
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                derive_priority_table(
+                    &g.r,
+                    &skills[i],
+                    MOOD_BAND_NORMAL,
+                    &[80.0, 80.0, 90.0, 70.0],
+                    0,
+                )
+            })
+            .collect();
         Self {
             world,
             root,
@@ -764,6 +808,10 @@ impl FullSim {
             collect_hero_transitions: false,
             town: None,
             job_priority: vec![[0; JOB_KIND_COUNT]; n],
+            mood_state: vec![MoodState::default(); n],
+            skills,
+            priority_table,
+            mood_target: vec![BASE_MOOD_Q16; n],
             last_action: vec![u8::MAX; n],
             pos_z: vec![0; n],
             fall_speed: vec![0; n],
@@ -869,6 +917,23 @@ impl FullSim {
                 self.fall_speed[slot] = snap.cold_fall_speed[k];
             }
         }
+        // Stage 5 P3：心情状态回填（与 `entities_hot` 对齐；v4 快照带
+        // `mood_state`，v3 及更早的快照无此字段——此时 `mood_state`
+        // 为空，全槽重置为默认。技能侧表与优先级算表是派生值，
+        // 由基因组 + 种子在 `new()` 时已算好（加载路径先 `new()` 再
+        // `restore_world`），此处不重算；`mood_target` 在下个 L5 重算）。
+        if snap.mood_state.len() == snap.entities_hot.len() {
+            for (k, e) in snap.entities_hot.iter().enumerate() {
+                let slot = e.entity_index as usize;
+                if slot < self.n {
+                    self.mood_state[slot] = snap.mood_state[k];
+                }
+            }
+        } else {
+            for m in self.mood_state.iter_mut() {
+                *m = MoodState::default();
+            }
+        }
         self.world_state = Some(world_state);
         self.terrain = Some(terrain);
     }
@@ -881,19 +946,18 @@ impl FullSim {
         let Some(mut town) = self.town.take() else {
             return;
         };
-        let tick = self.tick();
-        let season = season_of_tick(tick);
         // ① JobPriority 重算（本批热实体；派生值，只写缓存）。
+        // Stage 5 P3：改由基因算表聚合——算表在 `mind_tick` 的 L5 重算
+        // （基因 + 技能 + 心情带 + 需求 + 季节），此处只聚合 + 能量门，
+        // 不再调 P1 的 `derive_job_priority`（P1 函数保留作金向量回归
+        // 参照，其单元测试在 `town.rs`；算表聚合须重现金向量，见
+        // `mind.rs::priority_table_reproduces_p1_golden_vector`）。
         for i in 0..self.n {
             if !self.hot[i] || !in_batch(i as u32, batch, 10) {
                 continue;
             }
-            self.job_priority[i] = derive_job_priority(
-                &self.genomes[i].p,
-                &self.genomes[i].r,
-                &self.needs[i],
-                season,
-            );
+            let energy_q16 = (self.needs[i][2] / 100.0 * Q16_ONE as f32) as i32;
+            self.job_priority[i] = aggregate_priority_table(&self.priority_table[i], energy_q16);
         }
         // ② 采集钩子：本批 GATHER 动作的实体，站在允许且有产量的节点上。
         for i in 0..self.n {
@@ -927,8 +991,7 @@ impl FullSim {
                 continue;
             };
             let work = TownState::haul_work_ticks(tile, &town.zones[zone_idx]);
-            if let Ok(job_id) = town.create_job(JOB_HAUL, tile, kind as u8, take as u32, work)
-            {
+            if let Ok(job_id) = town.create_job(JOB_HAUL, tile, kind as u8, take as u32, work) {
                 let _ = town.assign_job(job_id, i as u32);
             }
         }
@@ -1096,10 +1159,7 @@ impl FullSim {
     /// 都调本函数，重建一次即可）。H2：全脑 flat 权重没有生产态
     /// `from_flat`（只在测试里有），本次不接线，返回 `Err`（调用方
     /// 须如实记录 H2 未接线，不得静默按 H1 处理）。
-    pub fn install_hero_weights(
-        &mut self,
-        snap: PublishedHeroWeights,
-    ) -> Result<(), String> {
+    pub fn install_hero_weights(&mut self, snap: PublishedHeroWeights) -> Result<(), String> {
         use deepsim_nn::HeroTier;
         let id = snap.hero_id as usize;
         if id >= HERO_COUNT {
@@ -1242,7 +1302,8 @@ impl FullSim {
     #[allow(dead_code)]
     pub fn add_cheap(&mut self, n: usize) -> usize {
         for i in 0..n {
-            self.cheap_pos.push([(i % 256) as f32, 300.0 + (i / 256) as f32]);
+            self.cheap_pos
+                .push([(i % 256) as f32, 300.0 + (i / 256) as f32]);
             self.cheap_vel.push([0.1, 0.0]);
         }
         self.cheap_pos.len()
@@ -1265,7 +1326,14 @@ impl FullSim {
     /// `wake_forbidden_until = now + 6,000 tick`，覆盖 demo 的 250 tick。
     #[allow(dead_code)]
     pub fn sleep_agents(&mut self, start: usize, count: usize) -> usize {
+        // Stage 5 P3：精神崩溃的实体不得入冷（RimWorld §4.3 休眠准入；
+        // 与 H2 的“安全”条件同一位置）。崩溃须心情低于阈值 + MTB 掷骰，
+        // 最早约 tick 658 后才可能出现，故开局的 `sleep_agents` 调用
+        // （tick 0 前后）不受影响，计数断言保持成立。
         for e in self.entities.iter().skip(start).take(count) {
+            if self.mood_state[e.id() as usize].breaking != 0 {
+                continue;
+            }
             self.world.request_sleep(*e);
         }
         let mut slept_total = 0usize;
@@ -1303,6 +1371,13 @@ impl FullSim {
             for v in self.needs[i] {
                 fnv_f32(&mut h, v);
             }
+            // Stage 5 P3：心情状态进哈希（逐字段混合；`_pad` 填充字节不进
+            // 哈希，DSP-1.8 口径）。心情值本身已在上 `needs[3]` 里，
+            // 此处补的是崩溃/乐趣历史（影响未来行为，须进哈希）。
+            fnv_mix(&mut h, self.mood_state[i].break_until);
+            fnv_mix(&mut h, self.mood_state[i].last_fun_tick as u64);
+            fnv_mix(&mut h, self.mood_state[i].breaking as u64);
+            fnv_mix(&mut h, self.mood_state[i].break_severity as u64);
             fnv_mix(&mut h, self.ai[i]);
             fnv_mix(&mut h, self.traits[i]);
             fnv_mix(&mut h, self.perceived[i] as u64);
@@ -1401,8 +1476,110 @@ fn decay_slice(needs: &mut [[f32; 4]], hot: &[bool]) {
     for (n, h) in needs.iter_mut().zip(hot.iter()) {
         if *h {
             for i in 0..4 {
+                // Stage 5 P3：下标 3（心情）由心情管线拥有，不再 L1 衰减
+                // （心情是需求 → 想法 → 目标 → 追赶的确定性函数，衰减
+                // 会与追赶打架；其余三项仍按原速率衰减）。
+                if i == 3 {
+                    continue;
+                }
                 n[i] = (n[i] - NEEDS_DECAY_PER_TICK[i]).clamp(0.0, 100.0);
             }
+        }
+    }
+}
+
+/// Stage 5 P3：心情管线步（每 tick 一次，全热实体；由 `decide()` 在
+/// 英雄 Q 行之前调——Q 行的 OBS 读本 tick 的心情）。
+/// 自由函数（仿 `decay_slice` 的多切片签名：`decide()` 已借出
+/// `grid20`，方法会借用冲突）。
+/// 顺序：① 乐趣更新（上次决策是 SOCIALIZE 者 `last_fun_tick = tick`；
+/// `last_action` 是本实体上次被决策时的动作，至多 10 tick 前）；
+/// ② L5 重算（`tick % 100 == 0`）：想法目标（邻居查询只在重算时做，
+/// 每实体每 100 tick 一次）+ 崩溃掷骰/解除 + 优先级算表重算；
+/// ③ 追赶（每 tick 向目标移动，写 `needs[3]`；f32 0–100 与 Q16.16
+/// 的往返无损——100×65536 < 2^24，f32 精确表示）。
+/// 心情带由基因组 P[7]/P[5] 的阈值算（每实体每 tick 一次，便宜）。
+/// 崩溃掷骰只在 L5 且心情低于轻微阈值、未崩溃时掷一次
+/// （`entity_draw(root, id, tick, DRAW_MTB_BREAK)`）。
+#[allow(clippy::too_many_arguments)]
+fn mind_tick(
+    tick: u64,
+    root: u64,
+    needs: &mut [[f32; 4]],
+    mood_state: &mut [MoodState],
+    mood_target: &mut [i32],
+    skills: &[SkillVec],
+    priority_table: &mut [[u8; WORK_TYPE_COUNT]],
+    genomes: &[Genome],
+    pos: &[[f32; 2]],
+    last_action: &[u8],
+    hot: &[bool],
+    town_attached: bool,
+    grid20: &NeighbourGrid,
+) {
+    let recheck = tick % MIND_RECHECK_TICKS == 0;
+    let season = season_of_tick(tick);
+    for i in 0..needs.len() {
+        if !hot[i] {
+            continue;
+        }
+        // ① 乐趣更新。
+        if last_action[i] == action_id::SOCIALIZE {
+            mood_state[i].last_fun_tick = tick as u32;
+        }
+        let thresholds = mood_thresholds_q16(&genomes[i].p);
+        // ② L5 重算：想法目标。
+        if recheck {
+            let p = pos[i];
+            let location = if town_attached {
+                tile_from_metres(p[0], p[1]).map_or(LOC_WILD, location_at)
+            } else {
+                LOC_WILD
+            };
+            // 邻居数只分三档（0 / 1–2 / ≥3），故用上限 3 提前退出的
+            // 计数查询，不用 `query_nearest_6`（后者 6 遍排序扫描，
+            // 10k 实体在 debug 下约 650 ms；本函数同规模约 5 ms，
+            // 语义等价——见 `count_neighbours_up_to`）。
+            let found = count_neighbours_up_to(grid20, i as u32, p[0], p[1], MOOD_NEIGHBOUR_CAP);
+            let fun = fun_value_q16(mood_state[i].last_fun_tick, tick);
+            mood_target[i] = mood_target_q16(
+                (needs[i][0] * Q16_ONE as f32) as i32,
+                (needs[i][1] * Q16_ONE as f32) as i32,
+                (needs[i][2] * Q16_ONE as f32) as i32,
+                fun,
+                location_beauty_q16(location),
+                location_indoor_q16(location),
+                (found as i32) * Q16_ONE,
+            );
+        }
+        // ③ 追赶。
+        let current_q16 = (needs[i][3] * Q16_ONE as f32) as i32;
+        let new_q16 = chase_mood(current_q16, mood_target[i]);
+        needs[i][3] = new_q16 as f32 / Q16_ONE as f32;
+        let band = mood_band(new_q16, thresholds);
+        // ④ 崩溃掷骰 / 解除（只在 L5）。
+        if recheck {
+            if mood_state[i].breaking != 0 {
+                if tick >= mood_state[i].break_until && new_q16 >= thresholds.0 {
+                    mood_state[i].breaking = 0;
+                    mood_state[i].break_severity = 0;
+                    mood_state[i].break_until = 0;
+                } else if tick >= mood_state[i].break_until {
+                    mood_state[i].break_until = tick + BREAK_DURATION_TICKS;
+                }
+            } else if band <= MOOD_BAND_MILD {
+                // 带 0/1/2 → 严重度 2/1/0（极端/严重/轻微）。
+                let severity = MOOD_BAND_MILD - band;
+                let draw = entity_draw(root, i as u64, tick, mtb_draw_index());
+                if roll_break_mtb(severity, draw) {
+                    mood_state[i].breaking = 1;
+                    mood_state[i].break_severity = severity;
+                    mood_state[i].break_until = tick + BREAK_DURATION_TICKS;
+                }
+            }
+            // ⑤ 优先级算表重算（L5；心情带已更新）。
+            priority_table[i] =
+                derive_priority_table(&genomes[i].r, &skills[i], band, &needs[i], season);
         }
     }
 }
@@ -1480,7 +1657,11 @@ fn assemble_fullsim_obs_with_nb(
         let dy = qp[1] - p[1];
         let d = (dx * dx + dy * dy).sqrt();
         let proximity = (1.0 - d / deepsim_core::obs::OBS_NEIGHBOUR_RADIUS_M).clamp(0.0, 1.0);
-        let (sin, cos) = if d > 1e-6 { (dy / d, dx / d) } else { (0.0, 1.0) };
+        let (sin, cos) = if d > 1e-6 {
+            (dy / d, dx / d)
+        } else {
+            (0.0, 1.0)
+        };
         let relationship = (social_count[nb as usize] as f32 / 10.0).clamp(0.0, 1.0);
         nb_obs[i] = [proximity, sin, cos, relationship];
     }
@@ -1650,6 +1831,8 @@ fn decide_slice(
     // Stage 5 P1：接镇时地点按镇布局算（否则野外占位）；地点只影响
     // T0 的 `legal_mask`（GATHER 须在 LOC_GATHER）。
     town_attached: bool,
+    // Stage 5 P3：心情状态（整片，只读，`id` 下标取用；崩溃覆盖读它）。
+    mood_state: &[MoodState],
 ) {
     for (j, (((v, a), h), la)) in vel
         .iter_mut()
@@ -1710,7 +1893,7 @@ fn decide_slice(
         } else {
             None
         };
-        let action = match action {
+        let mut action = match action {
             Some(a) => a,
             None => {
                 let (mut action, _, mask) = t0_decide(&obs, &traits, &rules);
@@ -1729,6 +1912,23 @@ fn decide_slice(
                 action
             }
         };
+        // Stage 5 P3：精神崩溃覆盖——崩溃实体不走正常决策。
+        // 严重度：0 轻微 = 游荡、1 严重 = 暴食（饱食度 < 50 时进食，
+        // 否则游荡）、2 极端 = 攻击（有邻居时攻击，否则游荡）。
+        // `last_action` 与英雄写回（下）记的是崩溃动作（实际动作），
+        // 不是正常动作。游荡的方向抽取与正常 MOVE 同款
+        // （`DRAW_AI_DIRECTION >> 62`，四向、速度 0.1）；崩溃替换了
+        // 正常动作，故本 tick 该实体只抽一次，不违反 R-RNG-4。
+        let mut is_break = false;
+        if mood_state[id].breaking != 0 {
+            let sev = mood_state[id].break_severity;
+            action = match sev {
+                1 if needs[id][0] < 50.0 => action_id::EAT,
+                2 if entry.found > 0 => action_id::ATTACK,
+                _ => action_id::MOVE_TO_SOCIAL,
+            };
+            is_break = true;
+        }
         if let Some(ha) = hero_actions.as_deref_mut() {
             if id < HERO_COUNT {
                 ha[id] = Some((action, tick));
@@ -1736,7 +1936,27 @@ fn decide_slice(
         }
         // Stage 5 P1：实际动作写回（镇钩子读它；未决策的槽保持 u8::MAX）。
         *la = action;
-        apply_action_slice(v, a, action, root, id as u64, tick);
+        if is_break {
+            // 崩溃动作直接写 vel/ai，不经 `apply_action_slice`（其动作→
+            // 状态映射会把 ai 写回正常状态）；ai 低 8 位置 MentalBreak（8）。
+            match action {
+                action_id::EAT | action_id::ATTACK => {
+                    *v = [0.0, 0.0];
+                }
+                _ => {
+                    let dir = entity_draw(root, id as u64, tick, DRAW_AI_DIRECTION) >> 62;
+                    *v = match dir {
+                        0 => [0.1, 0.0],
+                        1 => [-0.1, 0.0],
+                        2 => [0.0, 0.1],
+                        _ => [0.0, -0.1],
+                    };
+                }
+            }
+            *a = (*a & !0xFF) | 8; // MentalBreak
+        } else {
+            apply_action_slice(v, a, action, root, id as u64, tick);
+        }
     }
 }
 
@@ -1765,7 +1985,6 @@ fn perception_slice(
         *p = n as u16;
     }
 }
-
 
 impl FullSim {
     /// 确保本 tick 的网格缓存存在（同一 tick 内感知与决策共用一次重建）。
@@ -1890,7 +2109,10 @@ impl TickHooks for FullSim {
     fn decay_needs(&mut self) -> usize {
         let threads = self.threads;
         let n_hot = self.hot.iter().filter(|h| **h).count();
-        let (mut needs, hot) = (std::mem::take(&mut self.needs), std::mem::take(&mut self.hot));
+        let (mut needs, hot) = (
+            std::mem::take(&mut self.needs),
+            std::mem::take(&mut self.hot),
+        );
         if threads <= 1 {
             for (nc, hc) in needs.chunks_mut(CHUNK).zip(hot.chunks(CHUNK)) {
                 decay_slice(nc, hc);
@@ -1934,8 +2156,10 @@ impl TickHooks for FullSim {
         let tick = self.tick();
         self.ensure_grid(tick);
         let grid: &UniformGrid = &self.grid_cache.as_ref().unwrap().1;
-        let (mut perceived, hot) =
-            (std::mem::take(&mut self.perceived), std::mem::take(&mut self.hot));
+        let (mut perceived, hot) = (
+            std::mem::take(&mut self.perceived),
+            std::mem::take(&mut self.hot),
+        );
         // 本批实际感知的实体数（热点半频的实体本 tick 不计入；与
         // tick.rs 的 HecsHooks 同一报告口径）。
         let mut counted = 0usize;
@@ -1980,11 +2204,7 @@ impl TickHooks for FullSim {
                 let mut handles = Vec::new();
                 for ((p, h), b) in pp.into_iter().zip(hp).zip(bases) {
                     handles.push(scope.spawn(move || {
-                        for (ci, (pc, hc)) in p
-                            .chunks_mut(CHUNK)
-                            .zip(h.chunks(CHUNK))
-                            .enumerate()
-                        {
+                        for (ci, (pc, hc)) in p.chunks_mut(CHUNK).zip(h.chunks(CHUNK)).enumerate() {
                             perception_slice(
                                 pc,
                                 hc,
@@ -2015,6 +2235,24 @@ impl TickHooks for FullSim {
         // 本函数不再为决策建它。
         self.ensure_neighbour_grid(tick);
         let grid20: &NeighbourGrid = &self.neighbour_grid_cache.as_ref().unwrap().1;
+        // Stage 5 P3：心情管线步（每 tick 一次，全热实体；须在英雄 Q 行
+        // 之前——Q 行的 OBS 读本 tick 的心情；`needs[3]` 自此由管线拥有）。
+        let town_attached = self.town.is_some();
+        mind_tick(
+            tick,
+            root,
+            &mut self.needs,
+            &mut self.mood_state,
+            &mut self.mood_target,
+            &self.skills,
+            &mut self.priority_table,
+            &self.genomes,
+            &self.pos,
+            &self.last_action,
+            &self.hot,
+            town_attached,
+            grid20,
+        );
         // R-5：本批英雄的 Q 行（分片前单线程算好；每批至多一位英雄决策——
         // 英雄 h 只在 tick%10==h 时决策）。OBS 现场组装（直接查询，
         // truncated 丢弃——`decide_slice` 里还会查一次并按原口径计数，
@@ -2036,7 +2274,7 @@ impl TickHooks for FullSim {
         );
         // Stage 5 P1：实际动作写回（与 vel/ai 同款分片进 decide_slice）。
         let mut last_action = std::mem::take(&mut self.last_action);
-        let town_attached = self.town.is_some();
+        // `town_attached` 已在 `mind_tick` 调用前算好（上），此处复用。
         // 本批决策的实体数 = 热实体中 id % 10 == batch 的个数（报告口径）。
         let counted = vel
             .iter()
@@ -2046,6 +2284,7 @@ impl TickHooks for FullSim {
             .count();
         // decide_slice 的只读输入（pos/needs/genomes/social_count/perceived）
         // 从 self 借出，与 vel/ai/hot 的可变借用分离。
+        // Stage 5 P3：心情状态亦只读借出（`decide_slice` 的崩溃覆盖读它）。
         let (pos, needs, genomes, social_count, perceived) = (
             &self.pos,
             &self.needs,
@@ -2053,6 +2292,7 @@ impl TickHooks for FullSim {
             &self.social_count,
             &self.perceived,
         );
+        let mood_state: &[MoodState] = &self.mood_state;
         let mut truncated = 0usize;
         // R-3：本 tick 本批的邻居缓存——L3 在此填，L3b 在 `nn_infer` 里复用。
         // 缓冲复用：`neighbour_cache` 只在首次（或 n 变大时）分配，之后复用
@@ -2098,6 +2338,7 @@ impl TickHooks for FullSim {
                     },
                     lc,
                     town_attached,
+                    mood_state,
                 );
             }
         } else {
@@ -2175,6 +2416,7 @@ impl TickHooks for FullSim {
                                 if ci == 0 { ha.as_deref_mut() } else { None },
                                 lcc,
                                 town_attached,
+                                mood_state,
                             );
                         }
                         trunc
@@ -2280,7 +2522,6 @@ impl TickHooks for FullSim {
         self.hero_obs_buf = hero_obs;
         rep
     }
-
 
     fn pathfind(
         &mut self,
@@ -2455,8 +2696,7 @@ impl TickHooks for FullSim {
         let lineage_max = lineage_per.iter().cloned().fold(0.0f32, f32::max);
         let lineage_brake = backflow_brake(lineage_max);
         let emergency = diversity_emergency(&self.dominant_history);
-        let (pause_emergency, p_mut_year, immigrant_frac) =
-            diversity_brake_response(emergency);
+        let (pause_emergency, p_mut_year, immigrant_frac) = diversity_brake_response(emergency);
         let brake = if pause_emergency || lineage_brake == BackflowBrake::Paused {
             BackflowBrake::Paused
         } else {
@@ -2564,16 +2804,19 @@ impl TickHooks for FullSim {
                 let h = i;
                 if self.hero_age[h] + 1 >= HERO_MAX_AGE_YEARS {
                     // 退役 + 继承。
-                    let mut partner = tournament_select(&tournament_fitness, &mut self.genetics_rng);
+                    let mut partner =
+                        tournament_select(&tournament_fitness, &mut self.genetics_rng);
                     let mut successor: Option<Genome> = None;
                     for _ in 0..8 {
                         if partner == h {
-                            partner = tournament_select(&tournament_fitness, &mut self.genetics_rng);
+                            partner =
+                                tournament_select(&tournament_fitness, &mut self.genetics_rng);
                             continue;
                         }
                         if self.lineage[h].shares_within_3(&self.lineage[partner]) {
                             self.kinship_rejections += 1;
-                            partner = tournament_select(&tournament_fitness, &mut self.genetics_rng);
+                            partner =
+                                tournament_select(&tournament_fitness, &mut self.genetics_rng);
                             continue;
                         }
                         successor = Some(recombine_with_mutation(
@@ -2671,8 +2914,17 @@ impl TickHooks for FullSim {
                         let start = hero_n + b * block_size;
                         let end = (start + block_size).min(self.n);
                         nextgen_block(
-                            root, year, b as u64, start, end, genomes, lineage,
-                            lineage_masks, tournament_fitness, birth_base, p_mut_year,
+                            root,
+                            year,
+                            b as u64,
+                            start,
+                            end,
+                            genomes,
+                            lineage,
+                            lineage_masks,
+                            tournament_fitness,
+                            birth_base,
+                            p_mut_year,
                         )
                     })
                     .collect()
@@ -2692,8 +2944,17 @@ impl TickHooks for FullSim {
                                 let start = hero_n + b * block_size;
                                 let end = (start + block_size).min(n);
                                 outs.push(nextgen_block(
-                                    root, year, b as u64, start, end, genomes, lineage,
-                                    lineage_masks, tournament_fitness, birth_base, p_mut_year,
+                                    root,
+                                    year,
+                                    b as u64,
+                                    start,
+                                    end,
+                                    genomes,
+                                    lineage,
+                                    lineage_masks,
+                                    tournament_fitness,
+                                    birth_base,
+                                    p_mut_year,
                                 ));
                             }
                             outs
@@ -2767,8 +3028,11 @@ impl TickHooks for FullSim {
                     );
                     pairs[idx] = (h, partner);
                     next_parents[idx] = [Some(h as u32), Some(partner as u32)];
-                    next_lineage[idx] =
-                        Lineage::child_of(next_birth[idx], &self.lineage[h], &self.lineage[partner]);
+                    next_lineage[idx] = Lineage::child_of(
+                        next_birth[idx],
+                        &self.lineage[h],
+                        &self.lineage[partner],
+                    );
                     next_masks[idx] = self.lineage_masks[h] | self.lineage_masks[partner];
                     injected += 1;
                 }
@@ -2904,6 +3168,15 @@ impl TickHooks for FullSim {
                     .map(|c| self.fall_speed[c.entity_index as usize])
                     .collect();
             }
+            // Stage 5 P3：心情状态挂到快照上（SIM_VERSION 4；与
+            // `entities_hot` 等长、顺序一致，`entity_index` 即槽位下标）。
+            // 未接世界时亦挂（心情与世界无关）——与 `hot_z` 不同，
+            // `hot_z` 只在接世界时挂（无世界时全 0 默认）。
+            snap.mood_state = snap
+                .entities_hot
+                .iter()
+                .map(|e| self.mood_state[e.entity_index as usize])
+                .collect();
             let rx = tap.saver.request_save(snap, tap.path.clone());
             tap.receipts.push(rx);
         }
@@ -2965,18 +3238,15 @@ pub fn driver_inputs(sim: &mut FullSim, sched: &mut TickScheduler, tick: u64) {
 /// （`apply_migrations`）→ 冷热镜像更新（统计断言护航）。
 /// 本函数只在回放目标里用到（见 `driver_inputs` 上的说明）。
 #[allow(dead_code)]
-pub fn run_ticks(
-    sim: &mut FullSim,
-    sched: &mut TickScheduler,
-    ticks: u64,
-) -> Vec<TickReport> {
+pub fn run_ticks(sim: &mut FullSim, sched: &mut TickScheduler, ticks: u64) -> Vec<TickReport> {
     let mut reports = Vec::with_capacity(ticks as usize);
     for _ in 0..ticks {
         let tick = sched.tick();
         driver_inputs(sim, sched, tick);
         let report = sched.step(sim);
         sim.world.advance_ticks(1);
-        let mstats = sim.world.apply_migrations(MIGRATION_BUDGET);        if tick == 100 {
+        let mstats = sim.world.apply_migrations(MIGRATION_BUDGET);
+        if tick == 100 {
             assert_eq!(mstats.slept, 100, "tick 100 must sleep exactly 100");
             for h in sim.hot.iter_mut().take(100) {
                 *h = false;

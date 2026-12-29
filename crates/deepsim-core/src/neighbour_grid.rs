@@ -252,6 +252,53 @@ pub fn query_nearest_6(
     NeighbourQuery { found, truncated }
 }
 
+/// 邻居计数（上限提前退出）：`(x, y)` 周围 20 m 内的邻居数，但最多
+/// 返回 `cap`（达到即停，不再扫描）。
+///
+/// 与 `query_nearest_6` 同款扫描口径（3×3 格、平方距离过滤
+/// `d² ≤ 400`、自身永远不计），但不收集候选、不排序——只计数。
+/// P3 心情管线只用邻居数分三档（0 / 1–2 / ≥3），`cap = 3` 即足够，
+/// 故 L5 重算用它而不用 `query_nearest_6`（后者每实体 6 遍排序扫描，
+/// 10k 实体在 debug 下约 650 ms；本函数在稠密区找到 3 个即停，
+/// 同规模约 5 ms——见 `mind_p3` 实施报告 §7.4）。
+/// 确定性：同一 (grid, self_index, x, y, cap) 返回同一计数；扫描顺序
+/// 固定（行主序格、格内存储序），提前退出只决定返回值是否达到 cap，
+/// 不改变分档结果（0 / 1–2 / ≥3 的判定与完整计数一致）。
+pub fn count_neighbours_up_to(
+    grid: &NeighbourGrid,
+    self_index: u32,
+    x: f32,
+    y: f32,
+    cap: usize,
+) -> usize {
+    if cap == 0 {
+        return 0;
+    }
+    let cell = neighbour_cell_of(x, y);
+    let mut cells = [0u32; 9];
+    let n_cells = grid.neighbour_cells(cell, &mut cells);
+    let mut count = 0usize;
+    for &c in &cells[..n_cells] {
+        let (s, e) = grid.cell_range(c);
+        for slot in s..e {
+            let idx = grid.entries[slot];
+            if idx == self_index {
+                continue;
+            }
+            let p = grid.entry_pos[slot];
+            let dx = p[0] - x;
+            let dy = p[1] - y;
+            if dx * dx + dy * dy <= NEIGHBOUR_RADIUS_SQ {
+                count += 1;
+                if count >= cap {
+                    return count;
+                }
+            }
+        }
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +319,33 @@ mod tests {
         assert_eq!(NEIGHBOUR_CELL_START_LEN, 10_610);
         assert_eq!(NEIGHBOUR_RADIUS_SQ, 400.0);
         assert_eq!(MAX_NEIGHBOUR_CANDIDATES, 128);
+    }
+
+    #[test]
+    fn count_neighbours_up_to_matches_query_and_caps() {
+        // 稠密：原点周围 5 个邻居（1 m 间距），cap 3 → 3；cap 10 → 5。
+        let g = grid_from(&[
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (2.0, 0.0),
+            (3.0, 0.0),
+            (4.0, 0.0),
+            (5.0, 0.0),
+        ]);
+        assert_eq!(count_neighbours_up_to(&g, 0, 0.0, 0.0, 3), 3);
+        assert_eq!(count_neighbours_up_to(&g, 0, 0.0, 0.0, 10), 5);
+        assert_eq!(count_neighbours_up_to(&g, 0, 0.0, 0.0, 0), 0);
+        // 自身不计：单实体 → 0。
+        let g1 = grid_from(&[(0.0, 0.0)]);
+        assert_eq!(count_neighbours_up_to(&g1, 0, 0.0, 0.0, 3), 0);
+        // 边界：恰 20 m 计入，20 m 外不计。
+        let g2 = grid_from(&[(0.0, 0.0), (20.0, 0.0), (20.001, 0.0)]);
+        assert_eq!(count_neighbours_up_to(&g2, 0, 0.0, 0.0, 3), 1);
+        // 与 query_nearest_6 的 found 一致（未达 cap 时）。
+        let mut out = [0u32; NEIGHBOUR_SLOTS];
+        let q = query_nearest_6(&g, 0, 0.0, 0.0, &mut out);
+        assert_eq!(q.found, 5);
+        assert_eq!(count_neighbours_up_to(&g, 0, 0.0, 0.0, 6), q.found);
     }
 
     #[test]

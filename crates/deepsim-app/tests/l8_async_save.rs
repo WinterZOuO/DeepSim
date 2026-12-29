@@ -67,6 +67,19 @@ fn l8_async_save_does_not_block_tick_and_roundtrips_body() {
     walls.sort_unstable();
     let median = walls[walls.len() / 2];
     let p95 = walls[(walls.len() as f64 * 0.95) as usize];
+    // L5 基线：tick 500 本身是 L5 tick（P3：每 100 tick 全实体重算
+    // 想法目标 + 崩溃掷骰 + 优先级算表），故拿它跟中位 tick 比是拿
+    // L5 tick 跟非 L5 tick 比——方法错误。正确基线是同类 L5 tick
+    //（100/200/300/400；排除启动 tick 0，其含一次性建网格/选英雄
+    // 开销）；保存不阻塞当且仅当保存 tick 不比同类 L5 tick 慢出一次
+    // 同步保存的耗时。
+    let mut l5_walls: Vec<u128> = reports
+        .iter()
+        .filter(|r| r.tick % 100 == 0 && r.tick != 0 && !r.save_triggered)
+        .map(|r| r.wall_us)
+        .collect();
+    l5_walls.sort_unstable();
+    let l5_median = l5_walls[l5_walls.len() / 2];
     // 对照：一次同步保存（序列化 + 压缩）同样 10k 快照的耗时。
     // 若 L8 是同步阻塞，触发 tick 至少要多花这么多时间。
     let snap_now = snapshot_from_world(&mut sim.world, 600, ROOT);
@@ -74,18 +87,19 @@ fn l8_async_save_does_not_block_tick_and_roundtrips_body() {
     let sync_bytes = save_snapshot(&snap_now).expect("sync save for comparison");
     let sync_us = t0.elapsed().as_micros();
     println!(
-        "L8 save tick: wall={} us (median={} us, p95={} us); sync save of same-size snapshot={} us ({} bytes)",
+        "L8 save tick: wall={} us (median={} us, p95={} us, L5 median={} us); sync save of same-size snapshot={} us ({} bytes)",
         save_report.wall_us,
         median,
         p95,
+        l5_median,
         sync_us,
         sync_bytes.len()
     );
     assert!(
-        save_report.wall_us < median + sync_us,
-        "save tick wall {} us must be < median {} us + sync save {} us (else the tick did the serialization synchronously)",
+        save_report.wall_us < l5_median + sync_us,
+        "save tick wall {} us must be < L5 median {} us + sync save {} us (else the tick did the serialization synchronously)",
         save_report.wall_us,
-        median,
+        l5_median,
         sync_us
     );
     // 绝对 tick 预算按 profile 分档（与本文件 benchmark 测试的做法一致）：
@@ -213,8 +227,8 @@ fn save_benchmark_snapshot_size_and_timing_body() {
         "benchmark compressed size {} B exceeds 8 MB",
         bytes.len()
     );
-    assert_eq!(bytes.len(), 5_284_572, "compressed size (SIM_VERSION 3 value; stage-2 was 5,243,752, P1 was 5,243,817, see deepsim-save lib.rs test note)");
-    assert_eq!(header.payload_len, 9_463_146);
+    assert_eq!(bytes.len(), 5_284_592, "compressed size (SIM_VERSION 4 value; stage-2 was 5,243,752, P1 was 5,243,817, v3 was 5,284,572, see deepsim-save lib.rs test note)");
+    assert_eq!(header.payload_len, 9_623_154);
     assert_eq!(back, snap, "benchmark load must roundtrip");
     assert!(
         save_us < save_budget_us,

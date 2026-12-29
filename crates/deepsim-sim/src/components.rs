@@ -76,6 +76,9 @@ pub enum AiStateKind {
     Talking = 5,
     Fleeing = 6,
     Fighting = 7,
+    /// Stage 5 P3：精神崩溃（心情低于阈值且 MTB 掷骰命中；
+    /// 崩溃期间行为由 `mind` 的崩溃覆盖接管，不走正常决策）。
+    MentalBreak = 8,
 }
 
 impl AiStateKind {
@@ -89,6 +92,7 @@ impl AiStateKind {
             5 => AiStateKind::Talking,
             6 => AiStateKind::Fleeing,
             7 => AiStateKind::Fighting,
+            8 => AiStateKind::MentalBreak,
             _ => AiStateKind::Idle,
         }
     }

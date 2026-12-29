@@ -14,6 +14,13 @@
 //! 存档里的 6 个流由世界种子现场派生（`RngRegistry::new(seed).states()`），
 //! 与 S0-6 fixture 的口径一致。
 //!
+//! SIM_VERSION 4（Stage 5 P3）：`WorldSnapshot` 末尾追加
+//! `mood_state: Vec<MoodState>`（热实体心情状态，16 B/实体；
+//! v1/v2/v3 文件由 `load_snapshot` 经 `WorldSnapshotV1`/
+//! `WorldSnapshotV2`/`WorldSnapshotV3` 迁移，心情状态 = 默认——
+//! 未崩溃、`last_fun_tick` = 0）；v3 已发布到 GitHub main（d49255e），
+//! v3 格式的快照可能已存在，故必须升版（蓝图 §3.6；只保留 N−1 个
+//! major 的迁移代码：v1、v2 与 v3，v0 不存在）。
 //! SIM_VERSION 3（Stage 5 P2）：ColdRow 28 B → 32 B（`pos_z`）+
 //! `WorldSnapshot` 末尾追加 `world: WorldState` / `hot_z` /
 //! `hot_fall_speed`；v1/v2 文件由 `load_snapshot` 经
@@ -30,7 +37,8 @@
 //! 验收（蓝图 §3.6）：基准场景压缩后 ≤8 MB，最坏场景压缩后 ≤12 MB；
 //! 保存 <200 ms，加载 <100 ms（各实测一次，不许只用估算）。
 //! 本 crate 的 `benchmark_snapshot` 与 S0-6 同一生成器，
-//! 压缩后应为 5,243,753 B（S0-6 实测值），测试里断言。
+//! 压缩后应为 5,284,592 B（P3 重定：心情状态 10,000 × 16 B 全默认，
+//! 压缩后 +20 B；P2 为 5,284,572 B，S0-6 原始为 5,243,753 B），测试里断言。
 
 pub mod async_save;
 
@@ -38,16 +46,19 @@ use bincode_next::de::Decoder;
 use bincode_next::enc::Encoder;
 use bincode_next::error::{DecodeError, EncodeError};
 use bincode_next::{Decode, Encode};
+use deepsim_core::mind::MoodState;
 use deepsim_core::rng::{system_rng, RngRegistry, SimRng, DOMAIN_AI, DOMAIN_EVENTS, DOMAIN_GENETICS, DOMAIN_HERO, DOMAIN_PHYSICS, DOMAIN_SOCIAL};
 use deepsim_core::town::TownState;
 use deepsim_core::world::WorldState;
 use deepsim_sim::sim_world::{entity_generation, HecsWorld, SimWorld};
 use deepsim_sim::{AiState, ColdRow, Needs, PathRef, Pos, TaskRef, TraitPack, Vel};
 
-/// SIM_VERSION 3（Stage 5 P2）：ColdRow 28 B → 32 B（`pos_z`，新增哈希
-/// 字段，按蓝图 §3.5 递增并重定基线；见
-/// `STAGE5-P2-WORLD-IMPLEMENTATION.md` §SIM_VERSION）+ `WorldSnapshot`
-/// 末尾追加 `world` / `hot_z` / `hot_fall_speed`（P2 新增字段）。
+/// SIM_VERSION 4（Stage 5 P3）：`WorldSnapshot` 末尾追加
+/// `mood_state: Vec<MoodState>`（热实体心情状态，新增哈希字段，按
+/// 蓝图 §3.5 递增并重定基线；见 `STAGE5-P3-MIND-IMPLEMENTATION.md`
+/// §SIM_VERSION）+ 保留 v1/v2/v3 三套迁移代码（蓝图 §3.6 只保留
+/// N−1 个 major；v3 已发布到 GitHub main d49255e，故 v3 迁移须保留，
+/// v1/v2 仍保留——三套皆为 N−1 以内的 major）。
 ///
 /// 与 P0-1 重修的区别：P0-1 时 v2 从未发布（GitHub main 仍为 6b5d3b5
 /// v1 时代），故不升版；P2 时 v2 已发布到 GitHub main（803d49c），
@@ -59,7 +70,7 @@ use deepsim_sim::{AiState, ColdRow, Needs, PathRef, Pos, TaskRef, TraitPack, Vel
 /// 不升版，理由见上段（v2 从未发布）；回归保护由重定的 pin 承担：
 /// payload_len 9,242,740 → 9,242,748，两 CRC 重定（见
 /// `STAGE5-P1-FOUNDATION-REWORK.md` §SIM_VERSION）。
-pub const SIM_VERSION: u32 = 3;
+pub const SIM_VERSION: u32 = 4;
 pub const FORMAT_VERSION: u16 = 1;
 pub const HEADER_LEN: u16 = 52;
 pub const MAGIC: [u8; 4] = *b"DSIM";
@@ -315,6 +326,14 @@ pub struct WorldSnapshot {
     /// D2 断裂——与 `hot_fall_speed` 同一个窿（热侧列的 D2 论证见上）。
     /// v3 未发布（无已持久化的 v3 快照），故在提交前补此字段不须再升版。
     pub cold_fall_speed: Vec<u8>,
+    /// 热实体心情状态（Stage 5 P3 新增；与 `entities_hot` 等长，索引一一
+    /// 对应；v1/v2/v3 迁移时全默认——未崩溃、`last_fun_tick` = 0）。
+    /// 心情是真状态（`break_until` / `last_fun_tick` 依赖历史，无法由
+    /// 快照派生），故须进快照，否则加载后继续跑会与不间断跑分叉
+    /// （崩溃中的实体加载后不再崩溃、乐趣值重置）。
+    /// 技能侧表与优先级算表是派生值（由基因组 + 种子 + 需求纯函数得出），
+    /// 不进快照，加载时重派生（见 `mind.rs` 模块头与 P3 实施报告）。
+    pub mood_state: Vec<MoodState>,
 }
 
 /// 手写 `Decode`（不用 derive；`BorrowDecode` 全仓无调用者，不实现）：与 `TownState` 同款原因——
@@ -429,8 +448,17 @@ impl Encode for WorldSnapshot {
         encode_hot_z(encoder, &self.hot_z)?;
         encode_hot_fall_speed(encoder, &self.hot_fall_speed)?;
         encode_cold_fall_speed(encoder, &self.cold_fall_speed)?;
+        encode_mood_state(encoder, &self.mood_state)?;
         Ok(())
     }
+}
+
+#[inline(never)]
+fn encode_mood_state<E: Encoder>(
+    encoder: &mut E,
+    v: &[MoodState],
+) -> Result<(), EncodeError> {
+    v.encode(encoder)
 }
 
 #[inline(never)]
@@ -517,6 +545,13 @@ fn decode_cold_fall_speed<C, D: Decoder<Context = C>>(
     Vec::<u8>::decode(decoder)
 }
 
+#[inline(never)]
+fn decode_mood_state<C, D: Decoder<Context = C>>(
+    decoder: &mut D,
+) -> Result<Vec<MoodState>, DecodeError> {
+    Vec::<MoodState>::decode(decoder)
+}
+
 impl<C> Decode<C> for WorldSnapshot {
     fn decode<D: Decoder<Context = C>>(decoder: &mut D) -> Result<Self, DecodeError> {
         Ok(Self {
@@ -535,6 +570,7 @@ impl<C> Decode<C> for WorldSnapshot {
             hot_z: decode_hot_z(decoder)?,
             hot_fall_speed: decode_hot_fall_speed(decoder)?,
             cold_fall_speed: decode_cold_fall_speed(decoder)?,
+            mood_state: decode_mood_state(decoder)?,
         })
     }
 }
@@ -559,8 +595,9 @@ pub struct WorldSnapshotV1 {
 }
 
 impl From<WorldSnapshotV1> for WorldSnapshot {
-    /// v1 → v3 迁移：其余字段原样，镇 = 默认空镇、世界 = 默认、
-    /// 热 z / 下落速度 = 全 0（与热实体等长）、冷 z = 0、冷下落速度全 0。
+    /// v1 → v4 迁移：其余字段原样，镇 = 默认空镇、世界 = 默认、
+    /// 热 z / 下落速度 = 全 0（与热实体等长）、冷 z = 0、冷下落速度全 0、
+    /// 心情状态 = 全默认（未崩溃、`last_fun_tick` = 0）。
     fn from(v1: WorldSnapshotV1) -> Self {
         let n_hot = v1.entities_hot.len();
         let n_cold = v1.entities_cold.len();
@@ -580,6 +617,7 @@ impl From<WorldSnapshotV1> for WorldSnapshot {
             hot_z: vec![0; n_hot],
             hot_fall_speed: vec![0; n_hot],
             cold_fall_speed: vec![0; n_cold],
+            mood_state: vec![MoodState::default(); n_hot],
         }
     }
 }
@@ -626,8 +664,8 @@ impl<C> Decode<C> for WorldSnapshotV2 {
 }
 
 impl From<WorldSnapshotV2> for WorldSnapshot {
-    /// v2 → v3 迁移：镇原样；世界 = 默认、热 z / 下落速度 = 全 0、
-    /// 冷 z = 0、冷下落速度全 0。
+    /// v2 → v4 迁移：镇原样；世界 = 默认、热 z / 下落速度 = 全 0、
+    /// 冷 z = 0、冷下落速度全 0、心情状态 = 全默认。
     fn from(v2: WorldSnapshotV2) -> Self {
         let n_hot = v2.entities_hot.len();
         let n_cold = v2.entities_cold.len();
@@ -647,6 +685,82 @@ impl From<WorldSnapshotV2> for WorldSnapshot {
             hot_z: vec![0; n_hot],
             hot_fall_speed: vec![0; n_hot],
             cold_fall_speed: vec![0; n_cold],
+            mood_state: vec![MoodState::default(); n_hot],
+        }
+    }
+}
+
+/// v3 快照（SIM_VERSION 3）：与 `WorldSnapshot` 的 v3 形态同字段——
+/// 含末尾的 `town` / `world` / `hot_z` / `hot_fall_speed` /
+/// `cold_fall_speed`，但无 `mood_state`。`load_snapshot` 读到
+/// sim_version == 3 的文件时先按本结构解码，再迁移（心情状态 =
+/// 全默认；蓝图 §3.6）。
+/// `Decode` 手写（不 derive）：`TownState` 只有手写 `Decode`、无
+/// `BorrowDecode`，derive(Decode) 会同时生成 `BorrowDecode` impl 而失败；
+/// 与 `WorldSnapshot` / `WorldSnapshotV2` 同款手写原因。
+#[derive(Clone, PartialEq, Eq, Encode, Debug)]
+pub struct WorldSnapshotV3 {
+    pub tick: u64,
+    pub world_seed: u64,
+    pub rng_states: [RngState; 6],
+    pub entities_hot: Vec<EntityHot>,
+    pub entities_cold: Vec<EntityCold>,
+    pub entities_cheap: Vec<EntityCheap>,
+    pub shared_model: SharedModel,
+    pub heroes: Vec<HeroWeights>,
+    pub relations: Vec<Relation>,
+    pub events_log_tail: Vec<Event>,
+    pub town: TownState,
+    pub world: WorldState,
+    pub hot_z: Vec<u8>,
+    pub hot_fall_speed: Vec<u8>,
+    pub cold_fall_speed: Vec<u8>,
+}
+
+impl<C> Decode<C> for WorldSnapshotV3 {
+    fn decode<D: Decoder<Context = C>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        Ok(Self {
+            tick: u64::decode(decoder)?,
+            world_seed: u64::decode(decoder)?,
+            rng_states: <[RngState; 6] as Decode<C>>::decode(decoder)?,
+            entities_hot: decode_entities_hot(decoder)?,
+            entities_cold: decode_entities_cold(decoder)?,
+            entities_cheap: decode_entities_cheap(decoder)?,
+            shared_model: SharedModel::decode(decoder)?,
+            heroes: decode_heroes(decoder)?,
+            relations: decode_relations(decoder)?,
+            events_log_tail: decode_events(decoder)?,
+            town: TownState::decode(decoder)?,
+            world: WorldState::decode(decoder)?,
+            hot_z: decode_hot_z(decoder)?,
+            hot_fall_speed: decode_hot_fall_speed(decoder)?,
+            cold_fall_speed: decode_cold_fall_speed(decoder)?,
+        })
+    }
+}
+
+impl From<WorldSnapshotV3> for WorldSnapshot {
+    /// v3 → v4 迁移：其余字段原样，心情状态 = 全默认（未崩溃、
+    /// `last_fun_tick` = 0）。
+    fn from(v3: WorldSnapshotV3) -> Self {
+        let n_hot = v3.entities_hot.len();
+        Self {
+            tick: v3.tick,
+            world_seed: v3.world_seed,
+            rng_states: v3.rng_states,
+            entities_hot: v3.entities_hot,
+            entities_cold: v3.entities_cold,
+            entities_cheap: v3.entities_cheap,
+            shared_model: v3.shared_model,
+            heroes: v3.heroes,
+            relations: v3.relations,
+            events_log_tail: v3.events_log_tail,
+            town: v3.town,
+            world: v3.world,
+            hot_z: v3.hot_z,
+            hot_fall_speed: v3.hot_fall_speed,
+            cold_fall_speed: v3.cold_fall_speed,
+            mood_state: vec![MoodState::default(); n_hot],
         }
     }
 }
@@ -816,9 +930,10 @@ pub fn save_snapshot(snap: &WorldSnapshot) -> Result<Vec<u8>, String> {
 
 /// 加载 .dsim：验包头 → 解压 → 验 payload_crc → bincode 解码。
 /// sim_version 分流（蓝图 §3.6）：1 → 按 `WorldSnapshotV1` 解码后迁移
-/// （镇 = 默认空镇、世界 = 默认、z = 0）；2 → 按 `WorldSnapshotV2`
-/// 解码后迁移（镇原样、世界 = 默认、z = 0）；3 → 按当前
-/// `WorldSnapshot` 解码；其余拒绝。
+/// （镇 = 默认空镇、世界 = 默认、z = 0、心情 = 默认）；2 → 按
+/// `WorldSnapshotV2` 解码后迁移（镇原样、世界 = 默认、z = 0、心情 =
+/// 默认）；3 → 按 `WorldSnapshotV3` 解码后迁移（其余原样、心情 =
+/// 默认）；4 → 按当前 `WorldSnapshot` 解码；其余拒绝。
 pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
     let header = Header::parse(bytes)?;
     let compressed = bytes
@@ -856,6 +971,12 @@ pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
                     .map_err(|e| format!("bincode decode (v2): {e}"))?;
             WorldSnapshot::from(v2)
         }
+        3 => {
+            let (v3, _): (WorldSnapshotV3, usize) =
+                bincode_next::decode_from_slice(&payload, bincode_config())
+                    .map_err(|e| format!("bincode decode (v3): {e}"))?;
+            WorldSnapshot::from(v3)
+        }
         SIM_VERSION => {
             let (snap, _): (WorldSnapshot, usize) =
                 bincode_next::decode_from_slice(&payload, bincode_config())
@@ -864,7 +985,7 @@ pub fn load_snapshot(bytes: &[u8]) -> Result<(Header, WorldSnapshot), String> {
         }
         other => {
             return Err(format!(
-                "unsupported sim_version: {other} (supported: 1, 2, {SIM_VERSION})"
+                "unsupported sim_version: {other} (supported: 1, 2, 3, {SIM_VERSION})"
             ));
         }
     };
@@ -953,6 +1074,9 @@ pub fn snapshot_from_world(world: &mut HecsWorld, tick: u64, world_seed: u64) ->
         hot_z: Vec::new(),
         hot_fall_speed: Vec::new(),
         cold_fall_speed: Vec::new(),
+        // 心情状态同样不在 hecs 世界里（FullSim 的热实体侧表）；
+        // 此处空，调用方须在 `save()` 里按 `entities_hot` 覆盖。
+        mood_state: Vec::new(),
     }
 }
 
@@ -1224,10 +1348,11 @@ fn build_snapshot(
         town: TownState::default(),
         world: WorldState::default(),
         // 热 z / 下落速度全 0（与热实体等长）；冷下落速度全 0
-        // （与冷实体等长）。
+        // （与冷实体等长）；心情状态全默认（与热实体等长，P3）。
         hot_z: vec![0; n_hot as usize],
         hot_fall_speed: vec![0; n_hot as usize],
         cold_fall_speed: vec![0; n_cold as usize],
+        mood_state: vec![MoodState::default(); n_hot as usize],
     }
 }
 
@@ -1268,10 +1393,10 @@ mod tests {
         // 故此处钉阶段 2 的实测值，并以 payload_len 与往返相等为准。
         let snap = benchmark_snapshot();
         let bytes = save_snapshot(&snap).unwrap();
-        assert_eq!(bytes.len(), 5_284_572, "compressed size (stage-2 value; P2: +40,755 B vs 5,243,817——冷行 28 B → 32 B，40,000 冷实体 +160,000 B 未压缩)");
+        assert_eq!(bytes.len(), 5_284_592, "compressed size (stage-2 value; P2: +40,755 B vs 5,243,817——冷行 28 B → 32 B，40,000 冷实体 +160,000 B 未压缩；P3: +20 B——心情状态 10,000 × 16 B 全默认，压缩后仅 +20 B)");
         let (header, back) = load_snapshot(&bytes).unwrap();
-        assert_eq!(header.payload_len, 9_463_146);
-        assert_eq!(header.payload_crc, 0xc4bac2a7c3f2243);
+        assert_eq!(header.payload_len, 9_623_154);
+        assert_eq!(header.payload_crc, 0x471fef71ae76cb40);
         assert_eq!(back, snap);
     }
 
@@ -1329,12 +1454,12 @@ mod tests {
         snap.rng_states = [states[0], states[1], states[2], states[3], states[5], social];
         let (s06_len, s06_payload_len, s06_crc) = save_load_stats(snap);
         assert_eq!(s06_payload_len, stage2_payload_len);
-        assert_eq!(s06_payload_len, 9_463_146);
+        assert_eq!(s06_payload_len, 9_623_154);
         assert_eq!(s06_len, stage2_len + 1, "S0-6 order is exactly 1 B longer");
-        assert_eq!(s06_len, 5_284_573, "S0-6 order compressed size (P2: stage-2 顺序 +1 B 的关系保持，绝对值重定)");
-        assert_eq!(stage2_len, 5_284_572, "stage-2 order compressed size");
-        assert_eq!(stage2_crc, 0xc4bac2a7c3f2243);
-        assert_eq!(s06_crc, 0xdf5e7331a545d580);
+        assert_eq!(s06_len, 5_284_593, "S0-6 order compressed size (P2: stage-2 顺序 +1 B 的关系保持，绝对值重定；P3: +20 B——心情状态)");
+        assert_eq!(stage2_len, 5_284_592, "stage-2 order compressed size");
+        assert_eq!(stage2_crc, 0x471fef71ae76cb40);
+        assert_eq!(s06_crc, 0x26ffe78400e5f341);
     }
 
     #[test]
@@ -1349,9 +1474,9 @@ mod tests {
     }
 
     fn v1_snapshot_migrates_with_empty_town_inner() {
-        // SIM_VERSION 3 迁移：v1 文件（无 town/world 字段，sim_version=1，
-        // 冷行 28 B）须仍可读，镇 = 默认空镇、世界 = 默认、z = 0，
-        // 其余字段原样。
+        // SIM_VERSION 4 迁移：v1 文件（无 town/world 字段，sim_version=1，
+        // 冷行 28 B）须仍可读，镇 = 默认空镇、世界 = 默认、z = 0、
+        // 心情状态 = 全默认，其余字段原样。
         let snap = benchmark_snapshot();
         let v1 = WorldSnapshotV1 {
             tick: snap.tick,
@@ -1387,17 +1512,20 @@ mod tests {
         assert_eq!(back.cold_fall_speed.len(), snap.entities_cold.len());
         assert!(back.cold_fall_speed.iter().all(|&s| s == 0));
         assert!(back.entities_cold.iter().all(|c| c.pos_z == 0));
+        // P3：v1 迁移的心情状态全默认（与热实体等长）。
+        assert_eq!(back.mood_state.len(), snap.entities_hot.len());
+        assert!(back.mood_state.iter().all(|m| *m == MoodState::default()));
         assert_eq!(back.entities_hot.len(), snap.entities_hot.len());
         assert_eq!(back.entities_cold.len(), snap.entities_cold.len());
         assert_eq!(back.relations.len(), snap.relations.len());
         assert_eq!(back.tick, snap.tick);
         assert_eq!(back.world_seed, snap.world_seed);
-        // 不支持的 sim_version 拒绝（改包头 sim_version=4，包头哈希重算；
-        // P2 之前此处是 3，3 现已是当前版本）。
+        // 不支持的 sim_version 拒绝（改包头 sim_version=5，包头哈希重算；
+        // P3 之前此处是 4，4 现已是当前版本）。
         let mut bad = bytes.clone();
-        bad[8..12].copy_from_slice(&4u32.to_le_bytes());
+        bad[8..12].copy_from_slice(&5u32.to_le_bytes());
         let fixed = Header::new(
-            4,
+            5,
             snap.tick,
             snap.world_seed,
             payload.len() as u64,
@@ -1419,8 +1547,9 @@ mod tests {
     }
 
     fn v2_snapshot_migrates_with_default_world_inner() {
-        // SIM_VERSION 3 迁移：v2 文件（含 town、冷行 28 B，无 world 字段，
-        // sim_version=2）须仍可读，镇原样、世界 = 默认、z = 0。
+        // SIM_VERSION 4 迁移：v2 文件（含 town、冷行 28 B，无 world 字段，
+        // sim_version=2）须仍可读，镇原样、世界 = 默认、z = 0、
+        // 心情状态 = 全默认。
         let snap = benchmark_snapshot();
         let mut snap_town = snap.clone();
         snap_town.town = TownState::genesis(42, 1_000);
@@ -1459,6 +1588,62 @@ mod tests {
         assert!(back.entities_cold.iter().all(|c| c.pos_z == 0));
         assert_eq!(back.entities_hot, snap_town.entities_hot);
         assert_eq!(back.relations.len(), snap_town.relations.len());
+        // P3：v2 迁移的心情状态全默认（与热实体等长）。
+        assert_eq!(back.mood_state.len(), snap_town.entities_hot.len());
+        assert!(back.mood_state.iter().all(|m| *m == MoodState::default()));
+    }
+
+    #[test]
+    fn v3_snapshot_migrates_with_default_mood() {
+        // 本体在 8 MB 栈线程里跑（同款原因；v3 文件的 load 回读亦是
+        // 完整 save+load 路径）。
+        let h = std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(v3_snapshot_migrates_with_default_mood_inner)
+            .expect("spawn v3 migration test worker");
+        h.join().expect("v3 migration test worker panicked");
+    }
+
+    fn v3_snapshot_migrates_with_default_mood_inner() {
+        // SIM_VERSION 4 迁移：v3 文件（含 town/world/z，sim_version=3，
+        // 无 mood_state）须仍可读，其余字段原样、心情状态 = 全默认。
+        let snap = benchmark_snapshot();
+        let v3 = WorldSnapshotV3 {
+            tick: snap.tick,
+            world_seed: snap.world_seed,
+            rng_states: snap.rng_states,
+            entities_hot: snap.entities_hot.clone(),
+            entities_cold: snap.entities_cold.clone(),
+            entities_cheap: snap.entities_cheap.clone(),
+            shared_model: snap.shared_model.clone(),
+            heroes: snap.heroes.clone(),
+            relations: snap.relations.clone(),
+            events_log_tail: snap.events_log_tail.clone(),
+            town: snap.town.clone(),
+            world: snap.world.clone(),
+            hot_z: snap.hot_z.clone(),
+            hot_fall_speed: snap.hot_fall_speed.clone(),
+            cold_fall_speed: snap.cold_fall_speed.clone(),
+        };
+        let payload = bincode_next::encode_to_vec(&v3, bincode_config()).unwrap();
+        let crc = xxhash_rust::xxh3::xxh3_64(&payload);
+        let compressed = zstd::bulk::compress(&payload, 3).unwrap();
+        let header = Header::new(3, snap.tick, snap.world_seed, payload.len() as u64, crc);
+        let mut bytes = Vec::with_capacity(52 + compressed.len());
+        bytes.extend_from_slice(&header.to_bytes());
+        bytes.extend_from_slice(&compressed);
+        let (h2, back) = load_snapshot(&bytes).unwrap();
+        assert_eq!(h2.sim_version, 3);
+        assert_eq!(back.town, snap.town);
+        assert_eq!(back.world, snap.world);
+        assert_eq!(back.hot_z, snap.hot_z);
+        assert_eq!(back.hot_fall_speed, snap.hot_fall_speed);
+        assert_eq!(back.cold_fall_speed, snap.cold_fall_speed);
+        assert_eq!(back.entities_hot, snap.entities_hot);
+        assert_eq!(back.entities_cold, snap.entities_cold);
+        assert_eq!(back.relations.len(), snap.relations.len());
+        assert_eq!(back.mood_state.len(), snap.entities_hot.len());
+        assert!(back.mood_state.iter().all(|m| *m == MoodState::default()));
     }
 
     #[test]
