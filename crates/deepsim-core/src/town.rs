@@ -1121,6 +1121,22 @@ impl TownState {
         }
     }
 
+    /// Stage 5 P4：释放某实体的全部已指派任务（迁出 despawn 路径）。
+    /// 与 `cancel_job` 不同：任务不取消，只退回 QUEUED、指派清零，
+    /// 下个 L3 可由他人认领——否则迁出者的任务永远卡在 ASSIGNED。
+    /// 返回释放的任务数。id 顺序（数组顺序），与线程数无关。
+    pub fn unassign_jobs_of(&mut self, entity: u32) -> usize {
+        let mut n = 0;
+        for j in self.jobs[..self.job_len as usize].iter_mut() {
+            if j.status == JOB_ASSIGNED && j.assignee == entity {
+                j.status = JOB_QUEUED;
+                j.assignee = UNASSIGNED;
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// 队列里的排队任务 id（按 id 升序，即数组顺序——数组本身就是
     /// 按创建顺序排的，id 单调递增）。
     pub fn queued_job_ids(&self) -> Vec<u32> {

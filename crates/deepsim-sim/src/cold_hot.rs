@@ -9,6 +9,8 @@
 //! 完全覆盖（蓝图 §2.2）。
 
 use crate::components::{cold_row_kind, ColdRow, Needs};
+use deepsim_core::mind::cold_mood_q16;
+use deepsim_core::town::Q16_ONE;
 
 // ---------------------------------------------------------------------------
 // Tick / 冷却常量
@@ -301,14 +303,24 @@ pub fn check_sleep_eligibility(ctx: &SleepContext) -> SleepEligibility {
 /// 唤醒时一次性算需求：`value(now) = clamp(value(t0) − rate × (now − t0))`，
 /// `t0 = cold.last_tick`。冷实体不参与每 tick 的 `needs -= rate * dt`。
 /// 速率按 `cold.kind` 查 kind 分表（CHEAP 行为 0，HERO 行能量/心情更慢）。
+///
+/// Stage 5 P4：心情（下标 3）**不走线性衰减**，改走 P3 的冷心情解析
+/// `cold_mood_q16`（`mind.rs:450` 的唤醒契约：冷实体休眠期间心情按
+/// 追赶速率向基础 50 点移动；`needs_q[3]` 是入冷时的 q8 心情）。
+/// 其余三项仍线性衰减。旧口径（心情线性衰减，6,000 tick 后 95.8/97.9）
+/// 是 P3 未接线时的行为，本函数是 P4 的接线点——两个旧测试的断言
+/// 随之改为 50.0（已收敛），见下。
 pub fn wake_needs(cold: &ColdRow, now_tick: u32) -> Needs {
     let dt = now_tick.saturating_sub(cold.last_tick) as f32;
     let base = cold.dequantize_needs().as_array();
     let rate = decay_rate_for_kind(cold.kind);
     let mut v = [0.0f32; 4];
-    for i in 0..4 {
+    for i in 0..3 {
         v[i] = (base[i] - rate[i] * dt).clamp(0.0, 100.0);
     }
+    // 心情：冷解析（向基础 50 追赶，最多 10,000 步，见 `cold_mood_q16`）。
+    let elapsed = now_tick.saturating_sub(cold.last_tick) as u64;
+    v[3] = (cold_mood_q16(cold.needs_q[3], elapsed) as f32 / Q16_ONE as f32).clamp(0.0, 100.0);
     Needs::from_array(v)
 }
 
@@ -379,20 +391,53 @@ mod tests {
         };
         // 6,000 tick 后（AGENT 行 [0.0032, 0.0075, 0.017, 0.0007]）：
         // 饥饿 100 − 0.0032×6000 = 80.8；口渴 100 − 0.0075×6000 = 55；
-        // 能量 100 − 0.017×6000 < 0 → 钳制 0；心情 100 − 0.0007×6000 = 95.8。
+        // 能量 100 − 0.017×6000 < 0 → 钳制 0。
+        // 心情（P4 改走 `cold_mood_q16`）：从 100 向基础 50 追赶，
+        // 追赶速率约 0.7 点/tick，约 72 tick 即收敛，故 6,000 tick 后为 50.0
+        // （旧线性衰减值 95.8 已废止——那是 P3 未接线时的行为）。
         let n = wake_needs(&cold, 6_000);
         assert!((n.hunger - 80.8).abs() < 0.01);
         assert!((n.thirst - 55.0).abs() < 0.01);
         assert_eq!(n.energy, 0.0);
-        assert!((n.mood - 95.8).abs() < 0.01);
+        assert!((n.mood - 50.0).abs() < 0.01);
         // now < last_tick 时不回退（saturating_sub），不产生负 dt。
         let n2 = wake_needs(&cold, 0);
         assert!((n2.hunger - 100.0).abs() < 0.01);
+        assert!((n2.mood - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn wake_needs_mood_uses_cold_mood_q16() {
+        // 唤醒心情 = cold_mood_q16(入冷 q8 心情, 经过 tick) 的逐位值；
+        // 与 kind 无关（冷目标恒为基础 50，无想法输入）。
+        for (q8, elapsed) in [(255u8, 0u64), (255, 10), (178, 100), (100, 6_000)] {
+            let cold = ColdRow {
+                last_tick: 0,
+                needs_q: [255, 255, 255, q8],
+                ..ColdRow::default()
+            };
+            let n = wake_needs(&cold, elapsed as u32);
+            let want = cold_mood_q16(q8, elapsed) as f32 / Q16_ONE as f32;
+            assert!(
+                (n.mood - want).abs() < 0.01,
+                "q8={q8} elapsed={elapsed}: got {} want {want}",
+                n.mood
+            );
+        }
+        // 短时未收敛：100 点、10 tick 后仍高于 50（追赶中，不是跳变）。
+        let cold = ColdRow {
+            last_tick: 0,
+            needs_q: [255, 255, 255, 255],
+            ..ColdRow::default()
+        };
+        let n = wake_needs(&cold, 10);
+        assert!(n.mood > 50.0 && n.mood < 100.0);
     }
 
     #[test]
     fn wake_needs_uses_kind_specific_rates() {
-        // CHEAP 行全 0：6,000 tick 后需求纹丝不动。
+        // CHEAP 行全 0：6,000 tick 后需求纹丝不动（心情除外——P4 起心
+        // 情走 `cold_mood_q16`，与 kind 无关，6,000 tick 后收敛到 50）。
         let cheap = ColdRow {
             last_tick: 0,
             needs_q: [255, 255, 255, 255],
@@ -402,8 +447,9 @@ mod tests {
         let n = wake_needs(&cheap, 6_000);
         assert!((n.hunger - 100.0).abs() < 0.01);
         assert!((n.energy - 100.0).abs() < 0.01);
-        // HERO 行：能量 100 − 0.012×6000 = 28，心情 100 − 0.00035×6000 = 97.9；
-        // 饥饿/口渴与 AGENT 行相同（80.8 / 55）。
+        assert!((n.mood - 50.0).abs() < 0.01);
+        // HERO 行：能量 100 − 0.012×6000 = 28；饥饿/口渴与 AGENT 行相同
+        // （80.8 / 55）；心情同样收敛到 50（旧线性值 97.9 已废止）。
         let hero = ColdRow {
             last_tick: 0,
             needs_q: [255, 255, 255, 255],
@@ -414,7 +460,7 @@ mod tests {
         assert!((n.hunger - 80.8).abs() < 0.01);
         assert!((n.thirst - 55.0).abs() < 0.01);
         assert!((n.energy - 28.0).abs() < 0.01);
-        assert!((n.mood - 97.9).abs() < 0.01);
+        assert!((n.mood - 50.0).abs() < 0.01);
     }
 
     fn eligible_ctx() -> SleepContext {

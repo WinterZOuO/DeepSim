@@ -251,8 +251,8 @@ fn save_benchmark_snapshot_size_and_timing_body() {
         "benchmark compressed size {} B exceeds 8 MB",
         bytes.len()
     );
-    assert_eq!(bytes.len(), 5_284_592, "compressed size (SIM_VERSION 4 value; stage-2 was 5,243,752, P1 was 5,243,817, v3 was 5,284,572, see deepsim-save lib.rs test note)");
-    assert_eq!(header.payload_len, 9_623_154);
+    assert_eq!(bytes.len(), 5_284_629, "compressed size (SIM_VERSION 5 value; v4 was 5,284,592, stage-2 was 5,243,752, P1 was 5,243,817, v3 was 5,284,572, see deepsim-save lib.rs test note)");
+    assert_eq!(header.payload_len, 9_624_680);
     assert_eq!(back, snap, "benchmark load must roundtrip");
     assert!(
         save_us < save_budget_us,

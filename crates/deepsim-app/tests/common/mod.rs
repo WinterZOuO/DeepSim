@@ -64,11 +64,20 @@ use deepsim_core::genetics::{
     BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
+use deepsim_core::city::{
+    aggregate_happiness, assign_jobs_kernel, compute_coverage, coverage_decay_mult_q8,
+    emigration_dest_town, emigration_pressure, emigration_quota, immigration_refill,
+    location_centre_metres, pair_oddjob_claims, region_of_pos, service_for_need,
+    species_centroids, CityState, JobCandidate, SoulRecord,
+    CITY_REGION_COUNT, CITY_SERVICE_COUNT, EMIGRATION_MOOD_BELOW, IMMIGRATION_HAPPINESS_MIN,
+    IMMIGRATION_PER_L7_MAX, SLOT_EMPTY,
+};
 use deepsim_core::mind::{
-    aggregate_priority_table, chase_mood, derive_priority_table, derive_skill_vec, fun_value_q16,
-    location_beauty_q16, location_indoor_q16, mood_band, mood_target_q16, mood_thresholds_q16,
-    mtb_draw_index, roll_break_mtb, MoodState, SkillVec, BASE_MOOD_Q16, BREAK_DURATION_TICKS,
-    MIND_RECHECK_TICKS, MOOD_BAND_MILD, MOOD_BAND_NORMAL, MOOD_NEIGHBOUR_CAP, WORK_TYPE_COUNT,
+    aggregate_priority_table, chase_mood, cold_mood_q16, derive_priority_table, derive_skill_vec,
+    fun_value_q16, location_beauty_q16, location_indoor_q16, mood_band, mood_target_q16,
+    mood_thresholds_q16, mtb_draw_index, roll_break_mtb, MoodState, SkillVec, BASE_MOOD_Q16,
+    BREAK_DURATION_TICKS, MIND_RECHECK_TICKS, MOOD_BAND_MILD, MOOD_BAND_NORMAL,
+    MOOD_NEIGHBOUR_CAP, WORK_TYPES, WORK_TYPE_COUNT,
 };
 use deepsim_core::neighbour_grid::{
     count_neighbours_up_to, query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
@@ -88,7 +97,8 @@ use deepsim_core::town::{
     JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS, Q16_ONE,
 };
 use deepsim_core::world::{
-    fall_damage, fall_step, world_step as core_world_step, Terrain, WorldState,
+    fall_damage, fall_step, migrants_due, world_step as core_world_step, Terrain, WorldState,
+    FOREIGN_TOWN_REGIONS,
 };
 use deepsim_nn::dream::{window_for, IDLE_BUDGET_FRACTION};
 use deepsim_nn::{
@@ -646,6 +656,13 @@ pub struct FullSim {
     /// 与 P1 镇同款口径）与 L8 快照（`save()` 里挂到 `WorldSnapshot.world`，
     /// SIM_VERSION 3）。
     pub world_state: Option<WorldState>,
+    /// Stage 5 P4：城市状态（`None` = 未接城市；`attach_city` 后接城市）。
+    /// 岗位分配结果、灵魂存档、计数器、预算、余数、家族质心、物种偏好表
+    /// 进 `hash()`（有城市时条件混入，无城市时哈希逐位不变，与 P1 镇
+    /// 同款口径）与 L8 快照（`save()` 里挂到 `WorldSnapshot.city`，
+    /// SIM_VERSION 5）；服务覆盖表与区域幸福是派生值，进快照但不进
+    /// 哈希（见 `deepsim-core::city` 模块头）。
+    pub city: Option<CityState>,
     /// 派生地形视图（由 `world_state.params + world_seed` 纯函数再生，
     /// 不序列化、不进哈希——哈希覆盖的是派生源 `world_state`）。
     pub terrain: Option<Terrain>,
@@ -816,6 +833,7 @@ impl FullSim {
             pos_z: vec![0; n],
             fall_speed: vec![0; n],
             world_state: None,
+            city: None,
             terrain: None,
         }
     }
@@ -826,6 +844,15 @@ impl FullSim {
     #[allow(dead_code)]
     pub fn attach_town(&mut self, seed: u64) {
         self.town = Some(TownState::genesis(seed, self.tick()));
+    }
+
+    /// Stage 5 P4：接城市（48 岗固定布局，全空岗；其余为零/空）。
+    /// 须在跑 tick 之前调（与 `attach_town` / `attach_world` 同款）。
+    /// 接城市不挪实体位置、不改需求；首个 L5（tick 0 即跑）做首次
+    /// 岗位分配 + 覆盖重算 + 幸福聚合。
+    #[allow(dead_code)]
+    pub fn attach_city(&mut self) {
+        self.city = Some(CityState::new());
     }
 
     /// Stage 5 P2：接世界（创世世界 + 派生地形）。须在跑 tick 之前调。
@@ -934,8 +961,390 @@ impl FullSim {
                 *m = MoodState::default();
             }
         }
+        // Stage 5 P4：需求回填（hecs `Needs` 同步缺口的另一半——P3
+        // 评审 P1-3：加载后 SoA 需求若不回填，心情重置为出生值 70；
+        // 快照的 `needs_q`（热/冷）即入冷/存档时的量化需求，与
+        // `ColdRow::dequantize_needs` 同款公式 `q / 255 × 100` 还原；
+        // 量化误差 ≤0.2 点/项，低于心情追赶的逐 tick 步进，不影响
+        // 行为口径。v1–v5 快照皆带 `needs_q`，无版本分流。）
+        for e in snap.entities_hot.iter() {
+            let slot = e.entity_index as usize;
+            if slot < self.n {
+                self.needs[slot] = dequantize_needs_q(&e.needs_q);
+            }
+        }
+        for c in snap.entities_cold.iter() {
+            let slot = c.entity_index as usize;
+            if slot < self.n {
+                self.needs[slot] = dequantize_needs_q(&c.needs_q);
+            }
+        }
+        // Stage 5 P4：城市状态回填（v5 快照带 `city`；v4 及更早的快照
+        // 无此字段——`load_snapshot` 迁移时已补默认，故此处恒有值；
+        // 与 `world_state` 同款无条件回填口径）。
+        self.city = Some(snap.city.clone());
         self.world_state = Some(world_state);
         self.terrain = Some(terrain);
+    }
+
+    /// 已迁出槽位（ColdRow 带 FLAG_EMIGRATED），升序。供年结排除
+    /// （P4）与迁入复用（`city_migration`）。年结/迁入时各扫一次冷表
+    /// （≤ n 行，O(n)），不进热路径。
+    fn emigrated_slots(&mut self) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .world
+            .query::<(&ColdRow,)>()
+            .filter(|(_, (r,))| r.flags & ColdRow::FLAG_EMIGRATED != 0)
+            .map(|(_, (r,))| r.entity_index)
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Stage 5 P4：唤醒同步（P3 评审 P1-3 的冷心情唤醒接线）。
+    /// `run_ticks` 在每次 `apply_migrations` 排空后调：对每个新唤醒实体，
+    /// 从 hecs `Needs`（已由 `wake_needs` 解析式重建，心情走
+    /// `cold_mood_q16`——不是出生值）回填 SoA 需求，重建 `MoodState`
+    /// （`last_fun_tick` = 唤醒 tick，即乐趣满分——P3 `cold_mood_q16`
+    /// 的文档契约），置热标志。返回本次同步的唤醒数（供 `run_ticks`
+    /// 的 tick-800 断言——L7 钩子内的排空可能已先唤醒一部分，
+    /// 故断言计本 tick 全部唤醒数，而非仅排空后的那一次）。
+    /// 手动步进（不用 `run_ticks`）的调用方须在 `apply_migrations`
+    /// 后自行调本函数，否则 SoA 与 hecs 脱节（见实施报告 §5）。
+    pub fn sync_woken(&mut self) -> usize {
+        let now = self.world.now_tick();
+        let mut n = 0usize;
+        for e in self.world.take_woken() {
+            let slot = e.id() as usize;
+            if slot >= self.n {
+                continue;
+            }
+            if let Some(needs) = self.world.get::<Needs>(e) {
+                self.needs[slot] = needs.as_array();
+            }
+            self.mood_state[slot] = MoodState {
+                last_fun_tick: now,
+                ..MoodState::default()
+            };
+            self.hot[slot] = true;
+            n += 1;
+        }
+        n
+    }
+
+    /// Stage 5 P4：城市 L5 钩子（每 100 tick，`social()` 末尾调）。
+    /// 顺序固定：① 岗位分配（先分配，覆盖表的填充率才是最新的）→
+    /// ② 覆盖重算 → ③ 幸福聚合。另含零工认领（需镇）。未接城市
+    /// 时直接返回；tick 0 即跑首轮（L1 在首个 L5 之前已跑一 tick，
+    /// 故 tick 0 的衰减用零覆盖——见实施报告）。
+    fn city_l5(&mut self) {
+        let Some(mut city) = self.city.take() else {
+            return;
+        };
+        // 迁出者不参选（冷表扫一次，升序；下文用 bool 表查 O(1)）。
+        let emigrated = self.emigrated_slots();
+        let mut is_emigrated = vec![false; self.n];
+        for &s in &emigrated {
+            if (s as usize) < self.n {
+                is_emigrated[s as usize] = true;
+            }
+        }
+        // ① 岗位分配：候选 = 热、非英雄（id ≥ 8）、未在岗、未迁出，
+        // id 顺序；P3 算表的 work-type→kind 映射（不另起优先级）。
+        let mut kinds = [u8::MAX; WORK_TYPE_COUNT];
+        for (w, def) in WORK_TYPES.iter().enumerate() {
+            kinds[w] = def.kind;
+        }
+        let mut in_post = vec![false; self.n];
+        for s in &city.slots {
+            if s.worker != SLOT_EMPTY && (s.worker as usize) < self.n {
+                in_post[s.worker as usize] = true;
+            }
+        }
+        let mut cands: Vec<JobCandidate> = Vec::new();
+        for i in 0..self.n {
+            if !self.hot[i] || i < HERO_COUNT || in_post[i] || is_emigrated[i] {
+                continue;
+            }
+            let region = region_of_pos(self.pos[i][0], self.pos[i][1]);
+            cands.push(JobCandidate {
+                entity: i as u32,
+                home_region: region,
+                priority: self.priority_table[i],
+            });
+        }
+        for (slot, entity) in assign_jobs_kernel(&city.slots, &cands, &kinds) {
+            city.slots[slot].worker = entity;
+            in_post[entity as usize] = true;
+        }
+        // ② 覆盖重算（分配后——填充率用最新在岗数）。
+        city.coverage = compute_coverage(&city.slots, &self.hot);
+        // ③ 幸福聚合：热市民读 SoA 心情；冷市民由 ColdRow 的量化心情
+        // 经 `cold_mood_q16` 反推到当前 tick（与唤醒路径同一公式）；
+        // 已迁出者不计入（已非本镇市民）。
+        let now = self.world.now_tick();
+        let mut moods: Vec<(u8, u8)> = Vec::new();
+        for i in 0..self.n {
+            if self.hot[i] && !is_emigrated[i] {
+                let region = region_of_pos(self.pos[i][0], self.pos[i][1]);
+                moods.push((region, self.needs[i][3].clamp(0.0, 100.0) as u8));
+            }
+        }
+        for (_, (row,)) in self.world.query::<(&ColdRow,)>() {
+            if row.flags & ColdRow::FLAG_EMIGRATED != 0 {
+                continue;
+            }
+            let (x, y) = row.dequantize_pos();
+            let region = region_of_pos(x, y);
+            let mood_q16 = cold_mood_q16(row.needs_q[3], (now as u64).saturating_sub(row.last_tick as u64));
+            moods.push((region, (mood_q16 / 65536).clamp(0, 100) as u8));
+        }
+        let (hap, pop) = aggregate_happiness(&moods);
+        city.happiness = hap;
+        city.happiness_pop = pop;
+        // ④ 零工认领（需镇）：未在岗的热市民按 id 顺序与排队任务
+        // 按 id 顺序配对；认领成功数累计。
+        if let Some(town) = self.town.as_mut() {
+            let mut oddjobbers: Vec<u32> = Vec::new();
+            for i in 0..self.n {
+                if self.hot[i] && i >= HERO_COUNT && !in_post[i] && !is_emigrated[i] {
+                    oddjobbers.push(i as u32);
+                }
+            }
+            let queued = town.queued_job_ids();
+            let claims = pair_oddjob_claims(&oddjobbers, &queued);
+            let mut ok = 0usize;
+            for (job_id, entity) in claims {
+                if town.assign_job(job_id, entity).is_ok() {
+                    ok += 1;
+                }
+            }
+            city.oddjob_claims_total += ok as u64;
+        }
+        self.city = Some(city);
+    }
+
+    /// Stage 5 P4：城市 L7 钩子（每 200 tick，`cold_aggregate()` 末尾调）。
+    /// 顺序固定：① 预算重算（年份变化时）→ ② 迁出 → ③ 迁入。
+    /// 迁出在钩子内自带 `apply_migrations` 排空（与 `sleep_agents`
+    /// 同款口径）——同 tick 内 L7 调度唤醒也在此排空，确定性不变
+    /// （同一 tick、同一顺序，见实施报告）。
+    fn city_migration(&mut self) {
+        let Some(mut city) = self.city.take() else {
+            return;
+        };
+        let now = self.world.now_tick() as u64;
+        // ① 预算：年份变化时重算（9 国外镇去年迁徙事件之和；无世界时 0）。
+        if let Some(ws) = &self.world_state {
+            if ws.current_year != city.immigration_budget_year {
+                let mut due = [0u32; FOREIGN_TOWN_REGIONS.len()];
+                for t in 0..FOREIGN_TOWN_REGIONS.len() {
+                    due[t] = migrants_due(ws, t as u8, ws.current_year);
+                }
+                city.immigration_budget = immigration_refill(&due);
+                city.immigration_budget_year = ws.current_year;
+            }
+        }
+        // ② 迁出：每区域按幸福算配额（余数累积）；id 顺序选心情 < 40 的
+        // 非英雄市民；热实体先休眠再标旗，冷实体直接标旗。迁出者释放
+        // 岗位与镇任务（下个 L5/L3 可由他人接手）。
+        let mut quota = [0u32; CITY_REGION_COUNT];
+        for r in 0..CITY_REGION_COUNT {
+            let pressure = emigration_pressure(city.happiness[r]);
+            let (q, rem) =
+                emigration_quota(city.happiness_pop[r], pressure, city.emigration_remainder[r]);
+            quota[r] = q;
+            city.emigration_remainder[r] = rem;
+        }
+        let mut to_sleep: Vec<(usize, hecs::Entity)> = Vec::new();
+        let mut to_mark_cold: Vec<(usize, hecs::Entity)> = Vec::new();
+        for i in 0..self.n {
+            if i < HERO_COUNT {
+                continue;
+            }
+            let (region, mood) = if self.hot[i] {
+                (
+                    region_of_pos(self.pos[i][0], self.pos[i][1]),
+                    self.needs[i][3],
+                )
+            } else {
+                continue; // 冷实体在下文的 ColdRow 扫描里处理
+            };
+            if mood >= EMIGRATION_MOOD_BELOW as f32 || quota[region as usize] == 0 {
+                continue;
+            }
+            quota[region as usize] -= 1;
+            to_sleep.push((i, self.entities[i]));
+        }
+        for (_, (row,)) in self.world.query::<(&ColdRow,)>() {
+            if row.flags & ColdRow::FLAG_EMIGRATED != 0 {
+                continue;
+            }
+            let idx = row.entity_index as usize;
+            if idx < HERO_COUNT || idx >= self.n || self.hot[idx] {
+                continue;
+            }
+            let (x, y) = row.dequantize_pos();
+            let region = region_of_pos(x, y);
+            let mood_q16 = cold_mood_q16(row.needs_q[3], now.saturating_sub(row.last_tick as u64));
+            if (mood_q16 / 65536) >= EMIGRATION_MOOD_BELOW as i32 || quota[region as usize] == 0 {
+                continue;
+            }
+            quota[region as usize] -= 1;
+            to_mark_cold.push((idx, self.entities[idx]));
+        }
+        // 迁出执行：灵魂存档（提案 (a)，见实施报告 §7——全基因组 +
+        // 出生 id + 迁出 tick + 目的地 + 离境心情，FIFO 上限 1,024）；
+        // 目的地为槽位 % 9 的工作值（待 Jacky 裁决）。
+        for (idx, e) in to_sleep.iter().copied() {
+            let mood = self.needs[idx][3];
+            city.souls.push(SoulRecord {
+                birth_id: self.birth_id[idx],
+                genome: self.genomes[idx].as_array(),
+                emigrated_tick: now,
+                dest_town: emigration_dest_town(idx as u32),
+                mood_at_exit_q8: (mood.clamp(0.0, 100.0) / 100.0 * 255.0) as u8,
+                _pad: [0; 6],
+            });
+            if let Some(town) = self.town.as_mut() {
+                let _ = town.unassign_jobs_of(idx as u32);
+            }
+            for s in city.slots.iter_mut() {
+                if s.worker == idx as u32 {
+                    s.worker = SLOT_EMPTY;
+                }
+            }
+            self.world
+                .sync_needs(e, Needs::from_array(self.needs[idx]));
+            self.world.request_sleep(e);
+        }
+        for (idx, e) in to_mark_cold.iter().copied() {
+            let mood = {
+                let row = self
+                    .world
+                    .get::<ColdRow>(e)
+                    .expect("cold entity must have ColdRow");
+                let mq = cold_mood_q16(
+                    row.needs_q[3],
+                    now.saturating_sub(row.last_tick as u64),
+                );
+                (mq / 65536) as f32
+            };
+            city.souls.push(SoulRecord {
+                birth_id: self.birth_id[idx],
+                genome: self.genomes[idx].as_array(),
+                emigrated_tick: now,
+                dest_town: emigration_dest_town(idx as u32),
+                mood_at_exit_q8: (mood.clamp(0.0, 100.0) / 100.0 * 255.0) as u8,
+                _pad: [0; 6],
+            });
+            if let Some(town) = self.town.as_mut() {
+                let _ = town.unassign_jobs_of(idx as u32);
+            }
+            for s in city.slots.iter_mut() {
+                if s.worker == idx as u32 {
+                    s.worker = SLOT_EMPTY;
+                }
+            }
+            self.world.mark_emigrated(e);
+        }
+        // 排空本次钩子请求的休眠（与 `sleep_agents` 同款循环）——
+        // 亦顺带排空同 tick 内 L7 调度唤醒（同一 tick、同一顺序；
+        // 唤醒者由 `run_ticks` 的 `sync_woken` 统一同步回 SoA）。
+        if !to_sleep.is_empty() {
+            loop {
+                let s = self.world.apply_migrations(MIGRATION_BUDGET);
+                if s.queue_backlog == 0 {
+                    break;
+                }
+            }
+            for (idx, e) in to_sleep.iter().copied() {
+                // 迁出者休眠后标旗；位置 z 同步进冷行（与 tick-100
+                // 驱动同款——`set_cold_pos_z` 否则冷行 z 为 0）。
+                self.world.set_cold_pos_z(e, self.pos_z[idx]);
+                self.world.mark_emigrated(e);
+                self.hot[idx] = false;
+            }
+        }
+        city.emigrated_total += (to_sleep.len() + to_mark_cold.len()) as u64;
+        // ③ 迁入：预算 > 0 且镇均幸福 ≥ 50 且有空闲迁出槽时，
+        // 每 L7 至多 2 人，复用最低的迁出槽（升序）。
+        let mean_happy = city.mean_happiness();
+        if city.immigration_budget > 0 && mean_happy >= IMMIGRATION_HAPPINESS_MIN {
+            let free = self.emigrated_slots();
+            let n_in = (city.immigration_budget as usize)
+                .min(free.len())
+                .min(IMMIGRATION_PER_L7_MAX as usize);
+            for &slot in free.iter().take(n_in) {
+                let idx = slot as usize;
+                let birth = self.next_birth_id;
+                self.next_birth_id += 1;
+                let mut rng = SimRng::from_seed(derive_seed(
+                    self.root,
+                    DOMAIN_GENETICS,
+                    birth,
+                ));
+                let genome = sample_genome_df(&mut rng);
+                let needs = Needs {
+                    hunger: 80.0,
+                    thirst: 80.0,
+                    energy: 90.0,
+                    mood: 70.0,
+                };
+                let entity = self.entities[idx];
+                if self.world.reanimate_emigrated(entity, needs).is_some() {
+                    // SoA 重填（新生儿口径：基因组/谱系/出生 id 全换新，
+                    // 社会计数清零；技能与优先级算表由新基因组重派生，
+                    // 与 `new()` 同款纯函数）。
+                    self.genomes[idx] = genome;
+                    self.needs[idx] = [80.0, 80.0, 90.0, 70.0];
+                    self.mood_state[idx] = MoodState {
+                        last_fun_tick: now as u32,
+                        ..MoodState::default()
+                    };
+                    self.hot[idx] = true;
+                    self.parents[idx] = [Some(idx as u32), Some(idx as u32)];
+                    self.birth_id[idx] = birth;
+                    self.lineage[idx] = Lineage::founder(birth);
+                    self.lineage_masks[idx] = 0;
+                    self.skills[idx] = derive_skill_vec(&genome.p, self.root, idx as u32);
+                    self.priority_table[idx] =
+                        derive_priority_table(&genome.r, &self.skills[idx], MOOD_BAND_NORMAL, &[80.0, 80.0, 90.0, 70.0], 0);
+                    self.ai[idx] = 0;
+                    self.traits[idx] = idx as u64;
+                    self.perceived[idx] = 0;
+                    self.social_count[idx] = 0;
+                    self.path_tick[idx] = u32::MAX;
+                    self.relations_year[idx] = 0;
+                    self.children_count[idx] = 0;
+                    self.f_life_history[idx] = Vec::new();
+                    // 到达位置：家地点中心；z 按地形（有世界时）。
+                    let (ax, ay) = location_centre_metres(0);
+                    self.pos[idx] = [ax, ay];
+                    self.vel[idx] = [0.0, 0.0];
+                    if let Some(terrain) = &self.terrain {
+                        let tx = ((ax.max(0.0) / 2.0) as u16).min(1023);
+                        let ty = ((ay.max(0.0) / 2.0) as u16).min(1023);
+                        self.pos_z[idx] = terrain.height_at(tx, ty);
+                    } else {
+                        self.pos_z[idx] = 0;
+                    }
+                    self.fall_speed[idx] = 0;
+                    self.world.set_arrival(
+                        entity,
+                        Pos {
+                            x: ax,
+                            y: ay,
+                        },
+                        Vel { x: 0.0, y: 0.0 },
+                        TraitPack(idx as u64),
+                    );
+                    city.immigration_budget -= 1;
+                    city.immigrated_total += 1;
+                }
+            }
+        }
+        self.city = Some(city);
     }
 
     /// Stage 5 P1：L3 批后的镇钩子（单线程、id 顺序，与线程数无关）。
@@ -1334,6 +1743,13 @@ impl FullSim {
             if self.mood_state[e.id() as usize].breaking != 0 {
                 continue;
             }
+            // Stage 5 P4：入冷前把实时需求写回 hecs `Needs`（否则快照
+            // 读 hecs 时拿到的是出生值——P3 评审 P1-3 的 hecs Needs
+            // 不同步问题；与本 tick L1 衰减之间只差 ≤1 tick 的衰减量，
+            // 低于 q8 量化，见 sim_world 的测试）。
+            let idx = e.id() as usize;
+            self.world
+                .sync_needs(*e, Needs::from_array(self.needs[idx]));
             self.world.request_sleep(*e);
         }
         let mut slept_total = 0usize;
@@ -1455,6 +1871,14 @@ impl FullSim {
                 fnv_mix(&mut h, self.fall_speed[i] as u64);
             }
         }
+        // Stage 5 P4：城市状态条件混入（与 P1 镇 / P2 世界同款口径）——
+        // 无城市时上面已与改动前逐位相同；有城市时 `CityState::mix_hash`
+        // （岗位分配结果、灵魂存档、计数器、预算、余数、家族质心、
+        // 物种偏好表；服务覆盖表与区域幸福是派生值，不进——见
+        // `deepsim-core::city` 模块头）。
+        if let Some(city) = &self.city {
+            city.mix_hash(&mut h);
+        }
         h
     }
 }
@@ -1472,20 +1896,49 @@ fn physics_slice(pos: &mut [[f32; 2]], vel: &[[f32; 2]], hot: &[bool], dt: f32) 
     }
 }
 
-fn decay_slice(needs: &mut [[f32; 4]], hot: &[bool]) {
-    for (n, h) in needs.iter_mut().zip(hot.iter()) {
-        if *h {
-            for i in 0..4 {
-                // Stage 5 P3：下标 3（心情）由心情管线拥有，不再 L1 衰减
-                // （心情是需求 → 想法 → 目标 → 追赶的确定性函数，衰减
-                // 会与追赶打架；其余三项仍按原速率衰减）。
-                if i == 3 {
-                    continue;
-                }
-                n[i] = (n[i] - NEEDS_DECAY_PER_TICK[i]).clamp(0.0, 100.0);
+fn decay_slice(
+    needs: &mut [[f32; 4]],
+    hot: &[bool],
+    pos: &[[f32; 2]],
+    coverage: Option<&[[u8; CITY_SERVICE_COUNT]; CITY_REGION_COUNT]>,
+) {
+    for (idx, (n, h)) in needs.iter_mut().zip(hot.iter()).enumerate() {
+        if !*h {
+            continue;
+        }
+        // Stage 5 P4：L1 读服务覆盖表调制衰减率（Syx §3.1 接线点；
+        // 覆盖 100 → 速率 ×0.5，覆盖 0 → ×1.0；心情下标 3 仍由 P3 管线拥有）。
+        // 区域由现位置算（每实体每 tick 一次整数移位；与线程数无关，
+        // 每元素独立计算、同一公式，1 线程 = 4 线程逐位相同）。
+        // 未接城市时 `coverage` 为 None，退化为 P3 行为（逐位相同）。
+        let region = coverage.map(|_| region_of_pos(pos[idx][0], pos[idx][1]));
+        for i in 0..4 {
+            // Stage 5 P3：下标 3（心情）由心情管线拥有，不再 L1 衰减
+            // （心情是需求 → 想法 → 目标 → 追赶的确定性函数，衰减
+            // 会与追赶打架；其余三项仍按原速率衰减）。
+            if i == 3 {
+                continue;
             }
+            let mut rate = NEEDS_DECAY_PER_TICK[i];
+            if let (Some(cov), Some(r)) = (coverage, region) {
+                if let Some(svc) = service_for_need(i) {
+                    rate *= coverage_decay_mult_q8(cov[r as usize][svc]) as f32 / 256.0;
+                }
+            }
+            n[i] = (n[i] - rate).clamp(0.0, 100.0);
         }
     }
+}
+
+/// Stage 5 P4：`needs_q`（u8 0–255 量化）还原为需求 f32（0–100）。
+/// 与 `ColdRow::dequantize_needs` 同款公式（`q / 255 × 100`）；
+/// `restore_world` 用（快照的热/冷 `needs_q` 回填 SoA）。
+fn dequantize_needs_q(q: &[u8; 4]) -> [f32; 4] {
+    let mut v = [0.0f32; 4];
+    for (i, qq) in q.iter().enumerate() {
+        v[i] = *qq as f32 / 255.0 * 100.0;
+    }
+    v
 }
 
 /// Stage 5 P3：心情管线步（每 tick 一次，全热实体；由 `decide()` 在
@@ -2109,35 +2562,55 @@ impl TickHooks for FullSim {
     fn decay_needs(&mut self) -> usize {
         let threads = self.threads;
         let n_hot = self.hot.iter().filter(|h| **h).count();
+        // Stage 5 P4：L1 读覆盖表——把 pos 与覆盖表引用一并带进切片
+        // （覆盖表在 `self.city` 里；借用分离：先取引用再取 needs/hot/pos）。
+        let coverage = self.city.as_ref().map(|c| &c.coverage);
         let (mut needs, hot) = (
             std::mem::take(&mut self.needs),
             std::mem::take(&mut self.hot),
         );
+        let pos = std::mem::take(&mut self.pos);
         if threads <= 1 {
-            for (nc, hc) in needs.chunks_mut(CHUNK).zip(hot.chunks(CHUNK)) {
-                decay_slice(nc, hc);
+            for ((nc, hc), pc) in needs
+                .chunks_mut(CHUNK)
+                .zip(hot.chunks(CHUNK))
+                .zip(pos.chunks(CHUNK))
+            {
+                decay_slice(nc, hc, pc, coverage);
             }
         } else {
             let n = needs.len();
             let part = n.div_ceil(threads);
             let mut np: Vec<&mut [[f32; 4]]> = Vec::new();
             let mut hp: Vec<&[bool]> = Vec::new();
-            let (mut nr, mut hr) = (needs.as_mut_slice(), hot.as_slice());
+            let mut pp: Vec<&[[f32; 2]]> = Vec::new();
+            let (mut nr, mut hr, mut pr) = (
+                needs.as_mut_slice(),
+                hot.as_slice(),
+                pos.as_slice(),
+            );
             while !nr.is_empty() {
                 let take = part.min(nr.len());
                 let (a, r) = std::mem::take(&mut nr).split_at_mut(take);
                 let (d, rh) = hr.split_at(take);
+                let (p, rp) = pr.split_at(take);
                 np.push(a);
                 hp.push(d);
+                pp.push(p);
                 nr = r;
                 hr = rh;
+                pr = rp;
             }
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
-                for (p, h) in np.into_iter().zip(hp) {
+                for ((p, h), pos_p) in np.into_iter().zip(hp).zip(pp) {
                     handles.push(scope.spawn(move || {
-                        for (nc, hc) in p.chunks_mut(CHUNK).zip(h.chunks(CHUNK)) {
-                            decay_slice(nc, hc);
+                        for ((nc, hc), pc) in p
+                            .chunks_mut(CHUNK)
+                            .zip(h.chunks(CHUNK))
+                            .zip(pos_p.chunks(CHUNK))
+                        {
+                            decay_slice(nc, hc, pc, coverage);
                         }
                     }));
                 }
@@ -2148,6 +2621,7 @@ impl TickHooks for FullSim {
         }
         self.needs = needs;
         self.hot = hot;
+        self.pos = pos;
         n_hot
     }
 
@@ -2581,6 +3055,9 @@ impl TickHooks for FullSim {
                 self.imitation_events += 1;
             }
         }
+        // Stage 5 P4：城市 L5（岗位分配 → 覆盖重算 → 幸福聚合 →
+        // 零工认领）。未接城市时 `city_l5` 直接返回。
+        self.city_l5();
         pairs.len()
     }
 
@@ -2687,7 +3164,22 @@ impl TickHooks for FullSim {
         let successors_this_year = (0..HERO_COUNT.min(self.n))
             .filter(|&h| self.hero_age[h] + 1 >= HERO_MAX_AGE_YEARS)
             .count();
-        let births_this_year = self.n - HERO_COUNT.min(self.n) + successors_this_year;
+        // Stage 5 P4：已迁出槽（ColdRow FLAG_EMIGRATED，升序）——
+        // 年结内三处排除：① 不参选父本（锦标赛 fitness 置极小）；
+        // ② 不作注入目标（`order` 过滤）；③ 注入后冻结（基因组/
+        // 谱系/出生 id/掩码原样保留，不重生、不进子女 tally）。
+        // 未接城市时冷表无迁出行，列表为空，行为逐位不变。
+        // 迁出槽不计入本年新生儿（回流上限 5% 的基数）——迁出槽
+        // 不重生，故不算新生儿。
+        let emigrated = self.emigrated_slots();
+        let mut is_emigrated = vec![false; self.n];
+        for &s in &emigrated {
+            if (s as usize) < self.n {
+                is_emigrated[s as usize] = true;
+            }
+        }
+        let births_this_year = (self.n - HERO_COUNT.min(self.n) + successors_this_year)
+            .saturating_sub(emigrated.len());
         // R-2 刹车（血统掩码口径 + U-1 紧急）：任一英雄血统占比 >25%
         // 配额减半、>40% 暂停一年；主导 >90% 持续 3 年（`dominant_history`
         // 含本年）暂停回流 + 变异率翻倍 + 5% 外来移民。有效总量上限
@@ -2747,6 +3239,14 @@ impl TickHooks for FullSim {
         let mut tournament_fitness = f_years.clone();
         for &father in &pool {
             tournament_fitness[father] *= 1.5;
+        }
+        // Stage 5 P4：迁出者不参选父本（锦标赛 fitness 置极小——
+        // 任何真实适应度都胜过它；`kinship_checked_partner` 也因此
+        // 永远不选迁出者。迁出率 ≤1%/年，全员迁出的退化情形不存在）。
+        for &s in &emigrated {
+            if (s as usize) < tournament_fitness.len() {
+                tournament_fitness[s as usize] = -1e30;
+            }
         }
         // F_life 历史追加本年值（供下一年用）；年内累计量清零。
         for i in 0..self.n {
@@ -3000,7 +3500,12 @@ impl TickHooks for FullSim {
         // 提前算出，供注入目标槽排序取前 k 个用（见下）。
         let immigrant_count = ((immigrant_frac * births_this_year as f32).floor()) as usize;
         if !report.backflow.is_empty() || pool_quota > 0 || immigrant_frac > 0.0 {
-            let mut order: Vec<usize> = (HERO_COUNT.min(self.n)..self.n).collect();
+            // Stage 5 P4：迁出槽不作注入目标（`is_emigrated` 过滤——
+            // 迁出者已不在镇里，不重生；`inject_slots` 不变，目标序列
+            // 只缩短不重排，确定性不变）。
+            let mut order: Vec<usize> = (HERO_COUNT.min(self.n)..self.n)
+                .filter(|i| !is_emigrated[*i])
+                .collect();
             // R-6B ①层：只排实际消费的前 k 个槽（触发总数 + 池配额 +
             // 移民数），不再全人口排序——与全排序的前 k 个逐位相同
             // （全序比较器，golden 测试把关）。
@@ -3096,6 +3601,24 @@ impl TickHooks for FullSim {
             }
         }
         self.last_year_backflow_injected = injected + pool_injected;
+        // Stage 5 P4：迁出槽冻结（须在子女 tally 之前——tally 按最终
+        // pairs 计，迁出槽的 born 改回 false 才能不进 tally）。
+        // 基因组/谱系/出生 id/掩码原样保留，父母记自对（与 U-1 移民
+        // 同款记法，事后近亲检查跳过）。并行块已为迁出槽算过孩子，
+        // 此处全部丢弃（RNG 消耗不变——块流照常消费，只是不用结果）。
+        for &s in &emigrated {
+            let idx = s as usize;
+            if idx < HERO_COUNT.min(self.n) || idx >= self.n {
+                continue;
+            }
+            next[idx] = self.genomes[idx];
+            next_masks[idx] = self.lineage_masks[idx];
+            next_parents[idx] = self.parents[idx];
+            next_birth[idx] = self.birth_id[idx];
+            next_lineage[idx] = self.lineage[idx];
+            pairs[idx] = (idx, idx);
+            born[idx] = false;
+        }
         // 子女数按最终父母 tally（供下年 R′ 用）：只 tally 本年新生的孩子
         // （跨年保留的英雄槽本年无新生，不 tally）。
         for (i, (m, f)) in pairs.iter().enumerate() {
@@ -3104,6 +3627,17 @@ impl TickHooks for FullSim {
                 if *f != *m {
                     self.children_count[*f] += 1;
                 }
+            }
+        }
+        // Stage 5 P4：物种偏好表（Syx §3.4）——由本年（替换前）基因组 +
+        // 合并物种划分算物种质心 → 偏好表，存入城市状态（有城市时）。
+        // 质心取替换前世代：偏好表描述的是本年人口的物种构成，下一代
+        // 大体重组不跨物种跳变；近似口径见实施报告 §3。P4 的 L1 不
+        // 消费偏好表（消费者是 P5/P6），此处只落地。
+        if self.city.is_some() {
+            let cents = species_centroids(&self.genomes, &merged);
+            if let Some(city) = self.city.as_mut() {
+                city.apply_species_preference(&cents);
             }
         }
         self.genomes = next;
@@ -3126,6 +3660,11 @@ impl TickHooks for FullSim {
                 town.compact_jobs();
             }
         }
+        // Stage 5 P4：城市 L7（预算 → 迁出 → 迁入）。未接城市时
+        // `city_migration` 直接返回。注意：L7 钩子在调度步内执行，
+        // 其排空会应用同 tick 的调度唤醒——`run_ticks` 的 tick-800
+        // 断言计本 tick 全部唤醒数（`sync_woken` 返回值），不受影响。
+        self.city_migration();
         out
     }
 
@@ -3137,6 +3676,18 @@ impl TickHooks for FullSim {
         // `save_tap.as_mut()` 的字段可变借用之前，否则借用冲突。
         let tick = self.tick();
         if let Some(tap) = self.save_tap.as_mut() {
+            // Stage 5 P4：存档前把热实体的实时需求写回 hecs `Needs`
+            // （`snapshot_from_world` 的热 `needs_q` 读 hecs——热实体
+            // 平时只活在 SoA 里，hecs 侧是创世值；不同步则加载后需求
+            // 回填到出生值，心情重置为 70。P3 评审 P1-3 的存档侧一半；
+            // 与 `sleep_agents` 同款口径，≤1 tick 陈旧，低于 q8 量化。
+            // 冷实体不需同步——其 ColdRow 已是入冷时的量化值。）
+            for (i, e) in self.entities.iter().enumerate() {
+                if self.hot[i] {
+                    self.world
+                        .sync_needs(*e, Needs::from_array(self.needs[i]));
+                }
+            }
             let mut snap = snapshot_from_world(&mut self.world, tick, tap.world_seed);
             // Stage 5 P1：接镇时把镇状态挂到快照上（SIM_VERSION 2 的
             // `WorldSnapshot.town`）；未接镇时快照镇为空，与旧行为一致。
@@ -3177,6 +3728,11 @@ impl TickHooks for FullSim {
                 .iter()
                 .map(|e| self.mood_state[e.entity_index as usize])
                 .collect();
+            // Stage 5 P4：城市状态挂到快照上（SIM_VERSION 5；未接城市时
+            // 快照城市为默认——与 `snapshot_from_world` 的默认值一致）。
+            if let Some(city) = &self.city {
+                snap.city = city.clone();
+            }
             let rx = tap.saver.request_save(snap, tap.path.clone());
             tap.receipts.push(rx);
         }
@@ -3245,7 +3801,20 @@ pub fn run_ticks(sim: &mut FullSim, sched: &mut TickScheduler, ticks: u64) -> Ve
         driver_inputs(sim, sched, tick);
         let report = sched.step(sim);
         sim.world.advance_ticks(1);
+        if tick == 100 {
+            // Stage 5 P4：驱动直接 `request_sleep`（不走 `sleep_agents`），
+            // 故入冷前在此把实时需求写回 hecs `Needs`（同 `sleep_agents`
+            // 的口径）。注意在 `apply_migrations` 之前做——排空后 ColdRow
+            // 已由快照固化，再写就晚了。
+            for (i, e) in sim.entities.iter().enumerate().take(100) {
+                sim.world
+                    .sync_needs(*e, Needs::from_array(sim.needs[i]));
+            }
+        }
         let mstats = sim.world.apply_migrations(MIGRATION_BUDGET);
+        // Stage 5 P4：唤醒同步（冷心情唤醒接线）——每 tick 一次，
+        // 含 L7 钩子内排空已唤醒的实体。返回本 tick 全部唤醒数。
+        let woken_now = sim.sync_woken();
         if tick == 100 {
             assert_eq!(mstats.slept, 100, "tick 100 must sleep exactly 100");
             for h in sim.hot.iter_mut().take(100) {
@@ -3261,7 +3830,10 @@ pub fn run_ticks(sim: &mut FullSim, sched: &mut TickScheduler, ticks: u64) -> Ve
             }
         }
         if tick == 800 {
-            assert_eq!(mstats.woken, 50, "tick 800 must hard-wake exactly 50");
+            // 断言计本 tick 全部唤醒数（`sync_woken` 返回值）——
+            // L7 钩子内的排空可能已先唤醒一部分（城市接通且迁出
+            // 发生时），`mstats.woken` 只计排空后的那一次。
+            assert_eq!(woken_now, 50, "tick 800 must hard-wake exactly 50");
             for h in sim.hot.iter_mut().take(50) {
                 *h = true;
             }

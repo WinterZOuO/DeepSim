@@ -178,6 +178,11 @@ impl ColdRow {
     pub const FLAG_HERO_KIN: u8 = 1 << 1;
     pub const FLAG_PREGNANT: u8 = 1 << 2;
     pub const FLAG_SICK: u8 = 1 << 3;
+    /// Stage 5 P4：已迁出（despawn 态，见 `deepsim-core::city` 的灵魂
+    /// 存档口径提案）。迁出者睡在冷表里、`next_wake_tick = u32::MAX`
+    /// （永不到期），通用唤醒路径拒绝唤醒（见 `apply_migrations` 的
+    /// 守卫）；只有城市迁入系统能经 `reanimate_emigrated` 复用该槽。
+    pub const FLAG_EMIGRATED: u8 = 1 << 4;
 
     /// 位置定点量化：0.1 m 精度，超界钳制到 i16 范围（世界 2,048 m 内
     /// 实际值域 ±20,480，远小于 i16 上限，不会钳到）。

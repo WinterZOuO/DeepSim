@@ -107,6 +107,9 @@ pub struct HecsWorld {
     pub cmd_q: Vec<StructuralCmd>,
     pub random_access_count: std::cell::Cell<u64>,
     pub now_tick: u32,
+    /// Stage 5 P4：自上次 `take_woken` 以来经 `apply_migrations` 唤醒
+    /// 的实体（唤醒分支内按执行顺序记录；harness 用它同步 SoA）。
+    pub woken_since_drain: Vec<hecs::Entity>,
 }
 
 impl HecsWorld {
@@ -122,6 +125,7 @@ impl HecsWorld {
             cmd_q: Vec::new(),
             random_access_count: std::cell::Cell::new(0),
             now_tick: 0,
+            woken_since_drain: Vec::new(),
         }
     }
 
@@ -278,6 +282,69 @@ impl HecsWorld {
         if let Ok(mut row) = self.world.get::<&mut ColdRow>(e) {
             row.pos_z = pos_z;
         }
+    }
+
+    /// Stage 5 P4：入冷前把 harness 侧的实时需求写回 hecs（hecs `Needs`
+    /// 平时不同步——L1 衰减只写 SoA；不写回则 `snapshot_cold_row` 读到
+    /// 出生值 [80, 80, 90, 70]，冷心情唤醒时心情重置为出生值 70——P3
+    /// 评审 P1-3 的 hecs Needs 不同步缺口）。调用方在 `request_sleep`
+    /// 之前调；与快照之间无 tick 步进（同一线程顺序执行），故快照值
+    /// 至多差 1 tick 的 L1 衰减（低于 q8 量化，见 `common` 的测试）。
+    pub fn sync_needs(&mut self, e: hecs::Entity, needs: Needs) {
+        let _ = self.world.insert(e, (needs,));
+    }
+
+    /// Stage 5 P4：取走自上次调用以来经 `apply_migrations` 唤醒的实体
+    /// （唤醒分支内按执行顺序记录；harness 用它把 SoA 需求/心情与热
+    /// 标志同步——见 `FullSim::sync_woken`）。
+    pub fn take_woken(&mut self) -> Vec<hecs::Entity> {
+        std::mem::take(&mut self.woken_since_drain)
+    }
+
+    /// Stage 5 P4：把已休眠实体标为迁出（`FLAG_EMIGRATED` +
+    /// `next_wake_tick = u32::MAX`，永不到期）。无冷行时返回 false。
+    /// 调用方须保证实体已在冷态（刚由城市迁入/迁出系统休眠）。
+    pub fn mark_emigrated(&mut self, e: hecs::Entity) -> bool {
+        if let Ok(mut row) = self.world.get::<&mut ColdRow>(e) {
+            row.flags |= ColdRow::FLAG_EMIGRATED;
+            row.next_wake_tick = u32::MAX;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Stage 5 P4：迁入复用——把已迁出的冷行移除、换上新市民的需求，
+    /// 恢复为热态（`CoolingHot`，禁回冷 1,200 tick，与唤醒分支同款）。
+    /// 非迁出冷行或无冷行时返回 None（冷行原样放回，不复活）——通用
+    /// 唤醒路径不得经此复活迁出者（见 `apply_migrations` 的守卫）。
+    pub fn reanimate_emigrated(&mut self, e: hecs::Entity, needs: Needs) -> Option<ColdRow> {
+        match self.world.remove_one::<ColdRow>(e) {
+            Ok(row) if row.flags & ColdRow::FLAG_EMIGRATED != 0 => {
+                let _ = self.world.insert(e, (needs,));
+                self.ensure_loc(e);
+                self.loc_hot[e.id() as usize] = true;
+                self.set_sleep_state(
+                    e,
+                    SleepState::CoolingHot {
+                        sleep_forbidden_until: self.now_tick + SLEEP_FORBIDDEN_TICKS,
+                    },
+                );
+                Some(row)
+            }
+            Ok(row) => {
+                let _ = self.world.insert(e, (row,));
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Stage 5 P4：迁入者到达（复活后调）：写 hecs 的 Pos/Vel/
+    /// TraitPack，使快照（读 hecs）与 SoA 一致。`reanimate_emigrated`
+    /// 不动位置——旧位置是迁出前的位置，须由调用方显式定到达点。
+    pub fn set_arrival(&mut self, e: hecs::Entity, pos: Pos, vel: Vel, traits: TraitPack) {
+        let _ = self.world.insert(e, (pos, vel, traits));
     }
 }
 
@@ -458,18 +525,29 @@ impl SimWorld for HecsWorld {
                     // 单个 ColdRow 不是 Bundle，`remove::<ColdRow>` 编译不过）。
                     match self.world.remove_one::<ColdRow>(cmd.entity) {
                         Ok(row) => {
-                            // 解析式恢复需求（蓝图 §2.3），任务/路径丢弃、唤醒时重建。
-                            let needs = wake_needs(&row, self.now_tick);
-                            let _ = self.world.insert(cmd.entity, (needs,));
-                            self.ensure_loc(cmd.entity);
-                            self.loc_hot[cmd.entity.id() as usize] = true;
-                            self.set_sleep_state(
-                                cmd.entity,
-                                SleepState::CoolingHot {
-                                    sleep_forbidden_until: self.now_tick + SLEEP_FORBIDDEN_TICKS,
-                                },
-                            );
-                            stats.woken += 1;
+                            // Stage 5 P4 守卫：迁出者不得经通用唤醒路径复活
+                            // （灵魂存档口径——冷行原样放回，状态机不动，
+                            // 计无效请求；只有城市迁入系统能经
+                            // `reanimate_emigrated` 复用该槽）。
+                            if row.flags & ColdRow::FLAG_EMIGRATED != 0 {
+                                let _ = self.world.insert(cmd.entity, (row,));
+                                stats.invalid_requests += 1;
+                            } else {
+                                // 解析式恢复需求（蓝图 §2.3），任务/路径丢弃、唤醒时重建。
+                                let needs = wake_needs(&row, self.now_tick);
+                                let _ = self.world.insert(cmd.entity, (needs,));
+                                self.ensure_loc(cmd.entity);
+                                self.loc_hot[cmd.entity.id() as usize] = true;
+                                self.set_sleep_state(
+                                    cmd.entity,
+                                    SleepState::CoolingHot {
+                                        sleep_forbidden_until: self.now_tick + SLEEP_FORBIDDEN_TICKS,
+                                    },
+                                );
+                                // P4：记录唤醒，供 harness 同步 SoA（`take_woken`）。
+                                self.woken_since_drain.push(cmd.entity);
+                                stats.woken += 1;
+                            }
                         }
                         Err(_) => {
                             // 状态机放行但 hecs 里没有 ColdRow：实现与状态不一致，
@@ -743,5 +821,112 @@ mod tests {
         // 新实体不得继承旧实体的 CoolingCold。
         assert_eq!(world.cold_state(e2), SleepState::Hot);
         assert_eq!(entity_generation(e2), 2);
+    }
+
+    // -- Stage 5 P4：冷心情唤醒接线 + hecs Needs 同步 ---------------------
+
+    #[test]
+    fn sync_needs_before_sleep_is_snapshot_source() {
+        // P3 评审 P1-3 的 hecs Needs 不同步：不写回时快照读到出生值
+        // [80, 80, 90, 70]；写回实时值后快照即实时值。
+        let mut world = HecsWorld::new();
+        let e = spawn_agent(&mut world);
+        // 不写回：快照 = 出生值。
+        world.request_sleep(e);
+        assert_eq!(world.apply_migrations(2_000).slept, 1);
+        let row = world.get::<ColdRow>(e).expect("ColdRow must be present");
+        assert_eq!(row.needs_q, ColdRow::quantize_needs(&Needs {
+            hunger: 80.0,
+            thirst: 80.0,
+            energy: 90.0,
+            mood: 70.0,
+        }));
+        // 唤醒后写回实时值再睡：快照 = 实时值（先过 1,200 tick 禁回冷期）。
+        world.advance_ticks(6_000);
+        world.request_wake(e, WakeReason::Scheduled);
+        assert_eq!(world.apply_migrations(2_000).woken, 1);
+        world.advance_ticks(SLEEP_FORBIDDEN_TICKS);
+        world.sync_needs(
+            e,
+            Needs {
+                hunger: 50.0,
+                thirst: 40.0,
+                energy: 30.0,
+                mood: 20.0,
+            },
+        );
+        world.request_sleep(e);
+        assert_eq!(world.apply_migrations(2_000).slept, 1);
+        let row = world.get::<ColdRow>(e).expect("ColdRow must be present");
+        assert_eq!(
+            row.needs_q,
+            ColdRow::quantize_needs(&Needs {
+                hunger: 50.0,
+                thirst: 40.0,
+                energy: 30.0,
+                mood: 20.0,
+            }),
+            "snapshot must carry live needs, not birth values"
+        );
+    }
+
+    #[test]
+    fn emigrated_row_refuses_generic_wake_and_reanimates() {
+        let mut world = HecsWorld::new();
+        let e = spawn_agent(&mut world);
+        world.request_sleep(e);
+        assert_eq!(world.apply_migrations(2_000).slept, 1);
+        // 标为迁出：flag 置位、永不到期。
+        assert!(world.mark_emigrated(e));
+        let row = world.get::<ColdRow>(e).expect("ColdRow must be present");
+        assert_ne!(row.flags & ColdRow::FLAG_EMIGRATED, 0);
+        assert_eq!(row.next_wake_tick, u32::MAX);
+        // 通用唤醒路径拒绝：不唤醒、计无效、冷行原样保留。
+        world.advance_ticks(6_000);
+        world.request_wake(e, WakeReason::Scheduled);
+        let stats = world.apply_migrations(2_000);
+        assert_eq!(stats.woken, 0);
+        assert_eq!(stats.invalid_requests, 1);
+        assert!(world.get::<ColdRow>(e).is_some());
+        assert!(world.take_woken().is_empty());
+        // 硬唤醒（W2）同样拒绝。
+        world.request_wake(e, WakeReason::Hard);
+        let stats = world.apply_migrations(2_000);
+        assert_eq!(stats.woken, 0);
+        // 只有迁入复用能复活该槽：换上新市民需求，恢复热态。
+        let fresh = Needs {
+            hunger: 80.0,
+            thirst: 80.0,
+            energy: 90.0,
+            mood: 70.0,
+        };
+        let old = world
+            .reanimate_emigrated(e, fresh)
+            .expect("emigrated row must reanimate");
+        assert_ne!(old.flags & ColdRow::FLAG_EMIGRATED, 0);
+        assert!(world.get::<ColdRow>(e).is_none());
+        assert_eq!(world.get::<Needs>(e), Some(fresh));
+        assert!(!world.cold_state(e).is_cold(), "reanimated is hot-side");
+        // 已无冷行：再复活返回 None；热实体上标迁出返回 false。
+        assert!(world.reanimate_emigrated(e, fresh).is_none());
+        assert!(!world.mark_emigrated(e));
+    }
+
+    #[test]
+    fn take_woken_records_wake_order() {
+        let mut world = HecsWorld::new();
+        let e1 = spawn_agent(&mut world);
+        let e2 = spawn_agent(&mut world);
+        for e in [e1, e2] {
+            world.request_sleep(e);
+        }
+        assert_eq!(world.apply_migrations(2_000).slept, 2);
+        world.advance_ticks(6_000);
+        for e in [e1, e2] {
+            world.request_wake(e, WakeReason::Scheduled);
+        }
+        assert_eq!(world.apply_migrations(2_000).woken, 2);
+        assert_eq!(world.take_woken(), vec![e1, e2]);
+        assert!(world.take_woken().is_empty(), "drain is one-shot");
     }
 }
