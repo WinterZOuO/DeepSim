@@ -27,6 +27,7 @@
 //! - 不做搬运负重、不做碰撞（多人可同格）、不做 z 层移动、不做奔跑/速度差异。
 
 use crate::coords::{clamp_tile_to_town, TownTile};
+use crate::obs::action;
 use crate::rng::entity_draw;
 
 /// 一帧的 tick 数（录像一帧 = 30 tick；与 `record_founders.rs` 的 `FRAME_EVERY` 同值，
@@ -55,6 +56,32 @@ pub const WAKE_ENERGY: f32 = 60.0;
 
 /// 漫步目标离镇边的最小格数（目标格取 [1,23]²，不贴边界）。
 pub const WANDER_MARGIN_TILES: u8 = 1;
+
+/// 边走边聊的邻近半径（格）：同格或切比雪夫相邻格（≤1 格，即 2–4 米内）
+/// 才算面对面。比 L5 社交配对的 8 米格更严——配对是关系计数口径
+/// （每 100 tick 一轮，同格/8 邻格即配对），交谈显示是面对面口径，
+/// 且每 tick 按实时格位置检查，不依赖 100 tick 才跑一次的配对结果。
+pub const TALK_TILE_RADIUS: u32 = 1;
+
+/// 边走边聊判定（纯函数）：两人最近一次 T0 决策均为 SOCIALIZE，
+/// 且格切比雪夫距离在邻近半径内。
+///
+/// 调用方（移动驱动）在行走分支里用它：成立时帧状态记 Talking（5）
+/// 而非 Walking（1）；位置步进照常（移动由格位置/进度驱动，与 ai
+/// 状态无关），人仍在走。Working/Sleeping/Idle 到达态与
+/// Fleeing/Fighting/MentalBreak 不走这个判定（驱动在那些分支里
+/// 根本不调它），所以交谈永远盖不掉工作与睡觉。
+///
+/// 为什么不用分层状态（移动态 + 社交态两个字段）：录像帧里每实体
+/// 只有一个 u8 状态字节（`ai & 0xFF`），再加一字节会挪动 needs/hot
+/// 的偏移、打坏前端解码，而前端本次不动；状态 5 在现有前端里已
+/// 显示“交谈中”（气泡与活动计数），位置又与状态无关——复合进
+/// 同一状态字节是唯一不用动前端的做法。
+pub fn walk_and_talk(my_action: u8, other_action: u8, chebyshev_tiles: u32) -> bool {
+    my_action == action::SOCIALIZE
+        && other_action == action::SOCIALIZE
+        && chebyshev_tiles <= TALK_TILE_RADIUS
+}
 
 /// 从一次确定性抽取派生漫步目标格。
 ///
@@ -113,5 +140,23 @@ mod tests {
         let a = TownTile::new(7, 7, 0);
         assert!(has_arrived_tile(a, a));
         assert!(!has_arrived_tile(a, TownTile::new(8, 7, 0)));
+    }
+
+    #[test]
+    fn walk_and_talk_needs_mutual_socialize_and_adjacency() {
+        // 双方 SOCIALIZE + 同格/相邻格 → 交谈。
+        assert!(walk_and_talk(action::SOCIALIZE, action::SOCIALIZE, 0));
+        assert!(walk_and_talk(action::SOCIALIZE, action::SOCIALIZE, 1));
+        // 距离 2 格 → 不交谈（不是面对面）。
+        assert!(!walk_and_talk(action::SOCIALIZE, action::SOCIALIZE, 2));
+        // 单方 SOCIALIZE → 不交谈（不能对着别人自言自语）。
+        assert!(!walk_and_talk(action::SOCIALIZE, action::WORK, 0));
+        assert!(!walk_and_talk(action::WORK, action::SOCIALIZE, 0));
+        // 未决策（u8::MAX）→ 不交谈。
+        assert!(!walk_and_talk(u8::MAX, action::SOCIALIZE, 0));
+        assert!(!walk_and_talk(action::SOCIALIZE, u8::MAX, 0));
+        // HELP 不是 SOCIALIZE（HELP 写 Talking 是 T0 自己的映射，
+        // 边走边聊只认 SOCIALIZE 决策）。
+        assert!(!walk_and_talk(action::HELP, action::SOCIALIZE, 0));
     }
 }

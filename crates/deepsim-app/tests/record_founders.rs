@@ -244,6 +244,10 @@ struct Recording {
     movement_total_path: u32,
     /// Walking share across all frames × founders (state 1 = Walking).
     movement_walking_share: f64,
+    /// Talking share across all frames × founders (state 5 = Talking).
+    /// Stage 5 边走边聊：行走分支里社交条件成立时记 Talking 而非
+    /// Walking；Talking 占比是“边走边聊真的回来”的验收数。
+    movement_talking_share: f64,
     /// State counts across all frames × founders, indexed by ai low byte
     /// (0 Idle, 1 Walking, 2 Working, 3 Sleeping, 4 Eating, 5 Talking,
     /// 6 Fleeing, 7 Fighting, 8 MentalBreak).
@@ -499,6 +503,12 @@ fn run_recording() -> Recording {
     } else {
         0.0
     };
+    // Stage 5 边走边聊：Talking 占比（状态 5）与 Walking 占比同口径。
+    let movement_talking_share = if total_samples > 0 {
+        movement_state_counts[5] as f64 / total_samples as f64
+    } else {
+        0.0
+    };
     println!(
         "MOVEMENT per-founder (slot, start_xy, end_xy, start_end_tiles, path_tiles, x_range, y_range): {:?}",
         movement
@@ -515,8 +525,9 @@ fn run_recording() -> Recording {
             .collect::<Vec<_>>()
     );
     println!(
-        "MOVEMENT total_path_tiles={} walking_share={:.3} state_counts={:?}",
-        movement_total_path, movement_walking_share, movement_state_counts
+        "MOVEMENT total_path_tiles={} walking_share={:.3} talking_share={:.3} state_counts={:?}",
+        movement_total_path, movement_walking_share, movement_talking_share,
+        movement_state_counts
     );
 
     tick_times.sort_unstable();
@@ -561,7 +572,7 @@ fn run_recording() -> Recording {
         "desertions_total": desertions,
         "hot_end": hot_end,
         "movement": {
-            "rule": "one tile per recorded frame (30 ticks per tile; 2 m per 1.5 sim-seconds, ~1.33 m/s after the fact, not a speed parameter); positions in tile coords, Chebyshev steps toward target; no per-person speed differences",
+            "rule": "one tile per recorded frame (30 ticks per tile; 2 m per 1.5 sim-seconds, ~1.33 m/s after the fact, not a speed parameter); positions in tile coords, Chebyshev steps toward target; no per-person speed differences; walk-and-talk: while walking, Talking (5) replaces Walking (1) only when both walkers' latest T0 decisions are SOCIALIZE and they are within Chebyshev <= 1 tile — never overriding Working/Sleeping/Idle arrivals",
             "per_founder": movement.iter().map(|m| json!({
                 "slot": m.slot,
                 "start_tile": [m.start_tile.x, m.start_tile.y],
@@ -573,6 +584,7 @@ fn run_recording() -> Recording {
             })).collect::<Vec<_>>(),
             "total_path_tiles": movement_total_path,
             "walking_share": movement_walking_share,
+            "talking_share": movement_talking_share,
             "state_counts": {
                 "idle": movement_state_counts[0],
                 "walking": movement_state_counts[1],
@@ -600,6 +612,7 @@ fn run_recording() -> Recording {
         movement,
         movement_total_path,
         movement_walking_share,
+        movement_talking_share,
         movement_state_counts,
     }
 }
@@ -684,6 +697,9 @@ fn record_founders_replay_twice_determinism() {
     // 阈值取实测的约 1/3（实测：每人 160–164 格，Walking 81.1%），
     // 既能抓住“驱动未接通/走不动”的回归，又容忍建筑耗时变化
     // （工地多待则 Working 多、Walking 少）；旧录像对照：每人 0 格、Walking 1.9%。
+    // Stage 5 边走边聊：Talking 须占一个有意义的比例（≥10%），
+    // 同时 Walking 仍占主导（≥50%）——Talking 只从 Walking 里分，
+    // 不动 Working/Sleeping/Idle。
     let min_path = r1
         .movement
         .iter()
@@ -695,9 +711,14 @@ fn record_founders_replay_twice_determinism() {
         "every founder must walk at least 50 tiles, min was {min_path}"
     );
     assert!(
-        r1.movement_walking_share >= 0.30,
-        "Walking share must be significant, was {:.3}",
+        r1.movement_walking_share >= 0.50,
+        "Walking share must stay dominant, was {:.3}",
         r1.movement_walking_share
+    );
+    assert!(
+        r1.movement_talking_share >= 0.10,
+        "Talking share must be meaningful, was {:.3}",
+        r1.movement_talking_share
     );
 
     let out = default_out_path();

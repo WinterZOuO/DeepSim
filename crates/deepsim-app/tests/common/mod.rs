@@ -54,8 +54,8 @@
 //!   不再取 L2 的 8 m 感知结果。
 
 use deepsim_core::coords::{
-    clamp_tile_to_town, step_toward_tile, tile_centre_metres, tile_rect_centre_tile, TownTile,
-    TOWN_CENTRE_TILE,
+    clamp_tile_to_town, step_toward_tile, tile_centre_metres, tile_chebyshev_distance,
+    tile_rect_centre_tile, TownTile, TOWN_CENTRE_TILE,
 };
 use deepsim_core::genetics::{
     assign_species, backflow_brake, backflow_trigger_rank_above, backflow_trigger_ranks_for,
@@ -88,8 +88,8 @@ use deepsim_core::mind::{
     MOOD_NEIGHBOUR_CAP, WORK_TYPES, WORK_TYPE_COUNT,
 };
 use deepsim_core::movement::{
-    has_arrived_tile, wander_target_for, PURPOSE_BEDROOM, PURPOSE_NONE, PURPOSE_SITE,
-    PURPOSE_WANDER, SLEEP_ENERGY, STEP_BUDGET, WAKE_ENERGY,
+    has_arrived_tile, walk_and_talk, wander_target_for, PURPOSE_BEDROOM, PURPOSE_NONE,
+    PURPOSE_SITE, PURPOSE_WANDER, SLEEP_ENERGY, STEP_BUDGET, WAKE_ENERGY,
 };
 use deepsim_core::neighbour_grid::{
     count_neighbours_up_to, query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
@@ -982,6 +982,30 @@ impl FullSim {
         bbox.map(|(x0, y0, x1, y1)| tile_rect_centre_tile(x0, y0, x1, y1))
     }
 
+    /// Stage 5 边走边聊：实体 i 是否正与邻近一格内的另一热实体交谈。
+    /// 条件（模拟内真实量）：双方最近一次 T0 决策均为 SOCIALIZE
+    /// （`last_action`，每实体每 10 tick 决策一次，故至多 10 tick 前），
+    /// 且格切比雪夫距离 ≤ 1（同格或相邻格）。只读，不改任何状态；
+    /// 不用 L5 社交配对结果（配对每 100 tick 一轮、8 米格，是关系
+    /// 计数口径；此处是每 tick 的面对面口径，更严、更实时）。
+    /// 调用方只在行走分支里用它——Working/Sleeping/Idle 到达态与
+    /// Fleeing/Fighting/MentalBreak 永远不被交谈覆盖。
+    fn is_walk_and_talk(&self, i: usize) -> bool {
+        if self.last_action[i] != action_id::SOCIALIZE {
+            return false;
+        }
+        let here = self.tile_pos[i];
+        (0..self.n).any(|j| {
+            j != i
+                && self.hot[j]
+                && walk_and_talk(
+                    self.last_action[i],
+                    self.last_action[j],
+                    tile_chebyshev_distance(here, self.tile_pos[j]),
+                )
+        })
+    }
+
     /// Stage 5 移动任务：移动驱动（每 tick 一遍，单线程、id 顺序；只在
     /// `attach_movement()` 接通后由 `decide()` 末尾调用）。
     ///
@@ -992,6 +1016,9 @@ impl FullSim {
     /// 目标优先级：睡觉（精力 < 50，或已睡且精力 < 60）> 工地 > 漫步。
     /// 到达（格相等）时按意图置 Working/Sleeping/Idle 并清目标；
     /// 漫步到达后下一 tick 重新抽目标。
+    /// 边走边聊：行走分支里社交条件成立时记 Talking（5）而非 Walking（1），
+    /// 位置步进照常（移动由格位置/进度驱动，与 ai 状态无关），人仍在走；
+    /// Working/Sleeping/Idle 到达态不覆盖（见 `is_walk_and_talk`）。
     /// 不碰 Fleeing(6)/Fighting(7)/MentalBreak(8)；不改建造计数器、市长下单与需求。
     fn movement_tick(&mut self, tick: u64) {
         let site = self.current_site_centre();
@@ -1043,8 +1070,11 @@ impl FullSim {
                 self.ai[i] = (self.ai[i] & !0xFF) | arrived_state as u64;
                 continue;
             }
-            // 行走：状态 Walking，步进步度累计；满 30 走一格。
-            self.ai[i] = (self.ai[i] & !0xFF) | 1; // Walking
+            // 行走：状态 Walking（或边走边聊的 Talking），步进步度累计；
+            // 满 30 走一格。Talking 只在行走分支里出现——到达工地置
+            // Working、到达卧室置 Sleeping、漫步到达置 Idle 时不覆盖。
+            let talking = self.is_walk_and_talk(i);
+            self.ai[i] = (self.ai[i] & !0xFF) | if talking { 5 } else { 1 }; // Walking / Talking
             self.vel[i] = [0.0, 0.0];
             self.move_progress[i] += 1;
             if self.move_progress[i] >= STEP_BUDGET {
