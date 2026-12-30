@@ -13,7 +13,7 @@
  * 透明 2D canvas（#buildings），与渲染路径无关。模拟 20 TPS，
  * 帧每 30 tick，浏览器靠线性插值画 60 FPS。
  */
-const REPLAY_URL = 'replay/replay_founders_seed20261230.json';
+const REPLAY_URL = 'replay/replay_founders_seed20261230.json?v=20261230b';
 const ROOM_COLORS = {
   1: [127, 176, 105], // 卧室
   2: [77, 163, 255],  // 工坊
