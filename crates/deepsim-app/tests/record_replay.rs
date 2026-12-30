@@ -424,6 +424,45 @@ fn record_10k_replay_twice_determinism() {
         "replay file must stay under 15 MB, got {} bytes",
         text.len()
     );
+    assert_matches_committed_baseline(&out, r1.end_hash);
+}
+
+/// P4 review P1-6/P1-7 flow fix: the recorded end_hash must equal the
+/// value in the file committed at HEAD. A mismatch fails with a
+/// re-baseline message. First landing (file not in HEAD) prints a note
+/// and passes — that run establishes the baseline.
+/// NOTE: this assertion WILL fail on the first run after it lands,
+/// because the committed 10k replay predates P3 (end_hash 0xefcc…)
+/// while the current engine records 0x4609… (P3 mood pipeline, per the
+/// P4 review §13 control experiment). That failure is the intended
+/// re-baseline signal: verify the change is expected, then commit the
+/// regenerated file — do not weaken the assertion.
+fn assert_matches_committed_baseline(out: &std::path::Path, end_hash: u64) {
+    let file = out
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ws_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let probe = std::process::Command::new("git")
+        .args(["show", &format!("HEAD:deepsim-web/replay/{file}")])
+        .current_dir(&ws_root)
+        .output();
+    match probe {
+        Ok(o) if o.status.success() => {
+            let committed: Value =
+                serde_json::from_slice(&o.stdout).expect("committed replay must parse");
+            let committed_hash = committed["end_hash"].as_str().unwrap_or("");
+            assert_eq!(
+                format!("0x{end_hash:016x}"),
+                committed_hash,
+                "录制 end_hash 与提交文件不一致——这是 re-baseline 信号：先核对变化是否预期（引擎改动而非录制器 bug），再提交重生成的文件"
+            );
+            println!("BASELINE OK: {file} end_hash matches committed HEAD");
+        }
+        _ => println!(
+            "BASELINE NOTE: {file} 尚未提交（首次落地），本次录制建立基线；提交后再次运行将强制校验。"
+        ),
+    }
 }
 
 /// A2: dump one real WorldSnapshot + ExtractReport as JSON and inventory
