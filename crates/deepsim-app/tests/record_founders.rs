@@ -89,12 +89,12 @@ const FORMAT_VERSION: u32 = 1;
 /// Output file name.
 const OUT_FILE: &str = "replay_founders_seed20261230.json";
 /// Commit provenance, informational (the binary is built from the local
-/// tree, so the true provenance is the git HEAD). Engine `0feae78`
-/// (P5 review); demo commit filled in after the implementation commit,
-/// then the recorder is re-run (hash unchanged — only this string
-/// changes) and the regenerated file lands in the follow-up commit
-/// (same flow as the Phase 0+1 P1-2 fix).
-const RECORDER_COMMIT: &str = "引擎 0feae78 · demo ba96767";
+/// tree, so the true provenance is the git HEAD). Engine `85f9f84`
+/// (one-tile-per-frame movement); demo commit filled in after the
+/// implementation commit, then the recorder is re-run (hash unchanged —
+/// only this string changes) and the regenerated file lands in the
+/// follow-up commit (same flow as the Phase 0+1 P1-2 fix).
+const RECORDER_COMMIT: &str = "引擎 85f9f84 · demo 2734d89";
 
 /// Founder placeholder roster: (name, profession id per frozen
 /// `JOB_NAMES` 1–15, family). PLACEHOLDER — Q1 (founders vs hero slots)
