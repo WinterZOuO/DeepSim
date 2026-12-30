@@ -1,14 +1,28 @@
 'use strict';
 /* DeepSim 小镇 · 录像回放前端（第 1 期：纯静态，无 WebSocket）。
- * 数据：replay/replay_10k_seed20261214.json（见 record_replay.rs）。
+ * 数据：replay/replay_founders_seed20261230.json（见 record_founders.rs）。
  * 帧 payload（base64，小端）：x f32×N，y f32×N，state u8×N，
  * needs u8×4N（0–100），hot bitset ceil(N/8) 字节。
  * kind = 实体 id % 12；物种与性格 P[8] 在 header 的静态数组里。
+ * 每帧另有 rooms（房间矩形，tile 坐标）与 build（蓝图/建筑/房间
+ * 计数器）；header 有 founders（占位名单 + 真实派生技能）与
+ * map_bounds（地图初始取景）。旧 10k 录像无 rooms/build 字段，
+ * 前端按缺失处理（不画建筑、不显示建筑行）。
  * 渲染：WebGL2 gl.POINTS 单次 draw（位置/颜色/大小三个属性）；
- * 无 WebGL2 时降级为 Canvas 2D fillRect。模拟 20 TPS，帧每 5 tick，
- * 浏览器靠线性插值画 60 FPS。
+ * 无 WebGL2 时降级为 Canvas 2D fillRect。建筑层是盖在地图上的
+ * 透明 2D canvas（#buildings），与渲染路径无关。模拟 20 TPS，
+ * 帧每 30 tick，浏览器靠线性插值画 60 FPS。
  */
-const REPLAY_URL = 'replay/replay_10k_seed20261214.json';
+const REPLAY_URL = 'replay/replay_founders_seed20261230.json';
+const ROOM_COLORS = {
+  1: [127, 176, 105], // 卧室
+  2: [77, 163, 255],  // 工坊
+  3: [217, 164, 65],  // 厨房
+  4: [149, 117, 205], // 图书馆
+  5: [233, 150, 122], // 大厅
+  6: [217, 164, 65],  // 储藏室
+};
+const ROOM_NAMES = { 0: '房间', 1: '卧室', 2: '工坊', 3: '厨房', 4: '图书馆', 5: '大厅', 6: '储藏室' };
 const STATE_NAMES = ['Idle', 'Walking', 'Working', 'Sleeping', 'Eating', 'Talking', 'Fleeing', 'Fighting'];
 const STATE_COLORS = [
   [0.55, 0.60, 0.65], [0.30, 0.64, 1.00], [0.18, 0.80, 0.44], [0.61, 0.35, 0.71],
@@ -48,6 +62,7 @@ function decodeFrame(f) {
   const needs = new Uint8Array(raw.buffer, raw.byteOffset + 9 * N, 4 * N);
   const hot = new Uint8Array(raw.buffer, raw.byteOffset + 13 * N, Math.ceil(N / 8));
   return { tick: f.tick, hash: f.hash, hud: f.hud, events: f.events, tasks: f.tasks,
+           rooms: f.rooms || [], build: f.build || null,
            x, y, state: state.slice(), needs: needs.slice(), hot: hot.slice() };
 }
 
@@ -68,6 +83,12 @@ async function loadReplay() {
 function fitView() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
+  if (replay && replay.map_bounds) {
+    const b = replay.map_bounds;
+    view.scale = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0));
+    view.cx = (b.x0 + b.x1) / 2; view.cy = (b.y0 + b.y1) / 2;
+    return;
+  }
   view.scale = Math.min(w / 300, h / 90);
   view.cx = 128; view.cy = 20;
 }
@@ -147,7 +168,7 @@ function renderGL(f0, f1, alpha) {
   gl.uniform2f(uRes, canvas.width, canvas.height);
   gl.clearColor(0.04, 0.055, 0.075, 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  const agg = view.scale < 1.2; // 缩得远：画 8×8 区域聚合
+  const agg = N >= 100 && view.scale < 1.2; // 缩得远：画 8×8 区域聚合（只对大 N 录像有意义）
   if (!agg) {
     const dot = Math.max(2, Math.min(7, view.scale * 1.6)) * dpr;
     for (let i = 0; i < N; i++) {
@@ -226,6 +247,39 @@ function render2D(f0, f1, alpha) {
   }
 }
 
+/* ---------- 建筑层（透明 2D 叠加 canvas，与 WebGL/2D 渲染路径无关） ---------- */
+const bCanvas = $('buildings');
+function renderBuildings(f) {
+  const ctx = bCanvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (bCanvas.width !== w * dpr || bCanvas.height !== h * dpr) {
+    bCanvas.width = w * dpr; bCanvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  // 小镇边界：25×25 格 × 2 米 = 0–50 米。
+  const c0 = worldToScreen(0, 0), c1 = worldToScreen(50, 50);
+  ctx.strokeStyle = 'rgba(160,180,200,0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]);
+  if (!f.rooms || !f.rooms.length) return;
+  for (const r of f.rooms) {
+    // tile 坐标 → 米：格 x 占 [x*2, x*2+2)；矩形为闭区间包围盒。
+    const a = worldToScreen(r.x0 * 2, r.y0 * 2);
+    const b = worldToScreen((r.x1 + 1) * 2, (r.y1 + 1) * 2);
+    const col = ROOM_COLORS[r.kind] || [140, 150, 160];
+    ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.30)`;
+    ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.9)`;
+    ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    const label = `${ROOM_NAMES[r.kind] || '房间'} ${r.quality}分${r.resident >= 0 ? ' · 已入住' : ''}`;
+    ctx.fillStyle = '#dfe6ee';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(label, a[0] + 3, a[1] + 13);
+  }
+}
+
 /* ---------- 主循环 ---------- */
 let glOK = false, lastT = 0;
 function frameAt(pos) {
@@ -248,6 +302,7 @@ function tick() {
     view.cy = f0.y[followHero] + (f1.y[followHero] - f0.y[followHero]) * alpha;
   }
   if (glOK) renderGL(f0, f1, alpha); else render2D(f0, f1, alpha);
+  renderBuildings(f0);
   if (idx !== lastFrameIdx) { lastFrameIdx = idx; updatePanels(f0, idx); }
   const tickNow = f0.tick + (f1.tick - f0.tick) * alpha;
   $('clock').textContent = `tick ${tickNow.toFixed(1)} · ${(tickNow / 20).toFixed(2)} s`;
@@ -272,7 +327,13 @@ function updatePanels(f, idx) {
     row('Draw 主/总', `${h.main_draws} / ${h.total_draws}`) +
     row('write_calls', h.write_calls) +
     row('抽取耗时', `${h.extract_us} µs`) +
-    row('tick 墙钟', `${h.wall_us} µs（录制机）`);
+    row('tick 墙钟', `${h.wall_us} µs（录制机）`) +
+    (f.build
+      ? row('蓝图 / 已完工建筑', `${f.build.blueprints} / ${f.build.buildings_completed}`) +
+        row('房间数', f.build.rooms) +
+        row('已翻格', f.build.cells_done) +
+        row('坍塌 / 脱队', `${f.build.collapses} / ${f.build.desertions}`)
+      : '');
   drawPerf();
   // 需求直方图
   const names = ['饥饿', '口渴', '精力', '心情'];
@@ -288,8 +349,16 @@ function updatePanels(f, idx) {
     html += `<div class="bar-row"><label>${names[k]}</label><div class="bar"><i style="width:${mean}%"></i></div><span>均值 ${mean} · 众数 ${peak * 10}–${peak * 10 + 9}</span></div>`;
   }
   $('needsBars').innerHTML = html;
-  // 英雄
-  $('heroList').innerHTML = replay.heroes.map((hero) => {
+  // 创始人（占位名单 + 真实派生技能）；槽位 0–7 同时是引擎英雄槽。
+  const foundersHtml = (replay.founders || []).map((fd) => {
+    const e = fd.slot;
+    const st = STATE_NAMES[f.state[e] % 8];
+    const nd = [0, 1, 2, 3].map((k) => f.needs[e * 4 + k]).join(' / ');
+    return `<div class="hero-card"><b>${fd.name}</b> · ${fd.profession} · ${fd.family} · 槽位 ${e}<br>` +
+      `位置 (${f.x[e].toFixed(1)}, ${f.y[e].toFixed(1)}) · 状态 ${st}<br>` +
+      `需求 饥/渴/精/心 ${nd}<br>擅长 ${fd.skills_top.map((s) => s.skill + ' ' + s.level).join(' · ')} · 热情 ${fd.passions.join('、')}</div>`;
+  }).join('');
+  const heroesHtml = replay.heroes.map((hero) => {
     const e = hero.entity;
     const st = STATE_NAMES[f.state[e] % 8];
     const nd = [0, 1, 2, 3].map((k) => f.needs[e * 4 + k]).join(' / ');
@@ -297,6 +366,8 @@ function updatePanels(f, idx) {
       `位置 (${f.x[e].toFixed(1)}, ${f.y[e].toFixed(1)}) · 状态 ${st}<br>` +
       `需求 饥/渴/精/心 ${nd}<br>血统掩码 0x${hero.lineage_mask.toString(16)} · F_life 年数 ${hero.f_life_years}</div>`;
   }).join('');
+  $('heroList').innerHTML = foundersHtml +
+    (foundersHtml ? '<h4>引擎英雄槽（与创始人槽位 0–7 为同一批实体）</h4>' : '') + heroesHtml;
   // 遗传
   const sp = replay.species;
   $('genStats').innerHTML =

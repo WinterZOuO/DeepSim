@@ -17,6 +17,7 @@ button, select, input { font: inherit; color: inherit; }
 #layout { display: flex; height: calc(100% - 96px); min-height: 0; }
 #mapWrap { position: relative; flex: 1 1 auto; min-width: 0; background: #0a0e13; }
 #map { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#buildings { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #mapHud { position: absolute; left: 10px; top: 8px; display: flex; gap: 14px;
   font-size: 13px; color: #cfe3ff; text-shadow: 0 1px 2px #000; pointer-events: none; }
 #mapToolbar { position: absolute; right: 10px; top: 8px; display: flex; gap: 6px; }
