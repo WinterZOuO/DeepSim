@@ -63,8 +63,10 @@ mod common;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use common::{FullSim, HERO_COUNT, MIGRATION_BUDGET};
 use deepsim_core::building::{index_to_xyz, BuildState, BSTATE_DONE, MAX_ROOMS};
+use deepsim_core::coords::{tile_chebyshev_distance, TownTile};
 use deepsim_core::genetics::{assign_species, merge_species_assignment};
 use deepsim_core::mind::SKILL_NAMES;
+use deepsim_core::movement::TICKS_PER_STEP;
 use deepsim_core::obs::JOB_NAMES;
 use deepsim_core::town::{TOWN_TILES, KIND_STONE, KIND_WOOD};
 use deepsim_render::{plan_draws, Camera, EntitySample, FrameExtractor};
@@ -210,6 +212,22 @@ fn frame_build(sim: &FullSim) -> Value {
     }
 }
 
+/// Per-founder movement stats (Stage 5 移动任务): computed from the
+/// recorded frames' tile positions — i.e. from the data the frontend
+/// draws, not from driver internals.
+/// `start_end_tiles` = Chebyshev distance start→end tile;
+/// `path_tiles` = total tiles walked (sum of per-frame Chebyshev steps);
+/// `x_range`/`y_range` = (min, max) tile coordinate over all frames.
+struct FounderMovement {
+    slot: usize,
+    start_tile: TownTile,
+    end_tile: TownTile,
+    start_end_tiles: u32,
+    path_tiles: u32,
+    x_range: (u8, u8),
+    y_range: (u8, u8),
+}
+
 struct Recording {
     doc: Value,
     frame_hashes: Vec<u64>,
@@ -220,6 +238,16 @@ struct Recording {
     rooms: usize,
     desertions: u64,
     hot_end: usize,
+    /// Movement stats (Stage 5 移动任务).
+    movement: Vec<FounderMovement>,
+    /// Total path tiles across all founders.
+    movement_total_path: u32,
+    /// Walking share across all frames × founders (state 1 = Walking).
+    movement_walking_share: f64,
+    /// State counts across all frames × founders, indexed by ai low byte
+    /// (0 Idle, 1 Walking, 2 Working, 3 Sleeping, 4 Eating, 5 Talking,
+    /// 6 Fleeing, 7 Fighting, 8 MentalBreak).
+    movement_state_counts: [u64; 9],
 }
 
 /// One full 6,000-tick run.
@@ -228,6 +256,8 @@ fn run_recording() -> Recording {
     sim.attach_town(42);
     sim.attach_build();
     sim.attach_mayor();
+    // Stage 5 移动任务：接移动驱动（一格一帧；见 `movement` 模块）。
+    sim.attach_movement();
     // Three buildings cost wood 68 + 44 + 67 = 179, stone 1; overstock
     // to rule out stock interference (same as the P5 mayor test).
     sim.town
@@ -319,6 +349,10 @@ fn run_recording() -> Recording {
     let mut tick_times: Vec<Duration> = Vec::with_capacity(TICKS as usize);
     let mut frames: Vec<Value> = Vec::with_capacity((TICKS / FRAME_EVERY) as usize);
     let mut frame_hashes: Vec<u64> = Vec::with_capacity((TICKS / FRAME_EVERY) as usize);
+    // Stage 5 移动任务：每帧记格位置与状态（算位移与状态分布的原始数据）。
+    let start_tiles: Vec<TownTile> = sim.tile_pos.clone();
+    let mut frame_tiles: Vec<Vec<TownTile>> = Vec::with_capacity((TICKS / FRAME_EVERY) as usize);
+    let mut frame_states: Vec<Vec<u8>> = Vec::with_capacity((TICKS / FRAME_EVERY) as usize);
 
     for tick in 0..TICKS {
         let t0 = Instant::now();
@@ -404,6 +438,13 @@ fn run_recording() -> Recording {
                 "build": frame_build(&sim),
                 "data": encode_frame(&sim),
             }));
+            // Stage 5 移动任务：本帧格位置与状态（位移/状态分布的原始数据）。
+            frame_tiles.push(sim.tile_pos.clone());
+            frame_states.push(
+                (0..sim.n)
+                    .map(|i| (sim.ai[i] & 0xFF) as u8)
+                    .collect(),
+            );
         }
     }
 
@@ -418,6 +459,65 @@ fn run_recording() -> Recording {
     let rooms = build.room_count as usize;
     let desertions = build.desertions_total;
     let hot_end = sim.hot.iter().filter(|h| **h).count();
+
+    // Stage 5 移动任务：位移与状态分布统计（只读已录帧数据）。
+    let mut movement: Vec<FounderMovement> = Vec::with_capacity(FOUNDERS);
+    let mut movement_total_path: u32 = 0;
+    let mut movement_state_counts = [0u64; 9];
+    for i in 0..FOUNDERS {
+        let mut path: u32 = 0;
+        let mut prev = start_tiles[i];
+        let (mut x_min, mut x_max) = (prev.x, prev.x);
+        let (mut y_min, mut y_max) = (prev.y, prev.y);
+        for (tiles, states) in frame_tiles.iter().zip(frame_states.iter()) {
+            let t = tiles[i];
+            path += tile_chebyshev_distance(prev, t);
+            prev = t;
+            x_min = x_min.min(t.x);
+            x_max = x_max.max(t.x);
+            y_min = y_min.min(t.y);
+            y_max = y_max.max(t.y);
+            let s = states[i] as usize;
+            if s < 9 {
+                movement_state_counts[s] += 1;
+            }
+        }
+        movement_total_path += path;
+        movement.push(FounderMovement {
+            slot: i,
+            start_tile: start_tiles[i],
+            end_tile: prev,
+            start_end_tiles: tile_chebyshev_distance(start_tiles[i], prev),
+            path_tiles: path,
+            x_range: (x_min, x_max),
+            y_range: (y_min, y_max),
+        });
+    }
+    let total_samples = (frame_tiles.len() * FOUNDERS) as u64;
+    let movement_walking_share = if total_samples > 0 {
+        movement_state_counts[1] as f64 / total_samples as f64
+    } else {
+        0.0
+    };
+    println!(
+        "MOVEMENT per-founder (slot, start_xy, end_xy, start_end_tiles, path_tiles, x_range, y_range): {:?}",
+        movement
+            .iter()
+            .map(|m| (
+                m.slot,
+                (m.start_tile.x, m.start_tile.y),
+                (m.end_tile.x, m.end_tile.y),
+                m.start_end_tiles,
+                m.path_tiles,
+                m.x_range,
+                m.y_range
+            ))
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "MOVEMENT total_path_tiles={} walking_share={:.3} state_counts={:?}",
+        movement_total_path, movement_walking_share, movement_state_counts
+    );
 
     tick_times.sort_unstable();
     let n = tick_times.len();
@@ -460,6 +560,31 @@ fn run_recording() -> Recording {
         "rooms_total": rooms,
         "desertions_total": desertions,
         "hot_end": hot_end,
+        "movement": {
+            "rule": "one tile per recorded frame (30 ticks per tile; 2 m per 1.5 sim-seconds, ~1.33 m/s after the fact, not a speed parameter); positions in tile coords, Chebyshev steps toward target; no per-person speed differences",
+            "per_founder": movement.iter().map(|m| json!({
+                "slot": m.slot,
+                "start_tile": [m.start_tile.x, m.start_tile.y],
+                "end_tile": [m.end_tile.x, m.end_tile.y],
+                "start_end_tiles": m.start_end_tiles,
+                "path_tiles": m.path_tiles,
+                "x_range": [m.x_range.0, m.x_range.1],
+                "y_range": [m.y_range.0, m.y_range.1],
+            })).collect::<Vec<_>>(),
+            "total_path_tiles": movement_total_path,
+            "walking_share": movement_walking_share,
+            "state_counts": {
+                "idle": movement_state_counts[0],
+                "walking": movement_state_counts[1],
+                "working": movement_state_counts[2],
+                "sleeping": movement_state_counts[3],
+                "eating": movement_state_counts[4],
+                "talking": movement_state_counts[5],
+                "fleeing": movement_state_counts[6],
+                "fighting": movement_state_counts[7],
+                "mental_break": movement_state_counts[8],
+            },
+        },
     });
 
     Recording {
@@ -472,6 +597,10 @@ fn run_recording() -> Recording {
         rooms,
         desertions,
         hot_end,
+        movement,
+        movement_total_path,
+        movement_walking_share,
+        movement_state_counts,
     }
 }
 
@@ -550,6 +679,26 @@ fn record_founders_replay_twice_determinism() {
     assert_eq!(r1.rooms, 3, "3 rooms must be identified");
     assert_eq!(r1.desertions, 0, "no founder may desert in this recording");
     assert_eq!(r1.hot_end, FOUNDERS, "all 10 founders must still be hot");
+    // Stage 5 移动任务：人必须真的走起来——每人至少走 50 格，
+    // Walking 须占显著比例（不再是 97% Talking）。
+    // 阈值取实测的约 1/3（实测：每人 160–164 格，Walking 81.1%），
+    // 既能抓住“驱动未接通/走不动”的回归，又容忍建筑耗时变化
+    // （工地多待则 Working 多、Walking 少）；旧录像对照：每人 0 格、Walking 1.9%。
+    let min_path = r1
+        .movement
+        .iter()
+        .map(|m| m.path_tiles)
+        .min()
+        .unwrap_or(0);
+    assert!(
+        min_path >= 50,
+        "every founder must walk at least 50 tiles, min was {min_path}"
+    );
+    assert!(
+        r1.movement_walking_share >= 0.30,
+        "Walking share must be significant, was {:.3}",
+        r1.movement_walking_share
+    );
 
     let out = default_out_path();
     if let Some(parent) = out.parent() {
@@ -569,4 +718,10 @@ fn record_founders_replay_twice_determinism() {
         text.len()
     );
     assert_matches_committed_baseline(&out, r1.end_hash);
+}
+
+#[test]
+fn frame_every_matches_movement_step() {
+    // 一格一帧：录像帧长须与移动步进（30 tick 一格）同值；改一处须同步另一处。
+    assert_eq!(FRAME_EVERY, TICKS_PER_STEP);
 }

@@ -53,6 +53,10 @@
 //!   邻居段取 20 m 邻居网格（`neighbour_grid`，D-8 第二套网格），
 //!   不再取 L2 的 8 m 感知结果。
 
+use deepsim_core::coords::{
+    clamp_tile_to_town, step_toward_tile, tile_centre_metres, tile_rect_centre_tile, TownTile,
+    TOWN_CENTRE_TILE,
+};
 use deepsim_core::genetics::{
     assign_species, backflow_brake, backflow_trigger_rank_above, backflow_trigger_ranks_for,
     diversity_brake_response, diversity_emergency, f_adj, f_life_with_current, f_year,
@@ -65,8 +69,8 @@ use deepsim_core::genetics::{
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
 use deepsim_core::building::{
-    index_to_xyz, BuildState, BUILD_HOUSE, BUILD_STORAGE, BUILD_WORKSHOP, CELL_FURNITURE,
-    FURN_BED, ROOM_BEDROOM, ROOM_STORAGE, ROOM_WORKSHOP,
+    index_to_xyz, BuildState, BLD_BUILDING, BLD_PLANNED, BUILD_HOUSE, BUILD_STORAGE,
+    BUILD_WORKSHOP, CELL_FURNITURE, FURN_BED, ROOM_BEDROOM, ROOM_STORAGE, ROOM_WORKSHOP,
 };
 use deepsim_core::city::{
     aggregate_happiness, assign_jobs_kernel, compute_coverage, coverage_decay_mult_q8,
@@ -82,6 +86,10 @@ use deepsim_core::mind::{
     mood_thresholds_q16, mtb_draw_index, roll_break_mtb, MoodState, SkillVec, BASE_MOOD_Q16,
     BREAK_DURATION_TICKS, MIND_RECHECK_TICKS, MOOD_BAND_MILD, MOOD_BAND_NORMAL,
     MOOD_NEIGHBOUR_CAP, WORK_TYPES, WORK_TYPE_COUNT,
+};
+use deepsim_core::movement::{
+    has_arrived_tile, wander_target_for, PURPOSE_BEDROOM, PURPOSE_NONE, PURPOSE_SITE,
+    PURPOSE_WANDER, SLEEP_ENERGY, STEP_BUDGET, WAKE_ENERGY,
 };
 use deepsim_core::neighbour_grid::{
     count_neighbours_up_to, query_nearest_6, NeighbourGrid, NEIGHBOUR_SLOTS,
@@ -455,6 +463,23 @@ pub struct FullSim {
     pub threads: usize,
     pub pos: Vec<[f32; 2]>,
     pub vel: Vec<[f32; 2]>,
+    /// 每实体格位置（`TownTile`，z=0；移动驱动的权威位置）。
+    /// 驱动关时它是 `pos` 的格镜像（出生时由米坐标换算）；驱动开时它是移动的
+    /// 唯一写者，`pos` 每 tick 由它重算为格中心米坐标（`tile_centre_metres`）。
+    /// 派生量：不进快照——由 `pos` 与种子重建，不改存档格式、SIM_VERSION 不变；
+    /// 不另进 `hash()`（`pos` 已进哈希，格位置是它的派生）。
+    pub tile_pos: Vec<TownTile>,
+    /// 每实体步进步度计数器（0..30；行走时每 tick +1，满 30 走一格并清零）。
+    /// 运行时状态，不进快照、不进哈希。
+    pub move_progress: Vec<u8>,
+    /// 移动驱动目标格（`Some` = 正在走向该格；`None` = 无目标）。
+    /// 运行时状态，不进快照、不进哈希。
+    pub move_target: Vec<Option<TownTile>>,
+    /// 移动驱动意图（`movement::PURPOSE_*`；与 `move_target` 同步）。
+    pub move_purpose: Vec<u8>,
+    /// 移动驱动开关（默认关；`attach_movement()` 开。只 founders 录制器用；
+    /// 关时 tick 路径与此前逐位相同，旧录像哈希不变）。
+    pub movement_driver: bool,
     pub needs: Vec<[f32; 4]>,
     pub ai: Vec<u64>,
     pub traits: Vec<u64>,
@@ -780,6 +805,12 @@ impl FullSim {
                 )
             })
             .collect();
+        // Stage 5 移动任务：格位置由米坐标换算（出生点 (i,0) 米 → 格 (i/2,0)）。
+        // 驱动接通时 `attach_movement()` 再沿 y=0 行按槽位排开（一人一格）。
+        let tile_pos: Vec<TownTile> = pos
+            .iter()
+            .map(|p| tile_from_metres(p[0], p[1]).unwrap_or(TownTile::new(0, 0, 0)))
+            .collect();
         Self {
             world,
             root,
@@ -787,6 +818,11 @@ impl FullSim {
             threads,
             pos,
             vel,
+            tile_pos,
+            move_progress: vec![0; n],
+            move_target: vec![None; n],
+            move_purpose: vec![PURPOSE_NONE; n],
+            movement_driver: false,
             needs,
             ai: vec![0; n],
             traits: (0..n as u64).collect(),
@@ -886,6 +922,137 @@ impl FullSim {
         let rt = ScriptRuntime::new(std::sync::Arc::new(VecTraitTable::new(packs)))
             .expect("mayor scripts must compile");
         self.mayor = Some(rt);
+    }
+
+    /// Stage 5 移动任务：接移动驱动（默认关；只 founders 录制器用）。
+    /// 须在跑 tick 之前调。接通后每 tick 在 `decide()` 末尾跑一遍
+    /// `movement_tick`：有在建建筑时空闲者走向工地（到达后 Working）、
+    /// 无工地时镇内随机漫步、精力低于阈值时走向卧室（到达后 Sleeping）；
+    /// 一格一帧步进（30 tick 一格，切比雪夫步进，见 `movement` 模块）。
+    /// 接通时把各创始人沿 y=0 行按槽位排开（一人一格：格 (i,0)，i=槽位）——
+    /// 出生点是米坐标一字排开 (i,0) 米，换算到格后两人同格；排开是为让
+    /// 10 人各占一格，位置仍在镇南缘、建筑（tile x 1..14，y 1..13）之南。
+    /// 驱动只改 `vel`/`ai`/`pos`（由 `tile_pos` 重算）与自身的目标状态，
+    /// 不改建造计数器、市长下单流程与需求；`Fleeing`/`Fighting`/`MentalBreak` 不碰。
+    #[allow(dead_code)]
+    pub fn attach_movement(&mut self) {
+        self.movement_driver = true;
+        for (i, t) in self.tile_pos.iter_mut().enumerate() {
+            *t = clamp_tile_to_town(TownTile::new(i as u8, 0, 0));
+            self.pos[i] = tile_centre_metres(*t);
+            self.vel[i] = [0.0, 0.0];
+        }
+        self.move_target = vec![None; self.n];
+        self.move_purpose = vec![PURPOSE_NONE; self.n];
+        self.move_progress = vec![0; self.n];
+    }
+
+    /// Stage 5 移动任务：当前工地中心格——状态为 PLANNED(0)/BUILDING(1) 的
+    /// 第一栋建筑的 `rect` 中心格；无在建建筑时 `None`。
+    /// 只读建筑状态，不改建造计数器与市长下单流程。
+    fn current_site_centre(&self) -> Option<TownTile> {
+        let build = self.build.as_ref()?;
+        build.buildings[..build.building_count as usize]
+            .iter()
+            .find(|b| b.status == BLD_PLANNED || b.status == BLD_BUILDING)
+            .map(|b| tile_rect_centre_tile(b.rect.x0, b.rect.y0, b.rect.x1, b.rect.y1))
+    }
+
+    /// Stage 5 移动任务：实体 i 的卧室中心格——`room_of_tile` 扫出
+    /// resident==i 的 ROOM_BEDROOM 房间 bbox 中心格；无卧室时 `None`
+    /// （调用方用镇中心格 `TOWN_CENTRE_TILE` 作缺省目的地）。
+    fn bedroom_centre(&self, i: usize) -> Option<TownTile> {
+        let build = self.build.as_ref()?;
+        let room = build.rooms[..build.room_count as usize]
+            .iter()
+            .find(|r| r.kind == ROOM_BEDROOM && r.resident == i as u32)?;
+        let want = room.id + 1;
+        let mut bbox: Option<(u8, u8, u8, u8)> = None;
+        for idx in 0..TOWN_TILES {
+            if build.room_of_tile[idx] != want {
+                continue;
+            }
+            let (x, y, _) = index_to_xyz(idx);
+            let (x, y) = (x as u8, y as u8);
+            bbox = Some(match bbox {
+                None => (x, y, x, y),
+                Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+            });
+        }
+        bbox.map(|(x0, y0, x1, y1)| tile_rect_centre_tile(x0, y0, x1, y1))
+    }
+
+    /// Stage 5 移动任务：移动驱动（每 tick 一遍，单线程、id 顺序；只在
+    /// `attach_movement()` 接通后由 `decide()` 末尾调用）。
+    ///
+    /// 每实体一格一帧：行走时步进步度每 tick +1，满 30 走一格（切比雪夫步进，
+    /// 向目标格靠拢），计数器清零；不到 30 时原地不动。位置权威是 `tile_pos`
+    /// （格坐标），`pos`（米）每 tick 由它重算为格中心；`vel` 置 0
+    /// （驱动接管移动，T0 的速度写回被覆盖——物理层不产生位移）。
+    /// 目标优先级：睡觉（精力 < 50，或已睡且精力 < 60）> 工地 > 漫步。
+    /// 到达（格相等）时按意图置 Working/Sleeping/Idle 并清目标；
+    /// 漫步到达后下一 tick 重新抽目标。
+    /// 不碰 Fleeing(6)/Fighting(7)/MentalBreak(8)；不改建造计数器、市长下单与需求。
+    fn movement_tick(&mut self, tick: u64) {
+        let site = self.current_site_centre();
+        let root = self.root;
+        for i in 0..self.n {
+            if !self.hot[i] {
+                continue;
+            }
+            let st = (self.ai[i] & 0xFF) as u8;
+            if st == 6 || st == 7 || st == 8 {
+                continue;
+            }
+            // 位置夹取（防御性：步进已夹取，此处保不变量）。
+            self.tile_pos[i] = clamp_tile_to_town(self.tile_pos[i]);
+            let energy = self.needs[i][2];
+            let sleeping = st == 3;
+            // 目标选择。
+            let (target, purpose) = if energy < SLEEP_ENERGY || (sleeping && energy < WAKE_ENERGY)
+            {
+                (
+                    self.bedroom_centre(i).unwrap_or(TOWN_CENTRE_TILE),
+                    PURPOSE_BEDROOM,
+                )
+            } else if let Some(s) = site {
+                (s, PURPOSE_SITE)
+            } else if self.move_purpose[i] == PURPOSE_WANDER {
+                if let Some(t) = self.move_target[i] {
+                    (t, PURPOSE_WANDER)
+                } else {
+                    (wander_target_for(root, i as u32, tick), PURPOSE_WANDER)
+                }
+            } else {
+                (wander_target_for(root, i as u32, tick), PURPOSE_WANDER)
+            };
+            self.move_target[i] = Some(target);
+            self.move_purpose[i] = purpose;
+            if has_arrived_tile(self.tile_pos[i], target) {
+                // 到达：吸附、清目标、按意图置状态。
+                self.pos[i] = tile_centre_metres(target);
+                self.vel[i] = [0.0, 0.0];
+                self.move_target[i] = None;
+                self.move_purpose[i] = PURPOSE_NONE;
+                self.move_progress[i] = 0;
+                let arrived_state = match purpose {
+                    PURPOSE_SITE => 2,    // Working
+                    PURPOSE_BEDROOM => 3, // Sleeping
+                    _ => 0,               // Idle（漫步到达）
+                };
+                self.ai[i] = (self.ai[i] & !0xFF) | arrived_state as u64;
+                continue;
+            }
+            // 行走：状态 Walking，步进步度累计；满 30 走一格。
+            self.ai[i] = (self.ai[i] & !0xFF) | 1; // Walking
+            self.vel[i] = [0.0, 0.0];
+            self.move_progress[i] += 1;
+            if self.move_progress[i] >= STEP_BUDGET {
+                self.move_progress[i] = 0;
+                self.tile_pos[i] = step_toward_tile(self.tile_pos[i], target);
+            }
+            self.pos[i] = tile_centre_metres(self.tile_pos[i]);
+        }
     }
 
     /// Stage 5 P4：接城市（48 岗固定布局，全空岗；其余为零/空）。
@@ -3189,6 +3356,10 @@ impl TickHooks for FullSim {
         // Stage 5 P1：镇钩子（L3 批后，单线程、id 顺序，与线程数无关）。
         if self.town.is_some() {
             self.town_hook(batch, counted);
+        }
+        // Stage 5 移动任务：移动驱动（镇钩子之后，每 tick 全量单线程扫一遍）。
+        if self.movement_driver {
+            self.movement_tick(tick);
         }
         counted
     }

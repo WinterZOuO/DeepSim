@@ -334,6 +334,10 @@ pub const DRAW_MTB_BREAK: u32 = 7;
 /// 一次抽取、两个用途，不违反 R-RNG-4）。
 pub const DRAW_SKILL_PASSION: u32 = 13;
 /// 14：保留（P4：地点美观骰子）。
+/// 15：Stage 5 移动驱动漫步目标（`movement::wander_target`，
+/// 每实体换目标时一次抽取；高 32 位作 x、低 32 位作 y，
+/// 与 `DRAW_SKILL_PASSION` 同款一次抽取、两个用途）。
+pub const DRAW_WANDER_TARGET: u32 = 15;
 
 /// Counter-based 实体抽取：v2 唯一允许的实体随机方式。
 ///
