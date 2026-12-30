@@ -28,6 +28,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("drought_01", ScriptScope {
             food_stock: 100_000,
@@ -36,6 +38,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("festival_01", ScriptScope {
             food_stock: 50_000,
@@ -44,6 +48,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 30,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("migration_wave_01", ScriptScope {
             food_stock: 100_000,
@@ -52,6 +58,8 @@ fn main() {
             housing: 8_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("plague_01", ScriptScope {
             food_stock: 100_000,
@@ -60,6 +68,8 @@ fn main() {
             housing: 12_000,
             avg_health: 30,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
     ];
     for (i, (name, scope)) in scopes.iter().enumerate() {
@@ -86,6 +96,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("stockpile_food", ScriptScope {
             food_stock: 40_000,
@@ -94,6 +106,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
         ("treat_sick", ScriptScope {
             food_stock: 100_000,
@@ -102,6 +116,8 @@ fn main() {
             housing: 12_000,
             avg_health: 85,
             day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }),
     ];
     for (i, (name, scope)) in task_scopes.iter().enumerate() {

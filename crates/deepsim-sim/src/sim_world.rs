@@ -314,6 +314,20 @@ impl HecsWorld {
         }
     }
 
+    /// Stage 5 P5：把已休眠实体标为脱队（`FLAG_DESERTED` +
+    /// `next_wake_tick = u32::MAX`，永不到期）。与 `mark_emigrated`
+    /// 同款口径，区别是脱队者不进灵魂存档、永不复用该槽。
+    /// 调用方须保证实体已在冷态（刚由脱队系统休眠）。
+    pub fn mark_deserted(&mut self, e: hecs::Entity) -> bool {
+        if let Ok(mut row) = self.world.get::<&mut ColdRow>(e) {
+            row.flags |= ColdRow::FLAG_DESERTED;
+            row.next_wake_tick = u32::MAX;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Stage 5 P4：迁入复用——把已迁出的冷行移除、换上新市民的需求，
     /// 恢复为热态（`CoolingHot`，禁回冷 1,200 tick，与唤醒分支同款）。
     /// 非迁出冷行或无冷行时返回 None（冷行原样放回，不复活）——通用
@@ -525,11 +539,14 @@ impl SimWorld for HecsWorld {
                     // 单个 ColdRow 不是 Bundle，`remove::<ColdRow>` 编译不过）。
                     match self.world.remove_one::<ColdRow>(cmd.entity) {
                         Ok(row) => {
-                            // Stage 5 P4 守卫：迁出者不得经通用唤醒路径复活
-                            // （灵魂存档口径——冷行原样放回，状态机不动，
-                            // 计无效请求；只有城市迁入系统能经
-                            // `reanimate_emigrated` 复用该槽）。
-                            if row.flags & ColdRow::FLAG_EMIGRATED != 0 {
+                            // Stage 5 P4/P5 守卫：迁出者与脱队者不得经通用唤醒
+                            // 路径复活（冷行原样放回，状态机不动，计无效请求；
+                            // 只有城市迁入系统能经 `reanimate_emigrated`
+                            // 复用迁出槽；脱队槽永不复用）。
+                            if row.flags
+                                & (ColdRow::FLAG_EMIGRATED | ColdRow::FLAG_DESERTED)
+                                != 0
+                            {
                                 let _ = self.world.insert(cmd.entity, (row,));
                                 stats.invalid_requests += 1;
                             } else {

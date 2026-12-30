@@ -183,6 +183,13 @@ impl ColdRow {
     /// （永不到期），通用唤醒路径拒绝唤醒（见 `apply_migrations` 的
     /// 守卫）；只有城市迁入系统能经 `reanimate_emigrated` 复用该槽。
     pub const FLAG_EMIGRATED: u8 = 1 << 4;
+    /// Stage 5 P5：已脱队（心情 0% 离开，见 `deepsim-core::building`）。
+    /// 与迁出同款口径：睡在冷表里、`next_wake_tick = u32::MAX`
+    /// （永不到期），通用唤醒路径拒绝唤醒；与迁出的区别是脱队者
+    /// 不进灵魂存档（不是迁往国外镇），且永不复用该槽（无脱队者
+    /// 回归机制）。bit 5 在 v1–v5 一直未用、恒为 0，故旧存档读入后
+    /// 该位恒 0、无迁移问题（ColdRow 仍为 32 B，线格式不变）。
+    pub const FLAG_DESERTED: u8 = 1 << 5;
 
     /// 位置定点量化：0.1 m 精度，超界钳制到 i16 范围（世界 2,048 m 内
     /// 实际值域 ±20,480，远小于 i16 上限，不会钳到）。

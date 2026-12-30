@@ -1,5 +1,6 @@
 //! DeepSim 模拟核心：SimWorld trait、SimRng、定点数（阶段 1 骨架；模块实现由后续 agent 交付）。
 
+pub mod building;
 pub mod city;
 pub mod fixed {}
 pub mod gate_stats;

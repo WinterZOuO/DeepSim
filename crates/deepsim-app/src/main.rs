@@ -63,6 +63,9 @@ fn demo_scope(tick: u32) -> ScriptScope {
         housing: 12_000,
         avg_health: 85,
         day: (tick / 20) as i64,
+        // Stage 5 P5：demo 探针不走市长路径，两项为 0。
+        storage_rooms: 0,
+        workshop_rooms: 0,
     }
 }
 

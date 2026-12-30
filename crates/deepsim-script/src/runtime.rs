@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use rhai::{Dynamic, Engine, EvalAltResult, ImmutableString, Position, AST};
 
-use crate::defs::{EventDef, TaskDef, EVENT_SOURCES, TASK_SOURCES};
+use crate::defs::{EventDef, TaskDef, EVENT_SOURCES, MAYOR_SOURCES, TASK_SOURCES};
 use crate::host::{HostState, QuotaState, ScriptCommand, TraitSource};
 use crate::{
     EVENT_BUDGET_MS, MAX_ARRAY_SIZE, MAX_CALL_LEVELS, MAX_EXPR_DEPTH, MAX_FN_EXPR_DEPTH,
@@ -39,6 +39,10 @@ pub struct ScriptScope {
     pub housing: i64,
     pub avg_health: i64,
     pub day: i64,
+    /// Stage 5 P5：已完工储藏室数（市长序列“住房 → 库存 → 工坊”）。
+    pub storage_rooms: i64,
+    /// Stage 5 P5：已完工工坊数。
+    pub workshop_rooms: i64,
 }
 
 /// 一个事件的单次评估结果。
@@ -236,6 +240,22 @@ fn compile_tasks(engine: &Engine) -> Result<Vec<TaskDef>, String> {
     Ok(out)
 }
 
+fn compile_mayor(engine: &Engine) -> Result<Vec<EventDef>, String> {
+    let mut out = Vec::with_capacity(MAYOR_SOURCES.len());
+    for (id, trigger, source) in MAYOR_SOURCES {
+        let ast = engine
+            .compile(source)
+            .map_err(|e| format!("mayor {id} compile failed: {e}"))?;
+        out.push(EventDef {
+            id,
+            trigger,
+            source,
+            ast,
+        });
+    }
+    Ok(out)
+}
+
 fn build_scope(scope: &ScriptScope) -> rhai::Scope<'static> {
     let mut s = rhai::Scope::new();
     s.push("food_stock", scope.food_stock);
@@ -244,6 +264,8 @@ fn build_scope(scope: &ScriptScope) -> rhai::Scope<'static> {
     s.push("housing", scope.housing);
     s.push("avg_health", scope.avg_health);
     s.push("day", scope.day);
+    s.push("storage_rooms", scope.storage_rooms);
+    s.push("workshop_rooms", scope.workshop_rooms);
     s
 }
 
@@ -260,13 +282,15 @@ fn is_timeout_token(token: &Dynamic) -> bool {
             .unwrap_or(false)
 }
 
-/// Rhai 脚本运行时：一个沙箱引擎 + Host 侧共享状态 + 5 事件 + 3 任务。
+/// Rhai 脚本运行时：一个沙箱引擎 + Host 侧共享状态 + 5 事件 + 3 任务
+/// + Stage 5 P5 的 3 个市长脚本（`MAYOR_SOURCES`，独立于 5 事件）。
 pub struct ScriptRuntime {
     engine: Engine,
     host: Arc<Mutex<HostState>>,
     deadline: Arc<Mutex<Option<Instant>>>,
     events: Vec<EventDef>,
     tasks: Vec<TaskDef>,
+    mayor: Vec<EventDef>,
     task_done: Vec<bool>,
     event_log: Vec<String>,
     consecutive_timeouts: u32,
@@ -274,7 +298,7 @@ pub struct ScriptRuntime {
 }
 
 impl ScriptRuntime {
-    /// 新建运行时：造沙箱引擎并编译 5 事件 + 3 任务。
+    /// 新建运行时：造沙箱引擎并编译 5 事件 + 3 任务 + 3 市长脚本。
     /// 任一脚本编译失败即返回 Err（拒绝带病启动）。
     pub fn new(traits: Arc<dyn TraitSource>) -> Result<Self, String> {
         let host = Arc::new(Mutex::new(HostState::new(traits)));
@@ -282,6 +306,7 @@ impl ScriptRuntime {
         let engine = build_engine(&host, &deadline);
         let events = compile_events(&engine)?;
         let tasks = compile_tasks(&engine)?;
+        let mayor = compile_mayor(&engine)?;
         let task_done = vec![false; tasks.len()];
         Ok(Self {
             engine,
@@ -289,6 +314,7 @@ impl ScriptRuntime {
             deadline,
             events,
             tasks,
+            mayor,
             task_done,
             event_log: Vec::new(),
             consecutive_timeouts: 0,
@@ -321,6 +347,11 @@ impl ScriptRuntime {
     /// 任务 id 列表（`TASKS` 顺序）。
     pub fn task_ids(&self) -> Vec<&'static str> {
         self.tasks.iter().map(|t| t.id).collect()
+    }
+
+    /// 市长脚本 id 列表（`MAYOR_SOURCES` 顺序：住房 → 库存 → 工坊）。
+    pub fn mayor_ids(&self) -> Vec<&'static str> {
+        self.mayor.iter().map(|e| e.id).collect()
     }
 
     /// 累计统计。
@@ -381,6 +412,51 @@ impl ScriptRuntime {
                 error: Some(e),
             },
         }
+    }
+
+    /// 评估全部 3 个市长脚本（按 `MAYOR_SOURCES` 顺序：住房 → 库存 → 工坊）。
+    /// 与 `eval_events` 同款调用口径：触发时脚本已把 `set_flag` /
+    /// `emit_event` 写进命令缓冲；调用方须在 tick 边界 `drain_commands`
+    /// 后 `apply_commands`，再读 `EmitEvent` 名去执行市长下单。
+    /// 生产只在建筑 L5 节律调用（每 100 tick 一次），不在每 tick 的
+    /// 5 事件路径里。
+    pub fn eval_mayor(&mut self, scope: &ScriptScope) -> Vec<EventOutcome> {
+        let mut out = Vec::with_capacity(self.mayor.len());
+        for i in 0..self.mayor.len() {
+            let (id, ast) = {
+                let e = &self.mayor[i];
+                (e.id, e.ast.clone())
+            };
+            let t0 = Instant::now();
+            let r = self.eval_one(
+                &ast,
+                scope,
+                MAX_OPERATIONS_CONDITION,
+                Duration::from_millis(EVENT_BUDGET_MS),
+            );
+            let duration_us = t0.elapsed().as_micros();
+            self.stats.events_evaluated += 1;
+            match r {
+                Ok(fired) => {
+                    if fired {
+                        self.stats.events_fired += 1;
+                    }
+                    out.push(EventOutcome {
+                        id,
+                        fired,
+                        duration_us,
+                        error: None,
+                    });
+                }
+                Err(e) => out.push(EventOutcome {
+                    id,
+                    fired: false,
+                    duration_us,
+                    error: Some(e),
+                }),
+            }
+        }
+        out
     }
 
     /// 评估全部 3 个任务（前置旗未满足或已完成的跳过）；返回各任务结果。
@@ -604,6 +680,9 @@ impl ScriptRuntime {
         if let Ok(tasks) = compile_tasks(&engine) {
             self.tasks = tasks;
         }
+        if let Ok(mayor) = compile_mayor(&engine) {
+            self.mayor = mayor;
+        }
         self.engine = engine;
         self.consecutive_timeouts = 0;
         self.stats.engine_rebuilds += 1;
@@ -632,6 +711,8 @@ mod tests {
             housing: 12_000, // > population → 无迁徙潮
             avg_health: 85,  // > 40 → 无瘟疫；> 70 → treat_sick 可完成
             day: 1,          // 非 30 倍数 → 无丰收节
+            storage_rooms: 0,
+            workshop_rooms: 0,
         }
     }
 
@@ -972,6 +1053,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // famine
             ScriptScope {
                 food_stock: 100_000,
@@ -980,6 +1063,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // drought
             ScriptScope {
                 food_stock: 50_000,
@@ -988,6 +1073,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 30,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // festival
             ScriptScope {
                 food_stock: 100_000,
@@ -996,6 +1083,8 @@ mod tests {
                 housing: 8_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // migration_wave
             ScriptScope {
                 food_stock: 100_000,
@@ -1004,6 +1093,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 30,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // plague
         ];
         for (i, scope) in firing.iter().enumerate() {
@@ -1032,6 +1123,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // build_well：水 25,000 > 2×10,000
             ScriptScope {
                 food_stock: 40_000,
@@ -1040,6 +1133,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // stockpile_food：40,000 > 3×10,000
             ScriptScope {
                 food_stock: 100_000,
@@ -1048,6 +1143,8 @@ mod tests {
                 housing: 12_000,
                 avg_health: 85,
                 day: 1,
+            storage_rooms: 0,
+            workshop_rooms: 0,
             }, // treat_sick：85 > 70
         ];
         // 任务计时：走真实的 eval_task 路径（预编译 AST，不含编译时间）；

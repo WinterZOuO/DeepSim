@@ -921,9 +921,13 @@ impl TownState {
 // ---------------------------------------------------------------------------
 
 impl TownState {
-    /// 创建蓝图（待批）。位置须在建造区内，否则 `Err(OutsideBuildZone)`。
+    /// 创建蓝图（待批）。位置须在小镇内，否则 `Err(OutsideBuildZone)`。
     /// `work_needed_ticks` 是建造总工作量（tick 数，转 Q16.16 存）。
     /// P1 的蓝图由测试/直接 API 创建；P5 的市长脚本再经 Rhai 创建。
+    /// 分区变更（P5，见实施报告 §2）：P1 只允许地点 5（建造区）矩形；
+    /// P5 起放宽到全镇——建筑须落在各自地点矩形内（住房→地点 0、
+    /// 工坊→地点 1、库存→地点 5），只限建造区装不下三栋市长建筑。
+    /// `OutsideBuildZone` 仍保留，语义改为“镇外”。
     pub fn create_blueprint(
         &mut self,
         tile: TownTile,
@@ -933,7 +937,7 @@ impl TownState {
         if self.bp_count as usize >= MAX_BLUEPRINTS {
             return Err(BlueprintError::Full);
         }
-        if !BUILD_RECT.contains(tile) {
+        if !tile_in_town(tile.x as i32, tile.y as i32, tile.z as i32) {
             return Err(BlueprintError::OutsideBuildZone);
         }
         let id = self.next_bp_id;
@@ -1713,9 +1717,10 @@ mod tests {
         let mut town = TownState::genesis(1, 0);
         town.deposit(KIND_WOOD, 100);
         town.deposit(KIND_STONE, 100);
-        // 位置不在建造区 → 拒绝。
+        // 位置在镇外 → 拒绝（P5：分区由建造区矩形放宽到全镇，见
+        // `create_blueprint` 的注释；镇内任意点皆可建）。
         assert_eq!(
-            town.create_blueprint(TownTile::new(3, 3, 0), cost_of(10, 0, 0), 10),
+            town.create_blueprint(TownTile::new(25, 0, 0), cost_of(10, 0, 0), 10),
             Err(BlueprintError::OutsideBuildZone)
         );
         // 库存不够 → 批准拒绝，状态保持待批。

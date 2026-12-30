@@ -52,7 +52,7 @@ pub mod defs;
 pub mod host;
 pub mod runtime;
 
-pub use defs::{EventDef, TaskDef, EVENT_SOURCES, TASK_SOURCES};
+pub use defs::{EventDef, TaskDef, EVENT_SOURCES, MAYOR_SOURCES, TASK_SOURCES};
 pub use host::{HostState, QuotaState, ScriptCommand, TraitSource, VecTraitTable};
 pub use runtime::{
     EventOutcome, RuntimeStats, ScriptRuntime, ScriptScope, TaskOutcome,

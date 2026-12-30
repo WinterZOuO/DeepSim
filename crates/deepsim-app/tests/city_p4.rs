@@ -13,7 +13,7 @@
 //! - 冷心情唤醒：休眠 50 tick 后硬唤醒，心情 == `cold_mood_q16` 精确值；
 //! - hecs Needs 同步：`sleep_agents` 后 ColdRow needs_q 与实时需求一致；
 //! - 存档往返：`save()` 同款挂接 → 编码 → 解码 → `restore_world`，
-//!   城市状态逐项一致、SIM_VERSION 5；
+//!   城市状态逐项一致、SIM_VERSION 6（P5 递增）；
 //! - D2：100k×600 接世界，1 线程 vs 4 线程哈希一致；
 //! - Dijkstra 计时：64×64 区域对 + 跨层，mean/p95/max 打印，均值 < 5 ms。
 //!
@@ -402,7 +402,7 @@ fn city_save_load_roundtrip_inner() {
     };
     drop(sim);
     let (header, snap2) = load_snapshot(&bytes).expect("decode snapshot");
-    assert_eq!(header.sim_version, 5, "快照版本须为 5（P4 递增）");
+    assert_eq!(header.sim_version, 6, "快照版本须为 6（P5 递增）");
     let snap2 = Box::new(snap2);
     let mut fresh = FullSim::new(100, ROOT, 1);
     fresh.restore_world(&snap2);

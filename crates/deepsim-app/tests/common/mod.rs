@@ -64,6 +64,10 @@ use deepsim_core::genetics::{
     BACKFLOW_PER_HERO_MAX, HERO_FOUNDING_AGE_YEARS, HERO_MAX_AGE_YEARS, HERO_SIRE_POOL_MAX,
 };
 use deepsim_core::grid::{UniformGrid, KIND_AGENT, KIND_CHEAP};
+use deepsim_core::building::{
+    index_to_xyz, BuildState, BUILD_HOUSE, BUILD_STORAGE, BUILD_WORKSHOP, CELL_FURNITURE,
+    FURN_BED, ROOM_BEDROOM, ROOM_STORAGE, ROOM_WORKSHOP,
+};
 use deepsim_core::city::{
     aggregate_happiness, assign_jobs_kernel, compute_coverage, coverage_decay_mult_q8,
     emigration_dest_town, emigration_pressure, emigration_quota, immigration_refill,
@@ -93,8 +97,8 @@ use deepsim_core::rng::{
     DRAW_AI_DIRECTION, DRAW_SOCIAL_IMITATE,
 };
 use deepsim_core::town::{
-    location_at, node_resource_kind, season_of_tick, tile_from_metres, TownState, JOB_HAUL,
-    JOB_KIND_COUNT, JOB_QUEUED, L7_TICKS, Q16_ONE,
+    location_at, node_resource_kind, season_of_tick, tile_from_metres, TownState,
+    JOB_HAUL, JOB_KIND_COUNT, JOB_QUEUED, KIND_FOOD, L7_TICKS, Q16_ONE, TOWN_TILES,
 };
 use deepsim_core::world::{
     fall_damage, fall_step, migrants_due, world_step as core_world_step, Terrain, WorldState,
@@ -108,6 +112,8 @@ use deepsim_nn::{
 use deepsim_save::async_save::{AsyncSaver, SaveOutcome};
 use deepsim_save::snapshot_from_world;
 use deepsim_save::WorldSnapshot;
+use deepsim_script::host::VecTraitTable;
+use deepsim_script::{ScriptCommand, ScriptRuntime, ScriptScope};
 use deepsim_sim::astar::{PathRequest, PATH_PRIORITY_REPLAN, PATH_PRIORITY_WAKE_HARD};
 use deepsim_sim::cold_hot::NEEDS_DECAY_PER_TICK;
 use deepsim_sim::flow_field::{FlowFieldKey, EDGE_EAST, REGION_CELL_COUNT};
@@ -663,6 +669,18 @@ pub struct FullSim {
     /// SIM_VERSION 5）；服务覆盖表与区域幸福是派生值，进快照但不进
     /// 哈希（见 `deepsim-core::city` 模块头）。
     pub city: Option<CityState>,
+    /// Stage 5 P5：建筑状态（`None` = 未接建筑；`attach_build` 后接建筑）。
+    /// 建筑层 5 张表 + 建筑列表 + 计数器进 `hash()`（有建筑时条件混入，
+    /// 无建筑时哈希逐位不变，与 P1 镇同款口径）与 L8 快照（`save()` 里
+    /// 挂到 `WorldSnapshot.build`，SIM_VERSION 6）；房间缓存是派生值，
+    /// 进快照但不进哈希（见 `deepsim-core::building` 模块头）。
+    pub build: Option<BuildState>,
+    /// Stage 5 P5：自治市长 Rhai 运行时（`None` = 未接市长；
+    /// `attach_mayor` 后接市长）。运行时本身不是模拟状态（标志位、
+    /// 命令缓冲、统计皆为 Host 侧诊断量），**不进 `hash()`、不进快照**；
+    /// 加载后重建（`attach_mayor` 重新 `ScriptRuntime::new`，旗复位；
+    /// 市长序列靠 scope 计数而不靠旗，故复位不卡住——见实施报告 §2）。
+    pub mayor: Option<ScriptRuntime>,
     /// 派生地形视图（由 `world_state.params + world_seed` 纯函数再生，
     /// 不序列化、不进哈希——哈希覆盖的是派生源 `world_state`）。
     pub terrain: Option<Terrain>,
@@ -834,6 +852,8 @@ impl FullSim {
             fall_speed: vec![0; n],
             world_state: None,
             city: None,
+            build: None,
+            mayor: None,
             terrain: None,
         }
     }
@@ -844,6 +864,28 @@ impl FullSim {
     #[allow(dead_code)]
     pub fn attach_town(&mut self, seed: u64) {
         self.town = Some(TownState::genesis(seed, self.tick()));
+    }
+
+    /// Stage 5 P5：接建筑（空建筑层、零计数器）。须在跑 tick 之前调，
+    /// 且须在 `attach_town` 之后（市长下单要走镇的蓝图/库存）。
+    /// 接建筑不挪实体位置、不改需求；首个 L5（tick 0 即跑）市长
+    /// 下单第一间住房，定居者经任务队列建造。
+    #[allow(dead_code)]
+    pub fn attach_build(&mut self) {
+        self.build = Some(BuildState::new());
+    }
+
+    /// Stage 5 P5：接自治市长（Rhai 运行时，3 个市长脚本：住房 →
+    /// 库存 → 工坊）。须在跑 tick 之前调，且须在 `attach_town` /
+    /// `attach_build` 之后（市长下单要走镇与建筑层）。
+    /// 运行时按实体特质表初始化（`VecTraitTable`，与 demo 同款口径）；
+    /// 运行时不是模拟状态，不进哈希、不进快照（见字段注释）。
+    #[allow(dead_code)]
+    pub fn attach_mayor(&mut self) {
+        let packs = self.traits.clone();
+        let rt = ScriptRuntime::new(std::sync::Arc::new(VecTraitTable::new(packs)))
+            .expect("mayor scripts must compile");
+        self.mayor = Some(rt);
     }
 
     /// Stage 5 P4：接城市（48 岗固定布局，全空岗；其余为零/空）。
@@ -920,6 +962,208 @@ impl FullSim {
         self.world_state = Some(world_state);
     }
 
+    /// Stage 5 P5：建筑推进（每 tick，`post_tick` 里 `tick_jobs` 之后调）。
+    /// 顺序固定：① 蓝图进度翻格（`advance_from_blueprints`，行主序；
+    /// 无翻格时直接返回——PLAN 格不导支撑，无重算必要）→ ② 脏区支撑
+    /// 重算（翻格及其相邻区，固定顺序）→ ③ 坍塌应用（压伤计数 +
+    /// 事件日志 + 计数器）→ ④ 房间重算（只在建筑层变更时）。
+    /// 未接建筑或未接镇时 no-op（建筑层须镇的蓝图/库存才能推进）。
+    /// 建筑层取走再放回（与 `world_step` / `city_l5` 同款做法，
+    /// 避免与 `self` 其他字段的借用冲突）。
+    fn build_tick(&mut self) {
+        let Some(mut build) = self.build.take() else {
+            return;
+        };
+        let Some(town) = self.town.as_ref() else {
+            self.build = Some(build);
+            return;
+        };
+        let changed = build.advance_from_blueprints(town);
+        if !changed.is_empty() {
+            let tick = self.tick();
+            let collapsed = build.recompute_support(&changed);
+            if !collapsed.is_empty() {
+                build.apply_collapses(tick, &collapsed, &self.pos, &self.hot);
+            }
+            build.recompute_rooms();
+        }
+        self.build = Some(build);
+    }
+
+    /// Stage 5 P5：建筑 L5 钩子（每 100 tick，`social()` 末尾、
+    /// `city_l5()` 之后调）。顺序固定：① 市长下单（Rhai 脚本评估 →
+    /// tick 边界应用命令 → 读 `EmitEvent` 名下单）→ ② 脱队扫描
+    /// （心情 0% 的热实体离队，英雄豁免）→ ③ 搬入（首间卧室认出后，
+    /// 给首位无家热实体分床位）。未接建筑时直接返回；市长下单还须
+    /// 镇与市长皆在，缺任一即跳过该步（其余两步照常）。
+    fn build_l5(&mut self) {
+        if self.build.is_none() {
+            return;
+        }
+        // ① 市长下单。
+        if self.town.is_some() {
+            if let Some(mut mayor) = self.mayor.take() {
+                let scope = self.derive_mayor_scope();
+                mayor.set_sim_tick(self.tick() as i64);
+                let _outcomes = mayor.eval_mayor(&scope);
+                let cmds = mayor.drain_commands();
+                let mut orders: Vec<u8> = Vec::new();
+                for cmd in &cmds {
+                    if let ScriptCommand::EmitEvent { name } = cmd {
+                        match name.as_str() {
+                            "mayor_build_house" => orders.push(BUILD_HOUSE),
+                            "mayor_build_storage" => orders.push(BUILD_STORAGE),
+                            "mayor_build_workshop" => orders.push(BUILD_WORKSHOP),
+                            _ => {}
+                        }
+                    }
+                }
+                let _applied = mayor.apply_commands(&cmds);
+                self.mayor = Some(mayor);
+                // 下单按脚本评估顺序（住房 → 库存 → 工坊）；`plan_building`
+                // 是幂等的（同种建筑已存在则跳过），加载后旗复位也不会
+                // 重复下单（见实施报告 §2）。
+                for kind in orders {
+                    let Some(mut build) = self.build.take() else {
+                        break;
+                    };
+                    let Some(town) = self.town.as_mut() else {
+                        self.build = Some(build);
+                        break;
+                    };
+                    let _ = build.plan_building(town, kind);
+                    self.build = Some(build);
+                }
+            }
+        }
+        // ② 脱队扫描：心情恰为 0 的热实体离队（英雄豁免——神之选民
+        // 只崩溃、不脱队）；崩溃中者脱队优先、清崩溃态。
+        // 与精神崩溃的区别：崩溃是暂时的（仍热、镇内恢复），脱队是
+        // 永久的（休眠 + `FLAG_DESERTED`、不进灵魂存档、永不复用）。
+        // 与 P4 迁出同款执行口径（`unassign_jobs_of` → `sync_needs` →
+        // `request_sleep` → 排空 → `set_cold_pos_z` → 标旗 →
+        // `hot=false`），计数器进建筑哈希（见 `BuildState`）。
+        let mut deserters: Vec<usize> = Vec::new();
+        for i in 0..self.n {
+            if i < HERO_COUNT || !self.hot[i] {
+                continue;
+            }
+            if self.needs[i][3] <= 0.0 {
+                deserters.push(i);
+            }
+        }
+        for idx in deserters {
+            let e = self.entities[idx];
+            self.mood_state[idx].breaking = 0;
+            self.mood_state[idx].break_severity = 0;
+            self.mood_state[idx].break_until = 0;
+            if let Some(town) = self.town.as_mut() {
+                let _ = town.unassign_jobs_of(idx as u32);
+            }
+            self.world
+                .sync_needs(e, Needs::from_array(self.needs[idx]));
+            self.world.request_sleep(e);
+            loop {
+                let s = self.world.apply_migrations(MIGRATION_BUDGET);
+                if s.queue_backlog == 0 {
+                    break;
+                }
+            }
+            self.world.set_cold_pos_z(e, self.pos_z[idx]);
+            self.world.mark_deserted(e);
+            self.hot[idx] = false;
+            if let Some(build) = self.build.as_mut() {
+                build.desertions_total = build.desertions_total.saturating_add(1);
+            }
+        }
+        // ③ 搬入：首间无住户的卧室认出后，给首位无家热实体分床位
+        // （`assign_home` + 房间 `resident` 记槽位下标）。
+        // 床位格：房间内首格家具为床的格（行主序）；找不到床则不搬入。
+        // 重算保留入住者（`recompute_rooms` 按首格继承），故已入住的
+        // 房间不再分给第二人（一房一人，P5 口径）。
+        let mut move_in: Option<(usize, usize, u16)> = None;
+        if let Some(build) = self.build.as_ref() {
+            for r in build.rooms[..build.room_count as usize].iter() {
+                if r.kind != ROOM_BEDROOM || r.resident != u32::MAX {
+                    continue;
+                }
+                let room_id = r.id;
+                // 房间内找床（行主序首格）。
+                let mut bed_cell: Option<u16> = None;
+                for idx in 0..TOWN_TILES {
+                    if build.room_of_tile[idx] == room_id + 1
+                        && build.kind[idx] == CELL_FURNITURE
+                        && build.furn[idx] == FURN_BED
+                    {
+                        let (x, y, _z) = index_to_xyz(idx);
+                        bed_cell = Some(ColdRow::cell_of(
+                            x as f32 * 2.0 + 1.0,
+                            y as f32 * 2.0 + 1.0,
+                        ));
+                        break;
+                    }
+                }
+                let Some(cell) = bed_cell else {
+                    continue;
+                };
+                for i in 0..self.n {
+                    if !self.hot[i] {
+                        continue;
+                    }
+                    let e = self.entities[i];
+                    if self.world.has_home[e.id() as usize] {
+                        continue;
+                    }
+                    move_in = Some((i, room_id as usize, cell));
+                    break;
+                }
+                if move_in.is_some() {
+                    break;
+                }
+            }
+        }
+        if let Some((idx, room_id, cell)) = move_in {
+            let e = self.entities[idx];
+            self.world.assign_home(e, cell);
+            if let Some(build) = self.build.as_mut() {
+                build.rooms[room_id].resident = idx as u32;
+            }
+        }
+    }
+
+    /// Stage 5 P5：市长 scope（`build_l5` 用；只读）。
+    /// - `housing` / `storage_rooms` / `workshop_rooms`：已完工房间数
+    ///   （房间缓存派生值；未接建筑时全 0）；
+    /// - `food_stock`：镇食物总量（未接镇时 0）；
+    /// - `water_stock`：0（P1 资源种类无水，见实施报告 §2）；
+    /// - `population`：热实体数；`avg_health`：90（占位——无健康系统，
+    ///   见实施报告 §2）；`day`：`tick / 274`（1 游戏日 274 tick）。
+    fn derive_mayor_scope(&self) -> ScriptScope {
+        let (housing, storage_rooms, workshop_rooms) = match &self.build {
+            Some(b) => (
+                b.completed_rooms_of_kind(ROOM_BEDROOM),
+                b.completed_rooms_of_kind(ROOM_STORAGE),
+                b.completed_rooms_of_kind(ROOM_WORKSHOP),
+            ),
+            None => (0, 0, 0),
+        };
+        let food_stock = self
+            .town
+            .as_ref()
+            .map_or(0, |t| t.total(KIND_FOOD) as i64);
+        let population = self.hot.iter().filter(|&&h| h).count() as i64;
+        ScriptScope {
+            food_stock,
+            water_stock: 0,
+            population,
+            housing,
+            avg_health: 90,
+            day: (self.tick() / 274) as i64,
+            storage_rooms,
+            workshop_rooms,
+        }
+    }
+
     /// Stage 5 P2：把快照的世界部分恢复进 FullSim（测试用；生产加载路径
     /// 由 `load_into_world` + 调用方接线）。
     /// - `world_state` / `terrain`：快照世界 + 派生地形重建；
@@ -983,6 +1227,10 @@ impl FullSim {
         // 无此字段——`load_snapshot` 迁移时已补默认，故此处恒有值；
         // 与 `world_state` 同款无条件回填口径）。
         self.city = Some(snap.city.clone());
+        // Stage 5 P5：建筑状态回填（v6 快照带 `build`；v5 及更早的快照
+        // 无此字段——`load_snapshot` 迁移时已补默认，故此处恒有值；
+        // 与 `city` 同款无条件回填口径）。
+        self.build = Some(snap.build.clone());
         self.world_state = Some(world_state);
         self.terrain = Some(terrain);
     }
@@ -1490,6 +1738,10 @@ impl FullSim {
         if let Some(town) = self.town.as_mut() {
             town.tick_jobs();
         }
+        // Stage 5 P5：建筑推进（每 tick；未接建筑时 no-op）。
+        // 蓝图进度翻格 → 脏区支撑重算 → 坍塌应用 → 房间重算
+        // （见 `build_tick`）。
+        self.build_tick();
         // Stage 5 P2：世界步（流体/坠落/气候/年演化；未接世界时 no-op）。
         // 放在调度器步之后、做梦早退之前——无做梦时也须推进。
         self.world_step();
@@ -1879,6 +2131,13 @@ impl FullSim {
         if let Some(city) = &self.city {
             city.mix_hash(&mut h);
         }
+        // Stage 5 P5：建筑状态条件混入（与 P1 镇 / P2 世界 / P4 城市
+        // 同款口径）——无建筑时上面已与改动前逐位相同；有建筑时
+        // `BuildState::mix_hash`（建筑层 5 张表 + 建筑列表 + 计数器；
+        // 房间缓存与坍塌日志不进——见 `deepsim-core::building` 模块头）。
+        if let Some(build) = &self.build {
+            build.mix_hash(&mut h);
+        }
         h
     }
 }
@@ -1968,6 +2227,7 @@ fn mind_tick(
     last_action: &[u8],
     hot: &[bool],
     town_attached: bool,
+    build: Option<&BuildState>,
     grid20: &NeighbourGrid,
 ) {
     let recheck = tick % MIND_RECHECK_TICKS == 0;
@@ -1995,13 +2255,31 @@ fn mind_tick(
             // 语义等价——见 `count_neighbours_up_to`）。
             let found = count_neighbours_up_to(grid20, i as u32, p[0], p[1], MOOD_NEIGHBOUR_CAP);
             let fun = fun_value_q16(mood_state[i].last_fun_tick, tick);
+            // Stage 5 P5：房间美观覆盖地点美观。实体站在已识别房间的
+            // 地面层格内时，房间品质映射的美观值（`room_beauty_q16`）
+            // 替代 `location_beauty_q16`，且室内 = 1（房间必有围合）；
+            // 不在房间内时退回地点口径。OBS_V1 不动（已冻结；房间效应
+            // 经心情维进入神经网络，见实施报告 §2）。
+            let (beauty_q16, indoor_q16) = match build {
+                Some(b) => match tile_from_metres(p[0], p[1]).and_then(|t| b.beauty_at(t)) {
+                    Some(beauty) => (beauty, Q16_ONE),
+                    None => (
+                        location_beauty_q16(location),
+                        location_indoor_q16(location),
+                    ),
+                },
+                None => (
+                    location_beauty_q16(location),
+                    location_indoor_q16(location),
+                ),
+            };
             mood_target[i] = mood_target_q16(
                 (needs[i][0] * Q16_ONE as f32) as i32,
                 (needs[i][1] * Q16_ONE as f32) as i32,
                 (needs[i][2] * Q16_ONE as f32) as i32,
                 fun,
-                location_beauty_q16(location),
-                location_indoor_q16(location),
+                beauty_q16,
+                indoor_q16,
                 (found as i32) * Q16_ONE,
             );
         }
@@ -2725,6 +3003,7 @@ impl TickHooks for FullSim {
             &self.last_action,
             &self.hot,
             town_attached,
+            self.build.as_ref(),
             grid20,
         );
         // R-5：本批英雄的 Q 行（分片前单线程算好；每批至多一位英雄决策——
@@ -3058,6 +3337,9 @@ impl TickHooks for FullSim {
         // Stage 5 P4：城市 L5（岗位分配 → 覆盖重算 → 幸福聚合 →
         // 零工认领）。未接城市时 `city_l5` 直接返回。
         self.city_l5();
+        // Stage 5 P5：建筑 L5（市长下单 → 脱队扫描 → 搬入）。
+        // 未接建筑时 `build_l5` 直接返回。
+        self.build_l5();
         pairs.len()
     }
 
@@ -3732,6 +4014,11 @@ impl TickHooks for FullSim {
             // 快照城市为默认——与 `snapshot_from_world` 的默认值一致）。
             if let Some(city) = &self.city {
                 snap.city = city.clone();
+            }
+            // Stage 5 P5：建筑状态挂到快照上（SIM_VERSION 6；未接建筑时
+            // 快照建筑为默认——与 `snapshot_from_world` 的默认值一致）。
+            if let Some(build) = &self.build {
+                snap.build = build.clone();
             }
             let rx = tap.saver.request_save(snap, tap.path.clone());
             tap.receipts.push(rx);

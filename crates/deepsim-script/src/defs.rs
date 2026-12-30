@@ -11,7 +11,9 @@
 //!
 //! Scope 变量（`ScriptScope` 注入，均为 i64）：
 //! `food_stock` 食物存量、`water_stock` 水存量、`population` 人口、
-//! `housing` 住房数、`avg_health` 平均健康（0–100）、`day` 游戏天。
+//! `housing` 住房数、`avg_health` 平均健康（0–100）、`day` 游戏天；
+//! Stage 5 P5 市长脚本另用 `storage_rooms` 已完工储藏室数、
+//! `workshop_rooms` 已完工工坊数。
 //! 脚本可调的 host 函数只有白名单五项；脚本返回值恒为 `bool`。
 
 use rhai::AST;
@@ -146,6 +148,60 @@ pub const TASK_SOURCES: [(&str, &str, Option<&str>, &str, &str, &str); 3] = [
         "奖励（Rust 应用）：set_flag healthy=true + emit task_complete",
         "healthy",
         r#"avg_health > 70"#,
+    ),
+];
+
+/// 3 个市长脚本（Stage 5 P5，GM §4.4a：自治市长 Rhai 生成蓝图）。
+/// 与 5 事件同款“条件为真时写命令缓冲”模型，但独立成表——
+/// 市长只在建筑 L5 节律评估，不与每 tick 的 5 事件同跑（避免
+/// 在 P5 路径上激活 famine/drought 等阶段 2 事件）。
+/// 元组：(id, 触发条件, Rhai 条件源码)。
+/// 顺序即评估顺序（住房 → 库存 → 工坊）；每条只在前序已满足时才
+/// 考虑（`housing >= 1` / `storage_rooms >= 1` 写在条件里，
+/// 不是靠旗——加载后旗复位也不会卡住序列，见实施报告 §2）。
+/// 旗（`mayor_*_ordered`）只防“在建期间重复下单”；真正的幂等
+/// 由 Rust 侧 `plan_building` 的“同种建筑已存在则跳过”保证。
+/// Scope 变量除 5 事件的 6 个外，另有 `storage_rooms`（已完工储藏室数）
+/// 与 `workshop_rooms`（已完工工坊数）。
+pub const MAYOR_SOURCES: [(&str, &str, &str); 3] = [
+    (
+        "mayor_house_01",
+        "住房 0 间且未下单时，下单建第一间住房",
+        r#"
+if housing < 1 && !has_flag("mayor_house_ordered") {
+    set_flag("mayor_house_ordered", true);
+    emit_event("mayor_build_house");
+    true
+} else {
+    false
+}
+"#,
+    ),
+    (
+        "mayor_storage_01",
+        "住房 ≥1 间、储藏室 0 间且未下单时，下单建第一间库存",
+        r#"
+if housing >= 1 && storage_rooms < 1 && !has_flag("mayor_storage_ordered") {
+    set_flag("mayor_storage_ordered", true);
+    emit_event("mayor_build_storage");
+    true
+} else {
+    false
+}
+"#,
+    ),
+    (
+        "mayor_workshop_01",
+        "储藏室 ≥1 间、工坊 0 间且未下单时，下单建第一间工坊",
+        r#"
+if storage_rooms >= 1 && workshop_rooms < 1 && !has_flag("mayor_workshop_ordered") {
+    set_flag("mayor_workshop_ordered", true);
+    emit_event("mayor_build_workshop");
+    true
+} else {
+    false
+}
+"#,
     ),
 ];
 
