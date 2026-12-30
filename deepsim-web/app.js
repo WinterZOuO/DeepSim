@@ -293,7 +293,7 @@ function tick() {
   const dt = Math.min(0.1, (now - lastT) / 1000 || 0);
   lastT = now;
   if (playing && frames.length) {
-    framePos += dt * speed * 4; // 1× = 每秒 4 帧（20 TPS，每帧 5 tick）
+    framePos += dt * speed * 4; // 1× = 每秒 4 帧（每帧 30 tick，200 帧约 50 秒播完）
     if (framePos >= frames.length - 1) framePos = 0; // 循环
   }
   const { f0, f1, alpha, idx } = frameAt(framePos);

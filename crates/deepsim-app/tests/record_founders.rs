@@ -92,7 +92,7 @@ const OUT_FILE: &str = "replay_founders_seed20261230.json";
 /// then the recorder is re-run (hash unchanged — only this string
 /// changes) and the regenerated file lands in the follow-up commit
 /// (same flow as the Phase 0+1 P1-2 fix).
-const RECORDER_COMMIT: &str = "引擎 0feae78 · demo TBD";
+const RECORDER_COMMIT: &str = "引擎 0feae78 · demo ba96767";
 
 /// Founder placeholder roster: (name, profession id per frozen
 /// `JOB_NAMES` 1–15, family). PLACEHOLDER — Q1 (founders vs hero slots)
