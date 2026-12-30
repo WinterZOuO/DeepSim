@@ -8,12 +8,16 @@
  * 计数器）；header 有 founders（占位名单 + 真实派生技能）与
  * map_bounds（地图初始取景）。旧 10k 录像无 rooms/build 字段，
  * 前端按缺失处理（不画建筑、不显示建筑行）。
- * 渲染：WebGL2 gl.POINTS 单次 draw（位置/颜色/大小三个属性）；
- * 无 WebGL2 时降级为 Canvas 2D fillRect。建筑层是盖在地图上的
- * 透明 2D canvas（#buildings），与渲染路径无关。模拟 20 TPS，
- * 帧每 30 tick，浏览器靠线性插值画 60 FPS。
+ * 渲染：创始人录像（N≤64）用 Smallville 式像素渲染——Canvas 2D 手绘
+ * 草地/道路/树木（装饰，确定性伪随机，非引擎数据）+ 房间剖面室内
+ * （家具数量来自录像真实字段）+ 像素小人（真实坐标）+ 状态气泡
+ * （只显示引擎状态，不编造对白）；大 N 录像（旧 10k）仍走 WebGL2
+ * gl.POINTS 点云，无 WebGL2 时降级为 Canvas 2D fillRect。建筑层是
+ * 盖在地图上的透明 2D canvas（#buildings），像素模式下只画房间
+ * 标签、引线与小镇边界。模拟 20 TPS，帧每 30 tick，浏览器靠线性
+ * 插值画 60 FPS。
  */
-const REPLAY_URL = 'replay/replay_founders_seed20261230.json?v=20261230b';
+const REPLAY_URL = 'replay/replay_founders_seed20261230.json?v=20261230c';
 const ROOM_COLORS = {
   1: [127, 176, 105], // 卧室
   2: [77, 163, 255],  // 工坊
@@ -75,6 +79,10 @@ async function loadReplay() {
   species = b64ToBytes(replay.species.per_slot_b64);
   traitsP = b64ToBytes(replay.traits_p_b64);
   frames = replay.frames.map(decodeFrame);
+  pixelMode = N <= 64; // 创始人录像走像素渲染；大 N 录像（旧 10k）仍走点云
+  if (pixelMode) buildTrees();
+  $('callouts').classList.toggle('hidden', !pixelMode);
+  $('btnCallouts').classList.toggle('hidden', !pixelMode);
   $('scrub').max = String(frames.length - 1);
   $('footHash').textContent = '终点哈希 ' + replay.end_hash + '（引擎自算，两次运行一致）';
   fitView();
@@ -280,6 +288,347 @@ function renderBuildings(f) {
   }
 }
 
+/* ---------- Smallville 式像素渲染（N≤64 的创始人录像专用） ---------- */
+/* 诚实口径：草地/道路/树木是手绘装饰（确定性哈希，非引擎数据）；
+ * 房间矩形、家具数量、品质、入住者、小人位置与状态全部来自录像；
+ * 本录像中创始人几乎不动——10 人站在 y≈0 一线（±0.2 米抖动），
+ * 未编造行走路径；气泡只显示引擎状态中文名，无对白内容。 */
+let pixelMode = false;
+let showCallouts = true;
+let currentCallouts = []; // [{el, tx, ty}] 引线目标（米）
+const TILE_M = 2; // 每格 2 米；小镇 25×25 格 = 0–50 米
+const STATE_LABELS = ['待机', '行走中', '工作中', '休息中', '进食中', '交谈中', '逃离中', '战斗中'];
+const ROOM_TITLES = { 1: '卧室落成', 2: '工坊落成', 6: '储藏室落成' };
+
+function hash2(x, y) {
+  let h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+// 装饰道路（米）：南侧土路（创始人站立的 y≈0 一线）、纵路、东侧横路。
+// 只作装饰，不代表引擎数据；道路不穿过任何房间（房间画在上层）。
+const ROADS = [
+  { x0: -10, y0: -1, x1: 60, y1: 1 },
+  { x0: 15, y0: 0, x1: 17, y1: 50 },
+  { x0: 15, y0: 27, x1: 50, y1: 29 },
+];
+function onRoad(x, y, pad) {
+  return ROADS.some((r) => x >= r.x0 - pad && x <= r.x1 + pad && y >= r.y0 - pad && y <= r.y1 + pad);
+}
+let trees = [];
+function buildTrees() {
+  trees = [];
+  const last = frames[frames.length - 1];
+  const rooms = last.rooms || [];
+  const inRoom = (x, y, pad) => rooms.some((r) =>
+    x >= r.x0 * TILE_M - pad && x <= (r.x1 + 1) * TILE_M + pad &&
+    y >= r.y0 * TILE_M - pad && y <= (r.y1 + 1) * TILE_M + pad);
+  const f0 = frames[0];
+  for (let gx = -10; gx <= 60; gx += 2) {
+    for (let gy = -10; gy <= 60; gy += 2) {
+      if (hash2(gx, gy) >= 0.09 || trees.length >= 80) continue;
+      const x = gx + 1, y = gy + 1;
+      if (inRoom(x, y, 2) || onRoad(x, y, 1.5)) continue;
+      if (f0 && [...Array(N)].some((_, i) => Math.hypot(f0.x[i] - x, f0.y[i] - y) < 2.5)) continue;
+      trees.push({ x, y, v: hash2(gx + 7, gy + 3) });
+    }
+  }
+}
+function screenToWorld(sx, sy) {
+  return [(sx - canvas.clientWidth / 2) / view.scale + view.cx,
+          (sy - canvas.clientHeight / 2) / view.scale + view.cy];
+}
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function roomKey(r) { return r.kind + '-' + r.x0 + '-' + r.y0 + '-' + r.x1 + '-' + r.y1; }
+function furnitureSummary(r) {
+  const parts = [];
+  if (r.beds) parts.push('床 ' + r.beds);
+  if (r.workbenches) parts.push('工作台 ' + r.workbenches);
+  if (r.shelves) parts.push('货架 ' + r.shelves);
+  if (r.torches) parts.push('火把 ' + r.torches);
+  if (r.tables) parts.push('桌 ' + r.tables);
+  if (r.chairs) parts.push('椅 ' + r.chairs);
+  if (r.stoves) parts.push('灶 ' + r.stoves);
+  return parts.join(' · ');
+}
+function founderShortName(i) {
+  const fd = (replay.founders || [])[i];
+  return fd ? fd.name.slice(1) : ('#' + i);
+}
+
+function drawRoomInterior(ctx, r) {
+  const a = worldToScreen(r.x0 * TILE_M, r.y0 * TILE_M);
+  const b = worldToScreen((r.x1 + 1) * TILE_M, (r.y1 + 1) * TILE_M);
+  const x = a[0], y = a[1], rw = b[0] - a[0], rh = b[1] - a[1];
+  if (x + rw < 0 || x > canvas.clientWidth || y + rh < 0 || y > canvas.clientHeight) return;
+  const col = ROOM_COLORS[r.kind] || [140, 150, 160];
+  // 地板：木板
+  ctx.fillStyle = '#c89b6a';
+  ctx.fillRect(x, y, rw, rh);
+  const plankH = Math.max(3, rh / 5);
+  for (let py = y + plankH; py < y + rh - 1; py += plankH) {
+    ctx.fillStyle = 'rgba(120,84,50,0.35)';
+    ctx.fillRect(x, py, rw, 1);
+  }
+  ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.18)`;
+  ctx.fillRect(x, y, rw, rh);
+  if (rw < 30 || rh < 24) {
+    ctx.strokeStyle = '#6b4a2f'; ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, rw, rh);
+    return;
+  }
+  const ix = x + 3, iy = y + 3, iw = rw - 6, ih = rh - 6;
+  // 床：沿顶墙排布（数量来自录像真实字段）
+  const bedW = Math.min(iw * 0.32, 26), bedH = Math.min(ih * 0.52, 30);
+  for (let k = 0; k < (r.beds || 0); k++) {
+    const bx = ix + k * (bedW + 4), by = iy;
+    ctx.fillStyle = '#8d6e63'; ctx.fillRect(bx, by, bedW, bedH);
+    ctx.fillStyle = '#f5f0e6'; ctx.fillRect(bx + 2, by + 2, bedW - 4, bedH * 0.42);
+    ctx.fillStyle = '#7fb069'; ctx.fillRect(bx + 2, by + 2 + bedH * 0.42, bedW - 4, bedH * 0.58 - 2);
+  }
+  // 工作台：左下
+  for (let k = 0; k < (r.workbenches || 0); k++) {
+    const bw = Math.min(iw * 0.42, 34), bh = Math.min(ih * 0.34, 16);
+    const bx = ix, by = iy + ih - bh;
+    ctx.fillStyle = '#6d4c41'; ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#a1887f'; ctx.fillRect(bx, by, bw, 4);
+    ctx.fillStyle = '#4e342e'; ctx.fillRect(bx + bw - 8, by + 5, 5, 5);
+  }
+  // 货架：右列
+  for (let k = 0; k < (r.shelves || 0); k++) {
+    const sw = Math.min(iw * 0.2, 14), sh = Math.min(ih * 0.62, 34);
+    const sx = ix + iw - sw, sy = iy + k * (sh + 3);
+    if (sy + sh > iy + ih) break;
+    ctx.fillStyle = '#6d4c41'; ctx.fillRect(sx, sy, sw, sh);
+    ctx.fillStyle = '#8d6e63';
+    ctx.fillRect(sx + 1, sy + sh * 0.3, sw - 2, 2);
+    ctx.fillRect(sx + 1, sy + sh * 0.65, sw - 2, 2);
+    ctx.fillStyle = '#d7ccc8';
+    ctx.fillRect(sx + 2, sy + 2, sw - 4, 4);
+    ctx.fillRect(sx + 2, sy + sh * 0.32, sw - 4, 4);
+  }
+  // 火把：顶墙
+  for (let k = 0; k < (r.torches || 0); k++) {
+    const txp = ix + iw * (0.55 + k * 0.2), typ = iy + 2;
+    ctx.fillStyle = '#ffca28';
+    ctx.beginPath(); ctx.arc(txp, typ + 3, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff8f00';
+    ctx.beginPath(); ctx.arc(txp, typ + 3, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  // 墙：外框 + 顶墙加厚 + 墙角
+  ctx.strokeStyle = '#6b4a2f'; ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, rw - 2, rh - 2);
+  ctx.fillStyle = '#7a5636';
+  ctx.fillRect(x, y, rw, 4);
+  ctx.fillStyle = '#4e342e';
+  ctx.fillRect(x, y, 4, 4); ctx.fillRect(x + rw - 4, y, 4, 4);
+}
+
+function drawFounder(ctx, i, f0, f1, alpha) {
+  const x = f0.x[i] + (f1.x[i] - f0.x[i]) * alpha;
+  const y = f0.y[i] + (f1.y[i] - f0.y[i]) * alpha;
+  const s = worldToScreen(x, y);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (s[0] < -30 || s[0] > w + 30 || s[1] < -40 || s[1] > h + 30) return;
+  const c = entityColor(i, f0, alpha);
+  const body = `rgb(${c[0] * 255 | 0},${c[1] * 255 | 0},${c[2] * 255 | 0})`;
+  const u = Math.max(6, 0.55 * view.scale); // 小人约 0.55 米宽
+  const bob = f0.state[i] === 1 ? (lastFrameIdx % 2 === 0 ? 0 : -1) : 0;
+  const cx = s[0], base = s[1] + bob;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath(); ctx.ellipse(cx, s[1] + u * 0.55, u * 0.45, u * 0.16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3e2723';
+  ctx.fillRect(cx - u * 0.28, base + u * 0.28, u * 0.2, u * 0.28);
+  ctx.fillRect(cx + u * 0.08, base + u * 0.28, u * 0.2, u * 0.28);
+  ctx.fillStyle = body;
+  ctx.fillRect(cx - u * 0.32, base - u * 0.28, u * 0.64, u * 0.56);
+  ctx.fillStyle = '#f2c79b';
+  ctx.fillRect(cx - u * 0.22, base - u * 0.72, u * 0.44, u * 0.44);
+  ctx.fillStyle = '#4a3226';
+  ctx.fillRect(cx - u * 0.22, base - u * 0.72, u * 0.44, u * 0.16);
+  if (i === selected) {
+    ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 2;
+    ctx.strokeRect(cx - u * 0.45, base - u * 0.85, u * 0.9, u * 1.5);
+  }
+  // 名字 + 状态气泡（只在够大时画，避免重叠；气泡只显示引擎状态）
+  if (view.scale >= 8) {
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    const name = founderShortName(i);
+    const ny = base - u * 0.95;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.strokeText(name, cx, ny);
+    ctx.fillStyle = '#1c2733';
+    ctx.fillText(name, cx, ny);
+    const label = STATE_LABELS[f0.state[i] % 8];
+    const bw = ctx.measureText(label).width + 12;
+    const bx = cx - bw / 2, by = ny - 20 - (i % 2) * 12;
+    ctx.fillStyle = 'rgba(255,253,245,0.95)';
+    roundRectPath(ctx, bx, by, bw, 15, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,110,130,0.6)'; ctx.lineWidth = 1;
+    roundRectPath(ctx, bx, by, bw, 15, 7); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - 4, by + 15); ctx.lineTo(cx + 4, by + 15); ctx.lineTo(cx, by + 20);
+    ctx.closePath(); ctx.fillStyle = 'rgba(255,253,245,0.95)'; ctx.fill();
+    ctx.fillStyle = '#33414f';
+    ctx.fillText(label, cx, by + 11);
+    ctx.textAlign = 'left';
+  }
+}
+
+function renderPixel(f0, f1, alpha) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr; canvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#79c25f';
+  ctx.fillRect(0, 0, w, h);
+  const tl = screenToWorld(0, 0), br = screenToWorld(w, h);
+  const x0 = Math.max(-20, Math.floor(tl[0] / TILE_M)), x1 = Math.min(70, Math.ceil(br[0] / TILE_M));
+  const y0 = Math.max(-20, Math.floor(tl[1] / TILE_M)), y1 = Math.min(70, Math.ceil(br[1] / TILE_M));
+  const tilePx = TILE_M * view.scale;
+  const GRASS = ['#79c25f', '#74bd59', '#7fc866', '#6fb654', '#82cc6b'];
+  if (tilePx >= 3) {
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      const s = worldToScreen(tx * TILE_M, ty * TILE_M);
+      ctx.fillStyle = GRASS[Math.floor(hash2(tx, ty) * GRASS.length)];
+      ctx.fillRect(s[0], s[1], Math.ceil(tilePx) + 1, Math.ceil(tilePx) + 1);
+    }
+  }
+  if (tilePx >= 6) {
+    ctx.fillStyle = 'rgba(46,125,50,0.5)';
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      if (hash2(tx * 3 + 1, ty * 3 + 1) < 0.18) {
+        const s = worldToScreen(tx * TILE_M + 0.6, ty * TILE_M + 1.2);
+        ctx.fillRect(s[0], s[1], 2, 3);
+      }
+    }
+  }
+  for (const r of ROADS) {
+    const a = worldToScreen(r.x0, r.y0), b = worldToScreen(r.x1, r.y1);
+    ctx.fillStyle = '#d3b578';
+    ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    ctx.fillStyle = '#c4a468';
+    ctx.fillRect(a[0], a[1], b[0] - a[0], 2);
+    ctx.fillRect(a[0], b[1] - 2, b[0] - a[0], 2);
+  }
+  for (const t of trees) {
+    const s = worldToScreen(t.x, t.y);
+    if (s[0] < -20 || s[0] > w + 20 || s[1] < -20 || s[1] > h + 20) continue;
+    const sz = Math.max(4, 1.6 * view.scale);
+    if (sz < 7) {
+      ctx.fillStyle = '#2f7d32';
+      ctx.fillRect(s[0] - sz / 2, s[1] - sz / 2, sz, sz);
+      continue;
+    }
+    ctx.fillStyle = '#6d4c41';
+    ctx.fillRect(s[0] - 1.5, s[1] + sz * 0.18, 3, sz * 0.32);
+    ctx.fillStyle = t.v < 0.5 ? '#2f7d32' : '#388e3c';
+    ctx.fillRect(s[0] - sz / 2, s[1] - sz / 2, sz, sz * 0.62);
+    ctx.fillStyle = '#43a047';
+    ctx.fillRect(s[0] - sz * 0.28, s[1] - sz * 0.42, sz * 0.56, sz * 0.3);
+  }
+  for (const r of f0.rooms || []) drawRoomInterior(ctx, r);
+  for (let i = 0; i < N; i++) drawFounder(ctx, i, f0, f1, alpha);
+}
+
+/* 像素模式叠加层：小镇边界 + 房间标签 + 标注引线 */
+function renderPixelOverlay(f) {
+  const ctx = bCanvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (bCanvas.width !== w * dpr || bCanvas.height !== h * dpr) {
+    bCanvas.width = w * dpr; bCanvas.height = h * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const c0 = worldToScreen(0, 0), c1 = worldToScreen(50, 50);
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]);
+  ctx.setLineDash([]);
+  for (const r of f.rooms || []) {
+    const a = worldToScreen(r.x0 * TILE_M, r.y0 * TILE_M);
+    const label = `${ROOM_NAMES[r.kind] || '房间'} ${r.quality}分${r.resident >= 0 ? ' · 已入住' : ''}`;
+    ctx.font = 'bold 11px sans-serif';
+    const tw = ctx.measureText(label).width + 8;
+    ctx.fillStyle = 'rgba(20,26,34,0.85)';
+    ctx.fillRect(a[0] - 2, a[1] - 16, tw, 14);
+    ctx.fillStyle = '#ffe9b0';
+    ctx.fillText(label, a[0] + 2, a[1] - 5);
+  }
+  if (showCallouts) {
+    const wrap = $('mapWrap').getBoundingClientRect();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1.5;
+    for (const co of currentCallouts) {
+      if (co.tx == null) continue;
+      const rect = co.el.getBoundingClientRect();
+      if (!rect.width) continue;
+      const cx = rect.left - wrap.left + rect.width / 2;
+      const cy = rect.top - wrap.top + rect.height / 2;
+      const t = worldToScreen(co.tx, co.ty);
+      const dx = t[0] - cx, dy = t[1] - cy;
+      let ax = cx, ay = cy;
+      if (Math.abs(dx) > Math.abs(dy)) ax = cx + Math.sign(dx) * rect.width / 2;
+      else ay = cy + Math.sign(dy) * rect.height / 2;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(t[0], t[1]); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.arc(t[0], t[1], 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+/* ---------- 活动标注（Smallville 图外标注框风格） ---------- */
+/* 内容只由真实帧数据推导：房间（种类/品质/入住者/家具）、建造计数器、
+ * 创始人状态计数。不编造对白、不画不存在的建筑。 */
+function updateCallouts(f) {
+  const left = $('coLeft'), right = $('coRight'), bottom = $('coBottomLeft');
+  if (!pixelMode || !showCallouts) {
+    left.innerHTML = ''; right.innerHTML = ''; bottom.innerHTML = '';
+    currentCallouts = [];
+    return;
+  }
+  currentCallouts = [];
+  let htmlL = '';
+  for (const r of f.rooms || []) {
+    const fd = r.resident >= 0 ? (replay.founders || [])[r.resident] : null;
+    const furn = furnitureSummary(r);
+    const body = `${r.quality}分 · ${fd ? '已入住（' + fd.name + '）' : '未入住'}${furn ? ' · ' + furn : ''}`;
+    htmlL += `<div class="callout k${r.kind}" data-key="${roomKey(r)}"><h5>${ROOM_TITLES[r.kind] || ROOM_NAMES[r.kind]}</h5><p>${body}</p></div>`;
+  }
+  left.innerHTML = htmlL;
+  const b = f.build;
+  right.innerHTML = b
+    ? `<div class="callout progress"><h5>建造进度</h5><p>蓝图 ${b.blueprints} · 已完工 ${b.buildings_completed} · 房间 ${b.rooms} · 已翻格 ${b.cells_done}</p></div>`
+    : '';
+  const counts = {};
+  for (let i = 0; i < N; i++) counts[f.state[i]] = (counts[f.state[i]] || 0) + 1;
+  const parts = Object.keys(counts).sort().map((k) => `${STATE_LABELS[k]} ${counts[k]} 人`);
+  let cx = 0, cy = 0;
+  for (let i = 0; i < N; i++) { cx += f.x[i]; cy += f.y[i]; }
+  bottom.innerHTML = `<div class="callout activity"><h5>创始人在做什么</h5><p>${parts.join(' · ')}</p></div>`;
+  for (const el of left.children) {
+    const r = (f.rooms || []).find((x) => roomKey(x) === el.dataset.key);
+    if (r) currentCallouts.push({ el, tx: r.x0 + r.x1 + 1, ty: r.y0 + r.y1 + 1 });
+  }
+  const actEl = bottom.querySelector('.callout');
+  if (actEl) currentCallouts.push({ el: actEl, tx: cx / N, ty: cy / N });
+}
+
 /* ---------- 主循环 ---------- */
 let glOK = false, lastT = 0;
 function frameAt(pos) {
@@ -301,9 +650,10 @@ function tick() {
     view.cx = f0.x[followHero] + (f1.x[followHero] - f0.x[followHero]) * alpha;
     view.cy = f0.y[followHero] + (f1.y[followHero] - f0.y[followHero]) * alpha;
   }
-  if (glOK) renderGL(f0, f1, alpha); else render2D(f0, f1, alpha);
-  renderBuildings(f0);
-  if (idx !== lastFrameIdx) { lastFrameIdx = idx; updatePanels(f0, idx); }
+  if (pixelMode) renderPixel(f0, f1, alpha);
+  else if (glOK) renderGL(f0, f1, alpha); else render2D(f0, f1, alpha);
+  if (pixelMode) renderPixelOverlay(f0); else renderBuildings(f0);
+  if (idx !== lastFrameIdx) { lastFrameIdx = idx; updatePanels(f0, idx); updateCallouts(f0); }
   const tickNow = f0.tick + (f1.tick - f0.tick) * alpha;
   $('clock').textContent = `tick ${tickNow.toFixed(1)} · ${(tickNow / 20).toFixed(2)} s`;
   $('frameLabel').textContent = `帧 ${idx + 1}/${frames.length}`;
@@ -457,6 +807,12 @@ function initInput() {
   $('btnZoomIn').onclick = () => { view.scale = Math.min(40, view.scale * 1.4); };
   $('btnZoomOut').onclick = () => { view.scale = Math.max(0.3, view.scale / 1.4); };
   $('btnResetView').onclick = () => { followHero = -1; fitView(); };
+  $('btnCallouts').onclick = () => {
+    showCallouts = !showCallouts;
+    $('btnCallouts').classList.toggle('on', showCallouts);
+    const { f0 } = frameAt(framePos);
+    updateCallouts(f0);
+  };
   $('btnCloseDetail').onclick = () => { selected = -1; $('detail').classList.add('hidden'); };
   $('btnFollow').onclick = () => {
     if (selected >= 0 && selected < 8) { followHero = selected; $('detail').classList.add('hidden'); }

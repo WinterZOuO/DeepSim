@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>DeepSim 小镇 · 录像回放</title>
-<link rel="stylesheet" href="style.css?v=20261230b">
+<link rel="stylesheet" href="style.css?v=20261230c">
 </head>
 <body>
 <header id="topbar">
@@ -41,6 +41,12 @@
       <button id="btnZoomIn" title="放大">＋</button>
       <button id="btnZoomOut" title="缩小">－</button>
       <button id="btnResetView" title="重置视角">重置</button>
+      <button id="btnCallouts" class="on" title="显示 / 隐藏活动标注">标注</button>
+    </div>
+    <div id="callouts">
+      <div id="coLeft" class="co-zone"></div>
+      <div id="coRight" class="co-zone"></div>
+      <div id="coBottomLeft" class="co-zone"></div>
     </div>
     <div id="detail" class="hidden">
       <button id="btnCloseDetail">×</button>
@@ -63,7 +69,7 @@
       <div class="kv" id="popStats"></div>
       <h4>tick 耗时（录制机实测，非验收数）</h4>
       <canvas id="perfChart" width="300" height="70"></canvas>
-      <p class="note">10 位创始人开局（热 10 / 冷 0）。地图上的彩色框是已识别的房间（卧室/工坊/储藏室，含品质分与入住状态）；细框是 25×25 格小镇边界（0–50 米）。人口不增长：引擎暂无生育机制，P4 迁入只复用已迁出槽位——本录像展示的是 10 个人起屋建成镇，不是 10 个人变成一万人。</p>
+      <p class="note">10 位创始人开局（热 10 / 冷 0）。地图是 Smallville 式像素风：草地/道路/树木为手绘装饰（确定性伪随机，非引擎数据）；房间画成剖面室内，家具数量来自录像真实字段（床/工作台/货架/火把）；小人位置为录像真实坐标——本录像中创始人站在 y≈0 一线几乎不动（±0.2 米抖动），未编造行走路径；头顶气泡只显示引擎状态（交谈中/行走中等），无对白内容；标注框内容只由房间、建造计数器与状态计数推导。人口不增长：引擎暂无生育机制，P4 迁入只复用已迁出槽位——本录像展示的是 10 个人起屋建成镇，不是 10 个人变成一万人。</p>
     </div>
 
     <div class="tabpage" id="tab-needs">
@@ -93,11 +99,11 @@
 <footer id="foot">
   <span>演示口径：10 位创始人开局 · 种子 20261230 · 6,000 tick · 录像回放（非实时） · 引擎 0feae78 · demo ba96767 · <b>非阶段 5 验收口径</b></span>
   <span id="footHash">终点哈希 —</span>
-  <a id="dlReplay" href="replay/replay_founders_seed20261230.json?v=20261230b" download>下载录像 JSON</a>
+  <a id="dlReplay" href="replay/replay_founders_seed20261230.json?v=20261230c" download>下载录像 JSON</a>
 </footer>
 
 <div id="loading">正在加载录像…</div>
 <div id="errBox" class="hidden"></div>
-<script src="app.js?v=20261230b"></script>
+<script src="app.js?v=20261230c"></script>
 </body>
 </html>
