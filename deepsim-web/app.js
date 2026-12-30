@@ -874,7 +874,12 @@ function initInput() {
 (async () => {
   try {
     await loadReplay();
-    glOK = initGL();
+    // 一个 canvas 只能有一种 context：像素模式用 #map 的 2D context，
+    // 若先调 initGL 抢占了 WebGL2，renderPixel 的 getContext('2d')
+    // 会返回 null，首帧抛错、播放冻结（2026-12-30 三浏览器复现：
+    // 帧 0/200、黑画布、播放键无反应）。故像素模式跳过 initGL；
+    // 大 N 录像仍走 WebGL2。
+    glOK = pixelMode ? false : initGL();
     if (!glOK) console.warn('WebGL2 不可用，降级为 Canvas 2D');
     initInput();
     $('loading').remove();
